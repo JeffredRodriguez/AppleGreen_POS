@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="es" data-paleta="verde-noche" data-cristal="sutil" data-fondo="aurora" data-densidad="mostrador">
+<head>
+<meta charset="utf-8">
+<title>Banco de pruebas — @agk/ui-glass</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..700&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../src/tokens/primitivos.css">
+<link rel="stylesheet" href="../src/tokens/semanticos.css">
+<link rel="stylesheet" href="../src/tokens/ejes.css">
+<link rel="stylesheet" href="banco.css">
+</head>
+<body>
+
+<div class="fondo"></div>
+
+<div class="hoja">
+
+  <header>
+    <h1>Banco de pruebas</h1>
+    <p class="dato">
+      Todo lo de abajo usa <strong>solo tokens semánticos</strong>. Mové los cuatro ejes y
+      fijate qué cambia y qué no.
+    </p>
+  </header>
+
+  <section>
+    <h2>Los cuatro ejes</h2>
+    <div class="controles cristal">
+      <div class="eje">
+        <span>Paleta</span>
+        <div class="opciones" data-eje="paleta">
+          <button aria-pressed="true"  data-v="verde-noche">Verde noche</button>
+          <button aria-pressed="false" data-v="carbon">Carbón</button>
+        </div>
+      </div>
+      <div class="eje">
+        <span>Cristal</span>
+        <div class="opciones" data-eje="cristal">
+          <button aria-pressed="true"  data-v="sutil">Sutil</button>
+          <button aria-pressed="false" data-v="presente">Presente</button>
+          <button aria-pressed="false" data-v="solido">Sólido</button>
+        </div>
+      </div>
+      <div class="eje">
+        <span>Fondo</span>
+        <div class="opciones" data-eje="fondo">
+          <button aria-pressed="true"  data-v="aurora">Aurora</button>
+          <button aria-pressed="false" data-v="plano">Plano</button>
+        </div>
+      </div>
+      <div class="eje">
+        <span>Densidad</span>
+        <div class="opciones" data-eje="densidad">
+          <button aria-pressed="true"  data-v="mostrador">Mostrador</button>
+          <button aria-pressed="false" data-v="kiosko">Kiosko</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Rampa de neutros</h2>
+    <p class="dato">
+      Derivada de <code>--marca-hue</code> con OKLCH. Ninguno es gris puro: todos llevan
+      matiz del verde de marca, que es lo que evita que una interfaz oscura se vea muerta.
+    </p>
+    <div class="rampa" style="margin-top:14px">
+      <div class="paso" style="background:var(--n-00); color:var(--n-50)">00</div>
+      <div class="paso" style="background:var(--n-05); color:var(--n-50)">05</div>
+      <div class="paso" style="background:var(--n-10); color:var(--n-50)">10</div>
+      <div class="paso" style="background:var(--n-20); color:var(--n-70)">20</div>
+      <div class="paso" style="background:var(--n-30); color:var(--n-90)">30</div>
+      <div class="paso" style="background:var(--n-40); color:var(--n-90)">40</div>
+      <div class="paso" style="background:var(--n-50); color:var(--n-00)">50</div>
+      <div class="paso" style="background:var(--n-70); color:var(--n-00)">70</div>
+      <div class="paso" style="background:var(--n-90); color:var(--n-00)">90</div>
+    </div>
+
+    <h2 style="margin-top:28px">Rampa de acento</h2>
+    <p class="dato">El verde hoja del logo. Un solo acento: si hay dos, no hay ninguno.</p>
+    <div class="rampa" style="margin-top:14px">
+      <div class="paso" style="background:var(--a-30); color:var(--n-90)">30</div>
+      <div class="paso" style="background:var(--a-50); color:var(--n-00)">50</div>
+      <div class="paso" style="background:var(--a-60); color:var(--n-00)">60</div>
+      <div class="paso" style="background:var(--a-70); color:var(--n-00)">70</div>
+      <div class="paso" style="background:var(--a-85); color:var(--n-00)">85</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Cristal selectivo</h2>
+    <p class="dato">
+      Solo la primera tarjeta lleva cristal. Las otras dos son sólidas, y se separan por
+      contraste. Es la regla de <code>DESIGN_RULES</code>: el cristal se gana, no se reparte.
+    </p>
+    <div class="cristales" style="margin-top:16px">
+      <div class="muestra cristal">
+        <h3>Con cristal</h3>
+        <p class="dato">Barra lateral, modales, panel de orden. Flotan de verdad sobre el fondo.</p>
+      </div>
+      <div class="muestra" style="background:var(--sup-panel); border:1px solid var(--bor-sutil)">
+        <h3>Sólida</h3>
+        <p class="dato">Tarjeta dentro de un panel. Ya está sobre cristal; no se apila más.</p>
+      </div>
+      <div class="muestra" style="background:var(--sup-elevada); border:1px solid var(--bor-sutil)">
+        <h3>Sólida elevada</h3>
+        <p class="dato">Fila resaltada de una lista. Se diferencia por contraste, no por blur.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Composición real</h2>
+    <p class="dato">
+      Un kit solo se puede juzgar con contenido de verdad. Acá se ve la tipografía trabajando
+      y, sobre todo, las cifras alineadas.
+    </p>
+    <div class="par" style="margin-top:16px">
+
+      <div class="orden cristal">
+        <header>
+          <strong>Orden en curso</strong>
+          <span class="numero">K1-042</span>
+        </header>
+
+        <div class="linea">
+          <span class="cant">2</span>
+          <span class="nombre">Colibrí Morado<small>Extra grande · chantilly</small></span>
+          <span class="monto">7 300</span>
+        </div>
+        <div class="linea">
+          <span class="cant">1</span>
+          <span class="nombre">Proteínico<small>Grande</small></span>
+          <span class="monto">1 600</span>
+        </div>
+        <div class="linea">
+          <span class="cant">1</span>
+          <span class="nombre">Cono de Helado<small>2 bolas · vainilla, chocolate</small></span>
+          <span class="monto">1 000</span>
+        </div>
+
+        <div class="totales">
+          <div class="fila-total"><span>Subtotal</span><b>9 900</b></div>
+          <div class="fila-total"><span>Descuento 2x1</span><b>−1 900</b></div>
+          <div class="fila-total grande"><span>Total</span><b>8 000</b></div>
+        </div>
+
+        <button class="cobrar">Cobrar</button>
+      </div>
+
+      <div style="display:grid; gap:22px">
+        <div>
+          <h2>Cifras tabulares</h2>
+          <p class="dato">
+            Los tres montos de arriba tienen anchos de dígito idénticos. Sin
+            <code>tnum</code> la columna bailaría con cada cambio: es la razón por la que se
+            descartó la otra pareja tipográfica.
+          </p>
+        </div>
+        <div>
+          <h2>Estados</h2>
+          <div class="chips">
+            <span class="chip ok">Sincronizado</span>
+            <span class="chip avi">3 sin subir</span>
+            <span class="chip err">Sin conexión</span>
+            <span class="chip">Preparando</span>
+          </div>
+          <p class="dato" style="margin-top:10px">
+            Los hues de estado no se derivan de la marca a propósito: un error tiene que verse
+            como un error en cualquier paleta.
+          </p>
+        </div>
+        <div>
+          <h2>Radios</h2>
+          <div class="radios">
+            <div class="radio-muestra" style="border-radius:var(--r-ajustado)">4</div>
+            <div class="radio-muestra" style="border-radius:var(--r-control)">9</div>
+            <div class="radio-muestra" style="border-radius:var(--r-panel)">18</div>
+            <div class="radio-muestra" style="border-radius:var(--r-flotante)">26</div>
+          </div>
+          <p class="dato" style="margin-top:10px">
+            Un radio por tipo de componente, no 16px en todo (regla 15).
+          </p>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+</div>
+
+<script>
+  document.querySelectorAll('.opciones').forEach((grupo) => {
+    grupo.addEventListener('click', (e) => {
+      const boton = e.target.closest('button');
+      if (!boton) return;
+      grupo.querySelectorAll('button').forEach((b) =>
+        b.setAttribute('aria-pressed', String(b === boton))
+      );
+      document.documentElement.dataset[grupo.dataset.eje] = boton.dataset.v;
+    });
+  });
+</script>
+
+</body>
+</html>

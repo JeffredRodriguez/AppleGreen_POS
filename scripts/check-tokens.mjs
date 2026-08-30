@@ -34,7 +34,7 @@ function revisar(raiz) {
   });
 
   for (const dir of objetivo) {
-    for (const archivo of archivos(dir, ['.css', '.tsx', '.ts'])) {
+    for (const archivo of archivos(dir, ['.css', '.tsx', '.ts', '.html'])) {
       const rel = relative(raiz, archivo);
       const esPrimitivos = rel.split('/').join(sep) === CAPA_PRIMITIVOS;
       // Los comentarios se vacian ANTES de mirar, conservando los saltos de

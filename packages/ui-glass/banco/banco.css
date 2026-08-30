@@ -1,0 +1,243 @@
+/* ============================================================================
+   BANCO DE PRUEBAS
+   Solo usa tokens semanticos. Si algo aca necesitara un color crudo, seria
+   senal de que falta un token — no de que hay que hacer una excepcion.
+   ============================================================================ */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--fuente-texto);
+  font-size: var(--d-texto);
+  line-height: 1.5;
+  color: var(--txt);
+  background: var(--sup-fondo);
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* --- Fondo animado -------------------------------------------------------
+   PLACEHOLDER. Los fondos definitivos los disena el cliente (DESIGN_RULES
+   regla 18). Este existe solo para que el cristal tenga algo detras: sin
+   movimiento debajo, el blur no se ve y no se puede juzgar. */
+.fondo {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--fondo-capa);
+  overflow: hidden;
+}
+.fondo::before,
+.fondo::after {
+  content: '';
+  position: absolute;
+  width: 70vmax;
+  height: 70vmax;
+  border-radius: var(--r-pastilla);
+  filter: blur(90px);
+  opacity: 0.5;
+}
+.fondo::before {
+  background: var(--acc-apagado);
+  top: -20vmax; left: -10vmax;
+  animation: deriva-a 34s ease-in-out infinite alternate;
+}
+.fondo::after {
+  background: var(--sup-elevada);
+  bottom: -25vmax; right: -15vmax;
+  animation: deriva-b 44s ease-in-out infinite alternate;
+}
+@keyframes deriva-a {
+  to { transform: translate(18vmax, 12vmax) scale(1.15); }
+}
+@keyframes deriva-b {
+  to { transform: translate(-14vmax, -10vmax) scale(1.2); }
+}
+[data-fondo='plano'] .fondo::before,
+[data-fondo='plano'] .fondo::after { display: none; }
+
+/* --- Estructura ----------------------------------------------------------- */
+.hoja {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 56px 32px 96px;
+  display: grid;
+  gap: 56px;
+}
+
+h1 {
+  font-family: var(--fuente-titulo);
+  font-size: 34px;
+  font-weight: 600;
+  color: var(--txt-fuerte);
+  letter-spacing: 0;              /* regla 5: sin tracking apretado */
+}
+h2 {
+  font-family: var(--fuente-titulo);
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--txt-fuerte);
+  margin-bottom: 16px;
+}
+.dato { color: var(--txt-tenue); font-size: 14px; }
+code {
+  font-family: ui-monospace, 'Cascadia Code', monospace;
+  font-size: 13px;
+  color: var(--txt);
+}
+
+/* --- Controles de los ejes ------------------------------------------------ */
+.controles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: var(--d-gap);
+  padding: var(--d-pad);
+  border-radius: var(--r-panel);
+}
+.eje { display: grid; gap: 8px; }
+.eje > span { font-size: 13px; color: var(--txt-tenue); }
+.opciones { display: flex; gap: 6px; flex-wrap: wrap; }
+
+button {
+  font: inherit;
+  font-size: 14px;
+  min-height: var(--d-toque);
+  padding: 0 16px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--bor-sutil);
+  background: var(--sup-panel);
+  color: var(--txt);
+  cursor: pointer;
+  transition: background var(--t-rapido) var(--curva),
+              border-color var(--t-rapido) var(--curva),
+              color var(--t-rapido) var(--curva);
+}
+button:hover { background: var(--sup-elevada); border-color: var(--bor-encuentro); }
+button:focus-visible { outline: 2px solid var(--bor-foco); outline-offset: 2px; }
+button[aria-pressed='true'] {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: var(--txt-sobre-acento);
+  font-weight: 600;
+}
+
+/* --- Rampas --------------------------------------------------------------- */
+.rampa { display: flex; gap: 4px; }
+.paso {
+  flex: 1;
+  min-width: 0;
+  height: 76px;
+  border-radius: var(--r-ajustado);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Comparacion de cristal ----------------------------------------------- */
+.cristales { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--d-gap); }
+.muestra { padding: var(--d-pad); border-radius: var(--r-panel); min-height: 150px; }
+.muestra h3 {
+  font-family: var(--fuente-titulo);
+  font-size: 15px;
+  color: var(--txt-fuerte);
+  margin-bottom: 6px;
+}
+
+/* --- Composicion real: panel de orden -------------------------------------
+   La unica forma de juzgar tipografia y cifras es con contenido de verdad. */
+.orden { padding: var(--d-pad); border-radius: var(--r-panel); max-width: 420px; }
+.orden header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--bor-sutil);
+}
+.orden header strong {
+  font-family: var(--fuente-titulo);
+  font-size: 17px;
+  color: var(--txt-fuerte);
+  font-weight: 600;
+}
+.numero {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+
+.linea {
+  display: grid;
+  grid-template-columns: 26px 1fr auto;
+  gap: 10px;
+  align-items: baseline;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--bor-sutil);
+}
+.linea:last-of-type { border-bottom: 0; }
+.cant {
+  font-variant-numeric: tabular-nums;
+  color: var(--txt-tenue);
+  font-size: 14px;
+}
+.nombre { color: var(--txt-fuerte); }
+.nombre small { display: block; color: var(--txt-tenue); font-size: 13px; }
+.monto {
+  font-variant-numeric: tabular-nums;
+  color: var(--dinero);
+  font-size: 15px;
+}
+
+.totales { padding-top: 12px; border-top: 1px solid var(--bor-encuentro); display: grid; gap: 6px; }
+.fila-total { display: flex; justify-content: space-between; align-items: baseline; }
+.fila-total span { color: var(--txt-tenue); font-size: 14px; }
+.fila-total b { font-variant-numeric: tabular-nums; color: var(--txt); font-weight: 500; }
+.fila-total.grande span { color: var(--txt-fuerte); font-size: 16px; }
+.fila-total.grande b {
+  font-family: var(--fuente-titulo);
+  font-size: 27px;
+  font-weight: 600;
+  color: var(--dinero-total);
+}
+
+.cobrar {
+  width: 100%;
+  margin-top: 16px;
+  min-height: calc(var(--d-toque) + 8px);
+  background: var(--acc);
+  border-color: var(--acc);
+  color: var(--txt-sobre-acento);
+  font-weight: 600;
+  font-size: 16px;
+}
+.cobrar:hover { background: var(--acc-fuerte); border-color: var(--acc-fuerte); }
+
+/* --- Estados -------------------------------------------------------------- */
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip {
+  font-size: 13px;
+  padding: 5px 11px;
+  border-radius: var(--r-pastilla);
+  border: 1px solid var(--bor-sutil);
+  color: var(--txt);
+}
+.chip.err { color: var(--err); border-color: var(--err); }
+.chip.avi { color: var(--avi); border-color: var(--avi); }
+.chip.ok  { color: var(--ok);  border-color: var(--ok); }
+
+/* --- Radios --------------------------------------------------------------- */
+.radios { display: flex; gap: var(--d-gap); flex-wrap: wrap; align-items: flex-end; }
+.radio-muestra {
+  width: 84px; height: 84px;
+  background: var(--sup-panel);
+  border: 1px solid var(--bor-encuentro);
+  display: grid; place-items: center;
+  font-size: 12px; color: var(--txt-tenue);
+}
+
+.par { display: grid; grid-template-columns: 1fr 1fr; gap: var(--d-gap); align-items: start; }
+@media (max-width: 860px) {
+  .par, .cristales { grid-template-columns: 1fr; }
+}
