@@ -96,10 +96,115 @@ Dos consecuencias:
 
 ---
 
+## Multitemas: el componente nunca conoce el tema
+
+**Requisito del cliente, vinculante desde el primer componente.** La app se va a personalizar:
+cambiar el fondo, cambiar el estilo de cristal, cambiar la paleta. Si eso se contempla despues,
+hay que reescribir cada componente que escribio un color a mano.
+
+### El modelo: punteros de Windows
+
+En Windows no existe "el cursor". Existen **roles** —seleccion normal, seleccion de texto,
+ocupado— y un **esquema** que le asigna un archivo a cada rol. Cambias el archivo del rol
+"texto" y solo cambia ese, porque ninguna aplicacion pide `flecha.cur`: pide *el cursor del rol
+texto*, y el sistema resuelve cual es.
+
+Eso, en interfaces, se llama **token semantico**, y la regla que lo hace funcionar es una sola:
+
+> **El componente pide un rol, nunca un valor.**
+
+Un boton no dice "fondo `#1a4d2e`". Dice "fondo de superficie flotante". Que color es eso lo
+decide el tema, afuera, y el boton no se entera de que cambio.
+
+### Tres niveles
+
+```
+1. PRIMITIVOS      --verde-900: oklch(0.22 0.05 155)
+                   Valores crudos. NINGUN componente los toca.
+
+2. SEMANTICOS      --superficie-flotante, --texto-primario,
+                   --borde-encuentro, --acento-cobro
+                   Lo UNICO que los componentes usan. Es el contrato.
+
+3. DE COMPONENTE   --boton-fondo: var(--superficie-flotante)
+                   Solo cuando un componente necesita su propia perilla.
+```
+
+Un tema es un mapeo distinto del nivel 2. Nada mas.
+
+### No es un tema: son ejes independientes
+
+Lo que el cliente pidio no es "claro / oscuro". Es poder cambiar el fondo **sin** tocar el
+cristal, y el cristal **sin** tocar la paleta. Son ejes separados, y van como atributos
+independientes en la raiz:
+
+```html
+<html data-paleta="verde-noche"
+      data-cristal="sutil"
+      data-fondo="aurora"
+      data-densidad="mostrador">
+```
+
+Cada atributo redefine su propio grupo de tokens. Se mueve uno, se mueve solo lo suyo. Sin
+recompilar y sin re-renderizar React: es la cascada de CSS haciendo su trabajo.
+
+**El cuarto eje es el que paga los otros tres.** `data-densidad` cambia tamanos de toque y
+espaciado. El kiosko de autoservicio que se va a comprar necesita objetivos mucho mas grandes
+que los del mostrador, y **va a reusar estos mismos componentes** con otra densidad. Los temas
+dejan de ser cosmetica y pasan a ser lo que hace posible el kiosko sin reescribir la interfaz.
+
+### La rampa de neutros sale de un solo numero
+
+Cierra la decision abierta n.º 2. La regla 3 pide neutros derivados del verde de marca, nunca
+gris puro. Con OKLCH eso no se escribe a mano:
+
+```css
+--marca-hue: 155;
+--neutro-100: oklch(0.95 0.012 var(--marca-hue));
+--neutro-500: oklch(0.55 0.020 var(--marca-hue));
+--neutro-900: oklch(0.18 0.025 var(--marca-hue));
+```
+
+OKLCH es perceptualmente uniforme: bajar la luminosidad baja el brillo **que el ojo percibe**,
+no un numero arbitrario. Una paleta nueva completa es cambiar `--marca-hue`, y la rampa entera
+sigue — con la misma consistencia, y sin gris puro por construccion.
+
+Corre en Electron, asi que controlamos el Chromium: OKLCH, `color-mix()` y `@property` estan
+disponibles y no hay soporte que discutir.
+
+### Lo que mata un sistema de temas
+
+**Un color escrito a mano dentro de un componente.** Uno solo, y ese componente deja de
+responder al tema para siempre. Nadie lo nota hasta que alguien prueba la segunda paleta y hay
+un boton que quedo verde.
+
+Se previene **con CI, no con revision**: un script que falla si aparece un hex, un `rgb()` o un
+`oklch()` literal fuera de la capa de primitivos. Mismo patron que `dependency-cruiser`.
+
+### Dos reglas que no se negocian
+
+**Un tema pinta, nunca reordena.** Puede cambiar color, blur, radio, espaciado. Nunca **si** algo
+se muestra ni **donde**. Un tema que esconde un boton dejo de ser un tema y es una bifurcacion de
+producto.
+
+**Un sistema de temas con un solo tema no esta probado.** Misma logica que
+`scripts/verify-depcruise.mjs`: hasta que no exista un segundo tema visiblemente distinto, no se
+sabe si los tokens estan bien puestos o si hay treinta colores hardcodeados esperando. Por eso
+`@agk/ui-glass` **nace con dos variantes de cristal**, no con una.
+
+### Cuando se hace cada cosa
+
+| Momento | Que |
+|---|---|
+| **F0** | Estructura de tokens, los cuatro ejes definidos, dos variantes de cristal, y el chequeo de CI que prohibe colores crudos |
+| **F5** | La pantalla en Ajustes donde el dueno elige. Para entonces es cambiar atributos en la raiz |
+
+---
+
 ## Decisiones abiertas — se cierran en F0
 
 Prohibir no alcanza. Hay que decidirlas positivamente antes de escribir el kit.
-**La primera ya está cerrada; quedan dos.**
+**Las dos primeras ya están cerradas; queda una: el mapa de capas.**
 
 ### 1. Pareja tipográfica — CERRADA
 
@@ -125,11 +230,14 @@ feature.
 Las dos elegidas son OFL vía Google Fonts, así que **se empaquetan con la app** sin depender de
 red ni de un término de licencia que haya que interpretar.
 
-### 2. Rampa de neutros
+### 2. Rampa de neutros — CERRADA
 
-Regla 3. Se definen los pasos derivados del verde de marca a saturación baja, y se prohíbe
-cualquier gris puro en los tokens. Se verifica leyendo `ui-glass/tokens.css`: si aparece un
-hex con los tres canales iguales, está mal.
+Se deriva de `--marca-hue` con OKLCH. Ver *Multitemas*, arriba. Queda por elegir cuantos pasos
+tiene la rampa y sus valores de luminosidad, que es trabajo de maquetar, no una decision de
+arquitectura.
+
+Lo que si queda fijo: **ningun gris puro, y ningun color crudo fuera de la capa de primitivos**,
+verificado en CI.
 
 ### 3. Mapa de capas
 
@@ -154,6 +262,8 @@ Se agrega al PR de cualquier cambio visual:
 □ Máximo una frontera de blur en la pantalla.
 □ Bordes tintados, no blancos, y solo donde dos superficies se encuentran.
 □ Fondo: el animado del cliente. Sin cuadrícula de puntos.
+□ Ningún color crudo fuera de los primitivos: el componente usa tokens semánticos.
+□ Se ve bien en las DOS variantes de cristal, no solo en la de siempre.
 ```
 
 Si un punto no se cumple y hay una razón, se escribe en el PR. Si no hay razón, se corrige.

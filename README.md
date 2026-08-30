@@ -1047,9 +1047,14 @@ compile: está lista cuando se cumple el criterio.
 Monorepo pnpm, Electron + electron-vite, `@agk/ui-glass` con tokens negro/verde, `AppShell`
 con sidebar y fondo animado, y CI. **Y el spike de PowerSync (3 días).**
 
-Cierra además las tres decisiones abiertas de [`DESIGN_RULES.md`](./DESIGN_RULES.md): pareja
-tipográfica, rampa de neutros y mapa de capas de cristal. **El kit se escribe después de
-decidirlas**, no antes — cada regla rota en el kit se hereda a las seis vistas.
+Cierra además las decisiones abiertas de [`DESIGN_RULES.md`](./DESIGN_RULES.md). **El kit se
+escribe después de decidirlas**, no antes — cada regla rota en el kit se hereda a las seis
+vistas.
+
+Y nace **multitema desde el primer componente**: tokens semánticos, los cuatro ejes
+(`paleta`, `cristal`, `fondo`, `densidad`), y **dos variantes de cristal, no una**. Un sistema de
+temas con un solo tema no está probado — es la misma lógica que verificar que
+`dependency-cruiser` falle cuando debe.
 
 > **Salida:** la app abre a 60 fps en la PC real del negocio, el spike cumple sus cinco
 > criterios (§5.3), y el shell pasa la revisión de `DESIGN_RULES.md`.
@@ -1218,6 +1223,10 @@ pnpm release                # build + publicar en GitHub Releases
   que ve el usuario se deciden en el renderer.
 - **Todo cambio visual pasa la lista de [`DESIGN_RULES.md`](./DESIGN_RULES.md).** Son 18
   reglas del cliente para que la app no parezca hecha con IA. No se negocian en un PR.
+- **Ningún color crudo dentro de un componente.** Se usan tokens semánticos; el componente pide
+  un rol, nunca un valor. Es lo que permite que la app se personalice sin reescribirla, y lo que
+  hará posible el kiosko de autoservicio reusando estos mismos componentes con otra densidad.
+  La arquitectura está en `DESIGN_RULES.md` → *Multitemas*, y la verifica el CI.
 
 ---
 
