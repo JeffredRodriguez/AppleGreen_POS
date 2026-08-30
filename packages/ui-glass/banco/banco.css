@@ -59,6 +59,21 @@ body {
 [data-fondo='plano'] .fondo::before,
 [data-fondo='plano'] .fondo::after { display: none; }
 
+/* Rayas finas SOLO en el banco.
+   Un blur no se puede juzgar sobre algo que ya esta borroso: las dos manchas
+   de arriba llevan blur(70px), asi que 12px y 30px de cristal encima daban
+   exactamente el mismo resultado. Hacian falta bordes duros detras. Estas
+   rayas son el instrumento de medicion, no una propuesta de fondo — el fondo
+   definitivo lo disena el cliente (regla 18). */
+.detalle {
+  position: absolute;
+  inset: -20%;
+  background: repeating-linear-gradient(58deg,
+    color-mix(in oklab, var(--n-90) 8%, transparent) 0 2px,
+    transparent 2px 24px);
+}
+[data-fondo='plano'] .detalle { display: none; }
+
 /* --- Estructura ----------------------------------------------------------- */
 .hoja {
   max-width: 1180px;
@@ -137,6 +152,32 @@ button[aria-pressed='true'] {
   padding-bottom: 6px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+/* --- Los tres cristales, lado a lado --------------------------------------
+   Los selectores de eje son atributos, no `:root`, asi que funcionan en
+   CUALQUIER elemento. Eso permite mostrar las tres variantes a la vez sobre el
+   mismo fondo. Alternando no se comparaba: se comparaba contra la memoria. */
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--d-gap); }
+.trio > div { display: grid; }
+.vidrio {
+  padding: var(--d-pad);
+  border-radius: var(--r-panel);
+  min-height: 190px;
+  align-content: start;
+}
+.vidrio h3 {
+  font-family: var(--fuente-titulo);
+  font-size: 15px;
+  color: var(--txt-fuerte);
+  margin-bottom: 8px;
+}
+.vidrio .dato { font-size: 13px; }
+.medida {
+  margin-top: 10px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--txt-tenue);
 }
 
 /* --- Comparacion de cristal ----------------------------------------------- */

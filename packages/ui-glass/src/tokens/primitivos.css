@@ -5,7 +5,11 @@
    verifica (scripts/check-tokens.mjs).
    ============================================================================ */
 
-:root {
+/* :where() para que este bloque tenga especificidad 0 y NO le gane al eje de
+   paleta de ejes.css. Sin el sobrevive solo por el orden de los <link>, que es
+   una dependencia invisible: alguien reordena dos lineas y la paleta muere sin
+   un solo error. Lo cuida scripts/check-ejes.mjs. */
+:where(:root) {
   /* --- Los dos hues de la marca -------------------------------------------
      Extraidos del logo del negocio, no elegidos a ojo:
        verde profundo  #288040  ->  oklch(0.532 0.128 148.9)   contorno

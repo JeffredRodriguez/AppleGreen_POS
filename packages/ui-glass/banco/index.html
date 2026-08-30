@@ -13,7 +13,7 @@
 </head>
 <body>
 
-<div class="fondo"></div>
+<div class="fondo"><div class="detalle"></div></div>
 
 <div class="hoja">
 
@@ -86,6 +86,51 @@
       <div class="paso" style="background:var(--a-60); color:var(--n-00)">60</div>
       <div class="paso" style="background:var(--a-70); color:var(--n-00)">70</div>
       <div class="paso" style="background:var(--a-85); color:var(--n-00)">85</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Los tres cristales, al mismo tiempo</h2>
+    <p class="dato">
+      Las tres variantes sobre el mismo fondo, sin alternar. Cada tarjeta lleva su propio
+      <code>data-cristal</code>: los ejes son atributos, no <code>:root</code>, así que funcionan
+      en cualquier elemento. Estas tres <strong>no</strong> responden al selector de arriba —
+      están fijas a propósito, para poder compararlas.
+    </p>
+    <div class="trio" style="margin-top:16px">
+
+      <div data-cristal="sutil">
+        <div class="vidrio cristal">
+          <h3>Sutil</h3>
+          <p class="dato">
+            El fondo se lee a través. Las rayas de atrás se siguen distinguiendo una por una.
+          </p>
+          <div class="medida">blur 12 · tinte 7% · brillo 28%</div>
+        </div>
+      </div>
+
+      <div data-cristal="presente">
+        <div class="vidrio cristal">
+          <h3>Presente</h3>
+          <p class="dato">
+            Las rayas se funden en una sola masa de luz. Es vidrio grueso, y el borde superior
+            se ve como un canto iluminado.
+          </p>
+          <div class="medida">blur 30 · tinte 20% · brillo 66%</div>
+        </div>
+      </div>
+
+      <div data-cristal="solido">
+        <div class="vidrio cristal">
+          <h3>Sólido</h3>
+          <p class="dato">
+            Sin blur, sin brillo, sin sombra. La salida de emergencia si la PC del negocio no
+            aguanta (README 5.10).
+          </p>
+          <div class="medida">blur 0 · sin sombra</div>
+        </div>
+      </div>
+
     </div>
   </section>
 

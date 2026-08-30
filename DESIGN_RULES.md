@@ -203,6 +203,36 @@ un boton que quedo verde.
 Se previene **con CI, no con revision**: un script que falla si aparece un hex, un `rgb()` o un
 `oklch()` literal fuera de la capa de primitivos. Mismo patron que `dependency-cruiser`.
 
+### Y lo segundo que lo mata, que es peor porque no se ve
+
+**Un bloque de valores por defecto con especificidad.** Pasó de verdad, en F0, y estuvo así hasta
+que alguien miró:
+
+```css
+[data-cristal='sutil']    { --cri-blur: 12px; }   /* 0,1,0 */
+[data-cristal='presente'] { --cri-blur: 30px; }   /* 0,1,0 */
+/* … 40 líneas más abajo, "los valores por defecto" … */
+:root { --cri-blur: 12px; }                       /* 0,1,0 — y va después */
+```
+
+`:root` y `[data-cristal=…]` tienen **la misma especificidad**. Cuando empatan gana el que va
+después en el archivo. El bloque de defaults iba al final, así que **los cuatro ejes estaban
+muertos**: mover el selector no hacía nada, en ninguna de las cuatro dimensiones.
+
+Lo grave no es el error, es que **no había nada que mirar**. Sin excepción, sin warning, sin
+consola roja. La página se veía perfecta. Se descubrió porque el cliente dijo "no veo la
+diferencia" — es decir, por casualidad.
+
+> **Los valores por defecto van en `:where()`, siempre.**
+
+`:where(:root)` tiene especificidad **0,0,0**: pierde contra cualquier eje, sin depender del orden
+de los archivos ni de las líneas. Y aplica igual a `primitivos.css`, donde el mismo `:root`
+sobrevivía solo porque su `<link>` va antes que el de `ejes.css` — una dependencia invisible entre
+dos etiquetas HTML.
+
+Lo verifica `scripts/check-ejes.mjs`, que también exige que **ningún eje tenga una sola variante**:
+un eje con una opción no está probado, igual que un sistema de temas con un solo tema.
+
 ### Dos reglas que no se negocian
 
 **Un tema pinta, nunca reordena.** Puede cambiar color, blur, radio, espaciado. Nunca **si** algo
