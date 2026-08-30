@@ -116,6 +116,64 @@ rellenar el campo con la contraseña anterior. El síntoma es
 `password authentication failed for user "powersync_role"` con un rol que existe y está bien
 configurado. Hay que vaciar el campo a mano y rechazar el autocompletado.
 
+### Los pragmas de durabilidad SI se pueden controlar — pero no como uno cree
+
+§5.2 apuesta a que poner la réplica en el proceso principal nos da control de los pragmas.
+**Es cierto, y estuvo cerca de parecer falso.**
+
+El SDK abre un **pool**: una conexión de escritura y cinco de lectura. Los pragmas de SQLite son
+**por conexión**. Un `PRAGMA synchronous = FULL` suelto contra la base se va a una conexión de
+lectura cualquiera y no cambia nada donde importa:
+
+```
+pedido:    PRAGMA synchronous = FULL
+obtenido:  synchronous = 1   (NORMAL)
+```
+
+Y **no lanza ningún error**. La consulta responde bien, el pragma se aplicó de verdad… en la
+conexión equivocada. Si nadie lo verifica, el proyecto entero cree tener `FULL` y corre con
+`NORMAL`, que en WAL puede perder las últimas transacciones ante un apagón. Justo lo que
+estamos tratando de evitar.
+
+El lugar correcto es el hook `initializeConnection(conn, isWriter)` de `NodeSQLOpenOptions`, que
+el SDK llama al abrir cada conexión:
+
+```js
+new PowerSyncDatabase({
+  schema: AppSchema,
+  database: {
+    dbFilename: 'local.db',
+    async initializeConnection(conn, isWriter) {
+      await conn.execute('PRAGMA synchronous = FULL');
+      await conn.execute('PRAGMA foreign_keys = ON');
+    }
+  }
+});
+```
+
+Resultado verificado, conexión por conexión:
+
+```
+ESCRITURA  synchronous = 2   (FULL)
+lectura    synchronous = 2      x5
+journal_mode = wal
+```
+
+**Regla que sale de acá, y va a F1:** ningún pragma se da por puesto. Se lee de vuelta y se
+afirma en un test. Un pragma que falla en silencio es peor que uno que no se puede configurar,
+porque el segundo al menos se nota.
+
+### El `aud` de Supabase no es el que PowerSync espera
+
+Con el JWKS ya resuelto, aparece el siguiente:
+
+```
+PSYNC_S2105 — Unexpected "aud" claim value: "authenticated"
+```
+
+Supabase firma sus tokens con `aud: "authenticated"`. Se agrega ese valor en
+**Client Auth → JWT Audience**.
+
 ---
 
 ## Lo que falta

@@ -1,0 +1,14 @@
+{
+  "name": "spike-powersync",
+  "private": true,
+  "type": "module",
+  "description": "DESECHABLE. Arnes para los cinco criterios del README 5.3. Se borra con el veredicto.",
+  "scripts": {
+    "criterio-1": "node criterio-1-catalogo.mjs"
+  },
+  "dependencies": {
+    "@powersync/common": "^2.1.0",
+    "@powersync/node": "^0.21.0",
+    "@supabase/supabase-js": "^2.112.4"
+  }
+}
