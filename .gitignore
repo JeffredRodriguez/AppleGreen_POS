@@ -1,0 +1,22 @@
+node_modules/
+dist/
+out/
+release/
+*.log
+
+# NUNCA se versiona: token de publicacion de GitHub Releases (README 5.9)
+Token de publicacion.txt
+.env
+.env.*
+# .env.example SI se versiona: es la plantilla.
+# (gitignore no admite comentarios al final de la linea del patron)
+!.env.example
+
+# Base local y respaldos: son datos del negocio, no codigo.
+*.db
+*.db-wal
+*.db-shm
+backups/
+
+# Artefactos de tsc --build
+*.tsbuildinfo

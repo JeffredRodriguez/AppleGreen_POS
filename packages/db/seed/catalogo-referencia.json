@@ -1,0 +1,92 @@
+{
+  "_nota": [
+    "Catalogo extraido del proyecto demo antes de limpiar la base de dev (F0).",
+    "NO es el catalogo real del negocio: ese se carga en F3.",
+    "Sirve para 'pnpm db:seed' — los tres devs con los mismos datos, para que",
+    "los fallos sean comparables (README 10).",
+    "",
+    "Se limpiaron dos duplicados que el demo tenia por pruebas: la categoria",
+    "'Premium' aparecia dos veces y el producto existia como 'Proteinico' y",
+    "'Proteinico' con tilde. Se conserva una sola version de cada uno.",
+    "",
+    "Todos los montos son enteros de colones. En el demo venian con un campo",
+    "tax_rate=13 por producto; aca no existe: el IVA ya va dentro del precio",
+    "y tax_total es siempre 0 (README 5.15)."
+  ],
+  "categorias": [
+    { "nombre": "Premium", "orden": 0 },
+    { "nombre": "Helados", "orden": 1 },
+    { "nombre": "Batidos Leche", "orden": 2 },
+    { "nombre": "Agua", "orden": 3 }
+  ],
+  "productos": [
+    { "nombre": "Colibrí Morado", "categoria": "Premium", "precio": 2500, "prep_minutos": 5 },
+    { "nombre": "Proteínico", "categoria": "Premium", "precio": 1600, "prep_minutos": 5 },
+    { "nombre": "Cono de Helado", "categoria": "Helados", "precio": 500, "prep_minutos": 2 },
+    { "nombre": "Batido de Mora", "categoria": "Batidos Leche", "precio": 2000, "prep_minutos": 4 },
+    { "nombre": "Mango Picante", "categoria": "Agua", "precio": 1200, "prep_minutos": 3 }
+  ],
+  "grupos_de_variantes": [
+    { "producto": "Colibrí Morado", "grupo": "Tamaño", "requerido": true, "multiple": false,
+      "variantes": [
+        { "nombre": "Mediano", "delta": 0 },
+        { "nombre": "Grande", "delta": 0 },
+        { "nombre": "Extra Grande", "delta": 1000 }
+      ] },
+    { "producto": "Colibrí Morado", "grupo": "Toppings", "requerido": false, "multiple": true,
+      "variantes": [
+        { "nombre": "Chantilly", "delta": 150 },
+        { "nombre": "Chispas", "delta": 150 },
+        { "nombre": "Gomitas", "delta": 150 }
+      ] },
+    { "producto": "Proteínico", "grupo": "Tamaño", "requerido": true, "multiple": false,
+      "variantes": [
+        { "nombre": "Mediano", "delta": 0 },
+        { "nombre": "Grande", "delta": 0 },
+        { "nombre": "Extra grande", "delta": 1000 }
+      ] },
+    { "producto": "Proteínico", "grupo": "Toppings", "requerido": false, "multiple": false,
+      "variantes": [
+        { "nombre": "Cereza", "delta": 150 },
+        { "nombre": "Rebanada de mango", "delta": 350 }
+      ] },
+    { "producto": "Cono de Helado", "grupo": "Bolas", "requerido": true, "multiple": false,
+      "variantes": [
+        { "nombre": "1 bola", "delta": 0 },
+        { "nombre": "2 bolas", "delta": 500 }
+      ] },
+    { "producto": "Cono de Helado", "grupo": "Base", "requerido": false, "multiple": true,
+      "variantes": [
+        { "nombre": "Cono", "delta": 0 },
+        { "nombre": "Vaso", "delta": 0 }
+      ] },
+    { "producto": "Cono de Helado", "grupo": "Sabores", "requerido": true, "multiple": true,
+      "variantes": [
+        { "nombre": "Chocolate", "delta": 0 },
+        { "nombre": "Fiesta", "delta": 0 },
+        { "nombre": "Napolitano", "delta": 0 },
+        { "nombre": "Naranja Piña", "delta": 0 },
+        { "nombre": "Ron con Frutas", "delta": 0 },
+        { "nombre": "Vainilla", "delta": 0 },
+        { "nombre": "Veteado", "delta": 0 }
+      ] },
+    { "producto": "Mango Picante", "grupo": "Tamaño", "requerido": true, "multiple": false,
+      "variantes": [
+        { "nombre": "Mediano", "delta": 0 },
+        { "nombre": "Grande", "delta": 0 },
+        { "nombre": "Extra Grande", "delta": 1000 }
+      ] },
+    { "producto": "Mango Picante", "grupo": "Toppings", "requerido": false, "multiple": true,
+      "variantes": [
+        { "nombre": "Gomitas", "delta": 150 },
+        { "nombre": "Sandía", "delta": 350 },
+        { "nombre": "Mango", "delta": 500 }
+      ] },
+    { "producto": "Batido de Mora", "grupo": "Tamaño", "requerido": true, "multiple": false,
+      "variantes": [
+        { "nombre": "Pequeño", "delta": 0 },
+        { "nombre": "Mediano", "delta": 500 },
+        { "nombre": "Grande", "delta": 1000 }
+      ] }
+  ]
+}

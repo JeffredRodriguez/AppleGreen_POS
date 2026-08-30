@@ -1,0 +1,10 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/core" },
+    { "path": "packages/db" },
+    { "path": "packages/supabase-client" },
+    { "path": "packages/ui-glass" },
+    { "path": "apps/kiosk" }
+  ]
+}

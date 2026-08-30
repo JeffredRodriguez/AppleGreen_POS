@@ -1,0 +1,7 @@
+# Tres devs en Windows: sin esto, cada checkout reescribe finales de linea
+# y los diffs se llenan de ruido que tapa el cambio real.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.db binary

@@ -1,0 +1,1281 @@
+# Apple Green — Kiosk App
+
+Aplicación de escritorio (Windows) para la toma de órdenes, caja y reportes de Apple Green.
+
+Sustituye al proyecto **Apple Green Kiosk**, que queda como demo de referencia y **no se
+elimina**: sus 31 migraciones de Supabase y su implementación de cola offline son la mejor
+documentación que tenemos de decisiones ya probadas. Este proyecto es la versión real.
+
+---
+
+## 1. Alcance de la v1
+
+Seis vistas:
+
+| Vista | Qué hace |
+|---|---|
+| **Dashboard** | Pulso del día: ventas, órdenes activas, top de productos |
+| **Tomar Orden** | Catálogo → carrito → cobro |
+| **Órdenes** | Tablero de órdenes en curso, cambios de estado, tiempos |
+| **Productos** | Catálogo: categorías, productos, precios, fotos, disponibilidad |
+| **Caja** | Apertura y cierre de turno, movimientos de efectivo, arqueo |
+| **Reportes** | Históricos por rango, por producto, por empleado |
+
+Más un **panel de Ajustes** que no es una vista de negocio pero sí código que alguien tiene que
+escribir: impresora (§5.7), exportar diagnóstico (§5.14), reconciliación a pedido (§5.19) y
+actualizaciones (§5.9) y **gestión de empleados**. Lo ve el empleado entero, menos la sección
+de empleados (§5.8).
+
+Contexto operativo que define casi todo el diseño:
+
+- **Una sola PC.** El dueño toma las órdenes. El kiosko de autoservicio para el cliente es
+  un desarrollo futuro y separado — pero la arquitectura tiene que admitirlo sin reescritura.
+- **Internet inestable.** El negocio tiene picos malos de wifi. La app funciona completa sin
+  red; sincronizar es un detalle de fondo, no un requisito para operar.
+- **Realtime sí.** Aunque hoy no haya un segundo escritor, el motor de sync tiene que
+  entregar cambios en vivo — es lo que hará posible el kiosko futuro sin tocar esta app.
+- **Dos roles:** `owner` y `employee`, con login por PIN. **Hacen lo mismo**, salvo gestionar
+  empleados, que es solo del dueño (§5.8).
+- **Impresora térmica todavía no existe.** Se construye el puerto ahora para que, cuando
+  llegue, sea conectarla y configurarla en Ajustes.
+
+Fuera de alcance en v1: multi-sucursal, app móvil, kiosko de autoservicio, inventario de
+insumos.
+
+---
+
+## 2. Stack
+
+| Capa | Elección | Nota |
+|---|---|---|
+| Runtime | **Electron** + **electron-vite** | `electron-vite` porque ya está probado en monorepo en el demo |
+| UI | **React 19** + TypeScript | |
+| Estilo | **Glassmorphism**, paleta negra/verde | Kit propio en `packages/ui-glass` |
+| Paquetes | **pnpm** workspaces | Node ≥ 20 |
+| Base de datos | **Supabase** (Postgres + Auth + Storage + Edge Functions) | **La fuente de verdad.** Proyecto nuevo, no el del demo |
+| Réplica local | **SQLite** | Copia en la PC para operar sin internet. La interfaz lee de acá (§5.2) |
+| Sync | **PowerSync** *(pendiente de spike en F0)* | Ver §5.3 |
+| Migraciones | **Prisma** (solo Postgres, dev-time) | Ver §5.4 |
+| Validación | **Zod** | Frontera de IPC y de red |
+| Empaquetado | **electron-builder** (NSIS) | |
+| Updates | **electron-updater** + GitHub Releases privado | |
+| Tests | **Vitest** + Playwright | Ver [`TESTING.md`](./TESTING.md) |
+
+### Librerías de apoyo
+
+Pocas y con motivo. Cada una resuelve algo que escribir a mano sale mal.
+
+| Librería | Para qué | Por qué no a mano |
+|---|---|---|
+| `better-sqlite3` | La base local, en el proceso principal | Síncrona, rápida, con API de respaldo en caliente |
+| `date-fns` + `date-fns-tz` | Día de negocio, rangos de reportes | La aritmética de zonas horarias a mano siempre falla en un borde |
+| `electron-log` | Log rotativo a archivo | Rotación, niveles y rutas ya resueltos |
+| `@tanstack/react-virtual` | Listas de catálogo y órdenes | Sin virtualizar, 300 productos con cristal dan tirones |
+| `zod` | Validación en toda frontera | — |
+| `electron-updater` | Actualizaciones | — |
+
+**Deliberadamente ausentes:** ninguna librería de decimales (el dinero es entero, §5.15),
+ninguna máquina de estados (cuatro estados, §5.20), ningún motor de reglas (§5.16), y
+`@tanstack/react-query` solo para las edge functions — los datos locales son reactivos por IPC
+(§5.2).
+
+Se activa además el `crashReporter` de Electron, que escribe volcados locales incluidos en el
+zip de diagnóstico (§5.14). No cuesta nada y es la única pista cuando la app se cierra sola.
+
+**Sin proyecto nuevo de Supabase no arrancamos.** Borrar las tablas del demo destruye el
+único entorno funcional que sirve de referencia. Un proyecto nuevo en tier free cuesta $0.
+
+---
+
+## 3. Arquitectura: Feature-Sliced
+
+La app se corta en **rebanadas verticales por dominio**, no en capas horizontales por tipo
+de archivo. Cada vista es una carpeta que contiene todo lo suyo: componentes, hooks,
+consultas, validación y escrituras.
+
+### Las tres reglas
+
+1. **Una feature nunca importa de otra feature.** Solo de `@agk/core`, `shared/` o
+   `@agk/ui-glass`.
+2. **Lo que dos features necesitan sube.** Si es lógica de dominio → `@agk/core`. Si es UI
+   → `shared/ui`. Si es cableado que conoce a todas → el shell (`src/app/`).
+3. **Se importa por `index.ts`.** Nunca `features/orders/hooks/useOrders`. La barrel file es
+   el contrato público de la rebanada; lo que no está ahí, no existe para afuera.
+
+Estas reglas son las que permiten que tres personas trabajen en paralelo con casi cero
+conflictos de merge. No son estilo: son la condición del reparto de trabajo del §9.
+
+### Por qué no Atomic Design
+
+Atoms/molecules/organisms funciona en design systems, no en apps de negocio. Con tres
+personas produce la discusión diaria de "¿esto es molécula u organismo?" y una carpeta
+`molecules/` de sesenta archivos que nadie reutiliza.
+
+Dos capas alcanzan:
+
+- **`@agk/ui-glass`** — primitivos sin ninguna noción de negocio (`GlassButton`,
+  `GlassCard`, `GlassInput`). No sabe qué es una orden.
+- **`features/*/components`** — componentes que sí saben de negocio (`OrderCard`,
+  `CartLine`). Viven dentro de su rebanada.
+
+Si un componente de feature termina usándose en dos o más features, baja a `shared/ui`.
+Ese es el único criterio de promoción, y es observable — no opinable.
+
+---
+
+## 4. Estructura de carpetas
+
+```
+codeKiosk/
+├─ apps/
+│  └─ kiosk/
+│     ├─ electron/                # proceso principal
+│     │  ├─ index.ts              # ventana, ciclo de vida
+│     │  ├─ preload.ts            # puente IPC (contextBridge)
+│     │  ├─ auth/
+│     │  │  ├─ sessionStore.ts    # refresh token en safeStorage
+│     │  │  └─ offlineAuth.ts     # login por PIN sin red (portado del demo)
+│     │  ├─ printing/
+│     │  │  ├─ NoopPrinter.ts
+│     │  │  ├─ PdfPreviewPrinter.ts
+│     │  │  └─ EscPosPrinter.ts   # llega con el hardware
+│     │  ├─ clockOffset.ts        # deriva del reloj del sistema
+│     │  └─ updater.ts
+│     └─ src/                     # renderer
+│        ├─ app/
+│        │  ├─ AppShell.tsx       # layout, sidebar, fondo animado
+│        │  ├─ navigation.ts      # las 6 vistas + gating por rol
+│        │  ├─ providers.tsx      # PowerSync, tema, error boundary
+│        │  └─ uploadHandlers.ts  # quién sube cada tipo de escritura
+│        ├─ features/
+│        │  ├─ auth/
+│        │  ├─ dashboard/
+│        │  ├─ take-order/
+│        │  ├─ orders/
+│        │  ├─ products/
+│        │  ├─ cash/
+│        │  ├─ reports/
+│        │  └─ settings/
+│        ├─ shared/
+│        │  ├─ ui/                # componentes de negocio reutilizados
+│        │  ├─ hooks/
+│        │  ├─ lib/               # formatters, helpers
+│        │  └─ constants/
+│        └─ styles/
+├─ packages/
+│  ├─ ui-glass/                   # kit visual: tokens + primitivos
+│  ├─ core/                       # dominio PURO — sin React, sin Electron
+│  ├─ db/
+│  │  ├─ prisma/schema.prisma     # SOLO Postgres, dev-time (§5.4)
+│  │  ├─ src/appSchema.ts         # schema de la réplica local
+│  │  └─ scripts/check-parity.ts  # corre en CI (§5.4)
+│  └─ supabase-client/            # cliente + database.types.ts generados
+├─ supabase/
+│  ├─ migrations/
+│  └─ functions/
+│     └─ auth-pin/
+├─ pnpm-workspace.yaml
+└─ tsconfig.base.json
+```
+
+### Interior de una rebanada
+
+Idéntico en las seis, para que cualquiera de los tres navegue una feature ajena sin
+preguntar:
+
+```
+features/orders/
+├─ components/          # UI de esta feature
+├─ hooks/               # useOrders(), useOrder(id) — lectura reactiva
+├─ services/            # escrituras: SQLite local + mapeo al servidor
+├─ queries.ts           # SQL + tipos de fila
+├─ schemas.ts           # Zod
+├─ constants.ts
+├─ *.test.ts            # tests junto al código que prueban
+└─ index.ts             # ÚNICA puerta pública
+```
+
+### `@agk/core` — el paquete más importante
+
+Dominio puro: sin React, sin Electron, sin Supabase. Todo lo que aquí vive es testeable con
+una función y un `expect`.
+
+```
+packages/core/src/
+├─ money.ts             # totales, impuestos, redondeo, descuentos
+├─ time.ts              # businessDayOf(), BUSINESS_TZ, corte de día
+├─ roles.ts             # matriz de permisos
+├─ printing/
+│  ├─ TicketDocument.ts # estructura de datos del ticket
+│  └─ PrinterPort.ts    # interface del puerto
+└─ schemas/             # Zod compartido cliente/servidor
+```
+
+Es el paquete que se define primero (F1) y el que congela los contratos para que B y C
+avancen sin esperar a A.
+
+---
+
+## 5. Decisiones de arquitectura
+
+Cada una lleva el porqué. Cuando alguien quiera cambiarlas dentro de seis meses, el porqué
+es lo que falta.
+
+### 5.1 Las órdenes son un agregado atómico
+
+Una orden es `Order + OrderItems + modificadores`. Se escribe **completa o no se escribe**.
+
+- **SQLite:** una transacción.
+- **Servidor:** un solo RPC `create_order(payload jsonb)` que hace todo en una transacción
+  de Postgres. Nunca `.insert()` de cabecera seguido de N `.insert()` de líneas desde el
+  cliente.
+- **El `id` lo genera el cliente (UUID v7)** antes de guardar. Esto da idempotencia —
+  reintentar el envío no duplica la orden — y además ordena por tiempo de creación.
+
+**Por qué importa:** con inserts encadenados, un corte de red a la mitad deja una orden
+fantasma sin líneas. No hay forma limpia de detectarla ni de repararla después.
+
+**El catálogo NO es un agregado.** Cada producto se sincroniza suelto. Y las ediciones de
+catálogo **no se difieren offline**: dos personas editando el mismo precio durante un corte
+producen un conflicto que nadie sabe resolver, y no se pierde nada esperando a tener red.
+Esta decisión es del demo y se conserva íntegra.
+
+### 5.2 Dónde vive la réplica local
+
+**Supabase es la fuente de verdad. Esto no está en discusión y no cambia.**
+
+Hay dos bases de datos, y cada una tiene su papel:
+
+| | Dónde | Qué es |
+|---|---|---|
+| **Supabase (Postgres)** | Servidor | **La** base. Fuente de verdad, respaldo, y lo único que sobrevive si la PC muere |
+| **SQLite** | La PC | Réplica local para poder operar sin internet. Se sincroniza contra Supabase |
+
+Lo que decide esta sección es solo una cosa: **dónde vive físicamente esa réplica dentro de
+Electron.**
+
+La respuesta: en el **proceso principal**, como archivo real en disco, manejado por
+`better-sqlite3`. El renderer no la toca — consulta por IPC y recibe avisos de cambio para
+re-renderizar.
+
+La alternativa —réplica en el renderer— da consultas reactivas gratis: un `useOrders()` que se
+actualiza solo. Se descartó, y conviene saber por qué antes de volver a proponerla: la
+prioridad de un POS no es la velocidad de desarrollo, es no perder una venta.
+
+Poner la réplica en el renderer significa guardarla en OPFS, el almacenamiento del navegador.
+Cuatro consecuencias que no se pueden aceptar en un POS:
+
+| Con la base en el renderer (OPFS) | Con la base en el main (archivo) |
+|---|---|
+| El navegador **puede desalojar** el almacenamiento bajo presión de disco | El archivo es del sistema. Nadie lo borra |
+| Sin control de los *pragmas* de durabilidad de SQLite | `synchronous = FULL` + WAL, decidido por nosotros |
+| No hay archivo que copiar: respaldar es difícil | `db.backup()` da copias consistentes en caliente |
+| No se puede pre-cargar una base semilla en el instalador | Sí se puede (§5.13) |
+
+El costo es real: hay que escribir una capa reactiva sobre IPC —consulta + suscripción a
+cambios— en vez de recibirla hecha. **Dos o tres días de trabajo, una sola vez, en F0.** A
+cambio, desaparece una clase entera de fallos que no tendrían diagnóstico posible: "la base se
+vació sola".
+
+El main queda con la réplica local, la impresora, el updater, la sesión y el reloj. El renderer, con la
+interfaz.
+
+### 5.3 Motor de sync: PowerSync *(a validar en F0)*
+
+**Qué resuelve solo:** todo el camino de bajada (deltas, reconexión, reanudación, borrados
+propagados), el realtime, la caché de imágenes vía attachment queue, y las consultas
+reactivas.
+
+**Qué seguimos escribiendo nosotros:**
+- `uploadData()` — la subida. El SDK administra la cola; qué hacer con cada operación lo
+  decidimos nosotros, en `app/uploadHandlers.ts`.
+- El mapeo de la orden al RPC transaccional (§5.1).
+- La dependencia del cierre de caja (§5.6).
+
+**Qué cuesta:** el schema local deja de ser nuestro. Solo hay tres tipos de columna —
+`text`, `integer`, `real` — y no hay `NOT NULL`, ni claves foráneas, ni `ON DELETE CASCADE`.
+La integridad la garantiza Postgres.
+
+> **Consecuencia directa: los schemas Zod de `@agk/core` dejan de ser opcionales.** Son la
+> única validación que queda entre el usuario y los datos.
+
+**Criterios de salida del spike (F0, 3 días). Los cinco, o se descarta:**
+1. Catálogo real sincronizando con el **SDK de Node en el proceso principal** (§5.2), sobre un
+   archivo SQLite con `synchronous = FULL`.
+2. Wifi cortado 30 minutos, orden creada offline, llega por el RPC al reconectar.
+3. Token vencido durante el corte → se recupera solo, sin que nadie tenga que re-loguearse.
+4. Las escrituras de dinero se mapean al RPC, no a CRUD de tabla (§5.11).
+5. Corte de corriente a media escritura → la base abre sin corromperse y la cola sigue intacta.
+
+El n.º 5 es el que decide de verdad. Si el motor no sobrevive un apagón, no sirve para este
+negocio por muy elegante que sea el resto.
+
+**Plan B si el spike falla:** portar `electron/sync.ts` de `pos-modern-v2` (código probado en
+un negocio real con el mismo problema de wifi) y construir el realtime aparte con canales de
+Supabase Realtime. Cuesta F2 entera y bastante más.
+
+### 5.4 Prisma solo para Postgres
+
+`packages/db/prisma/schema.prisma` apunta a **postgresql** y sirve únicamente para generar las
+migraciones de Supabase en tiempo de desarrollo. **No hay Prisma Client en runtime** —
+empaquetar sus binarios en Electron es un problema que no necesitamos tener.
+
+El schema local se declara aparte, con la API del SDK de sync:
+
+```ts
+// packages/db/src/appSchema.ts
+const orders = new Table({
+  status:     column.text,
+  total:      column.real,
+  created_at: column.text,
+}, { indexes: { byStatus: ['status'] } });
+```
+
+**`packages/db/scripts/check-parity.ts` corre en CI y falla si divergen.** Esto no es
+opcional: `pos-modern-v2` tiene hoy el schema de Postgres en Prisma y el de SQLite escrito a
+mano en `electron/db.ts`, sin nada que los compare. Es exactamente el drift que este script
+existe para prevenir.
+
+### 5.5 Zona horaria y día de negocio
+
+Tres reglas:
+
+**1. Todo se guarda en UTC.** `timestamptz` en Postgres. En SQLite, ISO-8601 con `Z` como
+texto (no hay tipo fecha).
+
+**2. El día de negocio no es el día calendario.** Una venta de las 00:30 pertenece al día
+anterior si el negocio cerró a la 1am. Una sola función, en un solo lugar:
+
+```ts
+// packages/core/src/time.ts
+export const BUSINESS_TZ = 'America/Costa_Rica';
+export const BUSINESS_DAY_CUTOFF_HOUR = 5;          // 05:00 local
+export function businessDayOf(instant: Date): string // → '2026-08-27'
+```
+
+Con su espejo en SQL, para que los reportes agrupen en la base sin traerse todo. **Test de
+paridad TS↔SQL obligatorio**, con los casos borde: medianoche exacta, la hora de corte
+exacta, un minuto antes, un minuto después. Si divergen, los totales del mes se corren de a
+una venta y nadie lo detecta hasta que el dueño reclama.
+
+Costa Rica es UTC−6 sin horario de verano desde 1992. Aun así se usa la zona IANA, no un
+offset fijo: cuesta lo mismo y no nos ata.
+
+**3. El reloj de la PC es la única fuente de hora offline, y no es confiable.** Una PC con
+el reloj veinte minutos corrido arruina los reportes y el corte de turno en silencio.
+
+Mitigación en `electron/clockOffset.ts`: al conectar, comparar el `now()` del servidor con
+el reloj local, guardar el offset y **avisar en pantalla si la diferencia supera 2 minutos**.
+Convierte un bug invisible en un aviso visible.
+
+**Y el offset conocido se sella en cada orden** (`clock_offset_ms`, entero, nulo si nunca se
+ha conectado). Cuesta una columna y resuelve el caso que de verdad duele: una PC con la pila
+del CMOS muerta arranca con el reloj horas corrido, y `business_day` es una columna
+materializada — queda mal escrita para siempre. Con el offset sellado, esas órdenes se
+identifican y se recalculan. Sin él, no hay forma de saber cuáles estaban mal.
+
+### 5.6 Caja
+
+```
+CashShift     — apertura, monto inicial, cierre, monto contado, diferencia
+CashMovement  — entrada/salida + motivo, ligado al turno
+```
+
+Una sola PC ⇒ **un turno abierto como máximo**. Se garantiza con un índice único parcial
+`WHERE closed_at IS NULL`. Barato, y elimina una clase entera de bugs.
+
+**La trampa que ya pisó el demo:** el cierre de caja depende de que las ventas del turno
+hayan llegado al servidor. La cola se vacía por antigüedad, no por tipo. El demo lo resuelve
+con un `DeferredError` en el sender del cierre — si llega el cierre y quedan órdenes del
+turno pendientes, se reencola.
+
+**Hay que reimplementarlo en `uploadHandlers.ts`.** Ningún motor de sync conoce esta
+dependencia de negocio.
+
+**El turno de caja no es el día de negocio.** Caja agrupa por turno; ventas agrupan por
+`business_day`. Mezclarlos es lo que produce el clásico "la caja no cuadra con el reporte".
+
+#### Órdenes huérfanas: vender sin caja abierta
+
+**Se puede cobrar sin turno abierto.** La orden queda con `shift_id` nulo y la app muestra un
+aviso persistente —no un toast que se va— hasta que se abra caja. Bloquear la venta por un
+trámite interno es cómo un POS pierde una venta con la fila esperando.
+
+Al **abrir** un turno, se adjudican las órdenes huérfanas. Cuatro reglas, y las cuatro
+importan:
+
+1. **Solo las del mismo `business_day`.** Una huérfana de anteayer no entra al turno de hoy.
+2. **Solo si están huérfanas.** Una orden ya adjudicada nunca se reasigna.
+3. **Un turno cerrado no adopta nunca.** Si aparece una huérfana después del cierre —llegó por
+   sync, o se descubrió tarde— **no se toca el turno cerrado.** Su `expected_amount` y su
+   `difference` ya son un número que el dueño leyó. Cambiarlo en retrospectiva convierte un
+   arqueo que cuadró en uno que dejó de cuadrar solo, y nadie puede explicar por qué.
+4. **La huérfana que nadie adoptó se reporta aparte.** Aparece en Ajustes y en la
+   reconciliación diaria (§5.19) como "órdenes sin turno". Cuenta para las ventas del día;
+   simplemente no cuenta para ningún arqueo.
+
+La adopción es una escritura como cualquier otra: lleva clave de idempotencia (§5.17) y entra
+en una transacción local junto con la apertura del turno.
+
+### 5.7 Impresión: puerto y adaptadores
+
+La impresora no existe todavía. El puerto se construye ahora igual:
+
+```
+@agk/core/printing/TicketDocument.ts   # estructura de datos, ni HTML ni ESC/POS
+@agk/core/printing/PrinterPort.ts      # interface
+electron/printing/NoopPrinter.ts       # hoy: registra y descarta
+electron/printing/PdfPreviewPrinter.ts # hoy: ver el ticket en desarrollo
+electron/printing/EscPosPrinter.ts     # cuando llegue el hardware
+```
+
+Cuatro decisiones que se toman ahora, no después:
+
+- **El `TicketDocument` serializado se guarda con la orden.** Reimprimir una orden de hace un
+  mes no puede recalcular precios con el catálogo de hoy.
+- **Cola de impresión con reintento.** Impresora apagada ≠ ticket perdido.
+- **La impresora se elige en Ajustes**, nunca hardcodeada. `NoopPrinter` activo mientras no
+  haya ninguna configurada.
+- **El ancho de papel (58/80 mm) es parámetro del `TicketDocument`**, no del adaptador. Se
+  decide cuando compren la impresora, sin tocar código de negocio.
+
+Costo hoy: aproximadamente un día. Costo de agregarlo después sin el puerto: reescribir la
+vista de orden.
+
+### 5.8 Roles y PIN
+
+Dos roles: `owner` y `employee`. Login por PIN contra la edge function `auth-pin` (portada
+del demo, junto con `0027_two_roles.sql` y `main/offlineAuth.ts` para el login sin red).
+
+Matriz única en `@agk/core/roles.ts` — nunca `if (role === 'owner')` desparramado:
+
+| | Tomar Orden | Órdenes | Productos | Caja | Dashboard | Reportes | Ajustes | **Empleados** |
+|---|---|---|---|---|---|---|---|---|
+| `employee` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | **—** |
+| `owner` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | **✅** |
+
+**Los dos roles hacen lo mismo.** La única diferencia es dar de alta, editar y desactivar
+empleados —y cambiar sus PIN—, que es solo del dueño. Todo lo demás, incluidos precios,
+reportes, apertura y cierre de caja y anulaciones, lo puede hacer cualquiera de los dos.
+
+**El control no es el permiso, es el rastro.** Es el mismo criterio que ya rige los descuentos
+(§5.16): cada acción sensible guarda quién la hizo —`applied_by`, `cancelled_by`, `opened_by`,
+`closed_by`, `changed_by`— y eso queda para siempre. En un negocio de dos personas, un permiso
+que nadie puede ejercer solo hace que el dueño tenga que estar presente para todo.
+
+La misma matriz alimenta el gating de `navigation.ts` y las políticas RLS de Postgres. Hoy
+tiene una sola celda en `—`; se conserva igual porque es la pieza que absorbe lo que viene:
+un tercer rol, o las sucursales, entran agregando filas y columnas, no cambiando código
+desparramado.
+
+**Punto crítico de la sesión offline:** el motor de sync necesita un JWT válido, y estando
+sin red el token no se puede refrescar. Si vence durante el corte, al volver la red no
+sincroniza hasta que alguien vuelva a autenticarse — y si el dueño no está, las órdenes del
+día se quedan en la PC.
+
+Mitigación: refresh token de larga vida en `safeStorage` de Electron, administrado por el
+main (`electron/auth/sessionStore.ts`). Es el criterio de salida n.º 3 del spike.
+
+### 5.9 Actualizaciones
+
+Mismo patrón que el demo y que `pos-modern-v2`, sin cambios:
+
+- **`autoDownload = false`.** Nada se descarga sin que alguien lo acepte. Es un punto de
+  venta: una descarga sorpresa a media hora pico le roba ancho de banda al sync de órdenes.
+  Sin esto, el botón "Más tarde" no significaría nada — ya se habría bajado.
+- **`autoInstallOnAppQuit = true`.** Se instala al cerrar la app, nunca en medio de un
+  turno. Reiniciar en el acto es una opción del usuario, no la única salida.
+- **El main es el único que habla con `electron-updater`.** El renderer solo observa un
+  estado plano y pide tres cosas: buscar, descargar, instalar.
+- **El estado que viaja por IPC es plano a propósito** — se emite varias veces por segundo
+  durante la descarga. Se valida con Zod del lado del renderer.
+- Primera búsqueda diferida ~15 s tras el arranque, para no competir con la carga inicial.
+- Los textos de error se deciden en el renderer, a partir de un `UpdateErrorKind`
+  (`network` | `no_releases` | `unauthorized` | `not_configured` | `unknown`).
+
+Publicación en GitHub Releases (repo privado), `electron-builder --publish always`. El token
+va en `Token de publicacion.txt`, ignorado por git.
+
+### 5.10 Rendimiento del glass
+
+`backdrop-filter: blur()` es caro en GPU. En una PC de mostrador modesta, veinte tarjetas con
+blur sobre un fondo animado dan quince cuadros por segundo y órdenes que responden tarde al
+toque.
+
+Reglas:
+
+- Máximo **2–3 capas de blur simultáneas** en pantalla.
+- **Listas largas sin blur por ítem.** El blur va en el contenedor.
+- Fondo animado en CSS o canvas, con `will-change` declarado.
+- **Se mide en la PC real desde F0**, no al final. Objetivo: 60 fps en el shell vacío.
+
+Estas reglas coinciden con las de [`DESIGN_RULES.md`](./DESIGN_RULES.md): el cristal se aplica
+selectivamente, no a cada superficie. La restricción técnica y la estética piden lo mismo.
+
+### 5.11 Las tablas de dinero no se escriben directo
+
+`order_payments`, `orders` y `cash_shifts` **no tienen policy de INSERT**. Se escriben
+únicamente desde funciones `SECURITY DEFINER`. El cliente no puede insertar un pago suelto ni
+aunque quiera.
+
+**Por qué:** es lo que hace cumplible el invariante `Σ pagos == total`. Si el cliente pudiera
+insertar en `order_payments`, un error de red a mitad de camino dejaría una orden cobrada de
+más o de menos, y ninguna restricción de la base lo impediría.
+
+> **Esto convierte §5.1 en obligatorio, no en preferencia.** El motor de sync **no puede**
+> subir estas tablas por CRUD normal — su cola tiene que mapearlas al RPC. Va explícito en
+> `app/uploadHandlers.ts` y es criterio de salida del spike.
+
+#### Los mismos invariantes se validan en local, antes de encolar
+
+`Σ pagos == total` y las transiciones válidas (§5.20) se comprueban **en la transacción local**,
+no solo en el RPC. Es la misma función de `@agk/core` de los dos lados.
+
+**Por qué no alcanza con el servidor:** una orden que el servidor va a rechazar por invariante
+se encola igual, se reintenta para siempre y nunca llega. Es una venta cobrada que solo existe
+en esa PC. Validando antes de encolar, la orden inválida no se crea, y el error aparece en el
+mostrador, en el momento, cuando todavía se puede corregir.
+
+#### Buzón de rechazos
+
+Aun así, algo puede terminar rechazado de forma permanente: un bug nuestro, una migración que
+endureció una restricción, un dato viejo. Ese elemento **no se reintenta en un bucle ni se
+descarta en silencio.** Tras N intentos con error permanente —no de red— pasa a un **buzón de
+rechazos**:
+
+- Sale de la cola: deja de bloquear y deja de consumir reintentos.
+- **Se conserva entero**, con la carga y la respuesta del servidor.
+- Aparece en Ajustes y en la reconciliación diaria (§5.19) con su motivo.
+- Se puede reintentar a mano después de corregir la causa.
+
+Descartar es perder una venta sin que nadie se entere. Reintentar para siempre es una cola que
+nunca vacía y una reconciliación que nunca cierra. El buzón es lo único que deja el problema
+visible y reparable.
+
+### 5.12 Anulación, no borrado
+
+Una orden nunca se borra. Se pasa a `cancelled`, con `cancelled_by` y `cancel_reason`, y
+queda en `OrderStatusHistory`.
+
+- **Los dos roles pueden anular** (§5.8). Queda `cancelled_by` y la fila en
+  `OrderStatusHistory`: quién, cuándo y por qué motivo tipificado.
+- Una orden anulada **no cuenta** en `expected_amount` del turno ni en los reportes de ventas.
+- Si ya se había cobrado, la anulación genera un `CashMovement` de tipo `payout` con el monto
+  devuelto. El dinero que sale de la caja siempre deja rastro.
+
+**Por qué:** sin anulación, el único recurso del dueño ante un error es no hacer nada, y los
+números del día quedan mal para siempre. Sin rastro del reembolso, el arqueo no cuadra y
+nadie sabe por qué.
+
+### 5.13 Primer arranque
+
+Instalación nueva = base local vacía. La app **no sirve para nada hasta la primera
+sincronización**, y esa primera vez baja el catálogo completo con sus imágenes.
+
+Con la base en el proceso principal (§5.2) hay dos caminos, y se usan los dos:
+
+- **Base semilla en el instalador.** Se empaqueta un archivo SQLite con el catálogo del día
+  del build. La app arranca usable aunque no haya red, y la primera sincronización solo trae
+  lo que cambió desde entonces. `pos-modern-v2` usa este truco y funciona.
+- **Pantalla de sincronización inicial** con progreso real, no un spinner indefinido, para
+  cuando la semilla está vieja o falta.
+
+**Nunca se sobrescribe una base existente con la semilla.** Solo se copia si el archivo no
+existe. Un instalador que pisa la base del negocio con el catálogo del build borra la
+operación del día — y en modo WAL, un archivo que *parece* chico puede tener los datos
+recientes en el `-wal`, así que "está vacía" no es criterio para reemplazarla. Si se sospecha
+corrupción, se respalda y se avisa; no se borra.
+
+### 5.14 Diagnóstico
+
+Cuando el dueño llame diciendo "se perdió una orden", hay que poder responder.
+
+- Log rotativo en `userData`, 7 días, con: eventos de sync, errores de cola, cambios de
+  estado de orden, deriva de reloj.
+- **Botón "Exportar diagnóstico"** en Ajustes: genera un `.zip` con los logs y el estado de la
+  cola pendiente. El dueño lo manda por WhatsApp y se lee acá.
+- Sin telemetría remota. No hay presupuesto para un servicio de errores, y para una sola PC
+  el zip alcanza.
+
+Sin esto, cada incidente se diagnostica pidiéndole al dueño que describa lo que vio.
+
+### 5.15 El dinero es un entero
+
+**Todos los montos se guardan como `integer` de colones enteros.** Ni `numeric`, ni `real`,
+ni decimales en ningún lado.
+
+Esto se puede hacer porque el negocio respondió tres cosas: los precios ya incluyen el IVA,
+no se cobra servicio, y no se redondea a moneda física. Si la cuenta da 1695, el cliente paga
+1695. No queda ninguna operación que produzca fracciones de colón.
+
+**Por qué importa más de lo que parece:** el motor de sync solo ofrece `text`, `integer` y
+`real` como tipos locales. `real` es punto flotante de 64 bits — el tipo donde
+`0.1 + 0.2 !== 0.3`. Guardar dinero ahí significa que `Σ pagos == total` es una comparación
+aproximada y que el arqueo puede fallar por un céntimo fantasma que nadie puede explicar.
+
+Con enteros, esa clase entera de bugs deja de existir. La comparación es exacta.
+
+#### El cálculo completo
+
+```
+line_total       = (precio_unitario + Σ deltas_de_variante) × cantidad
+subtotal         = Σ line_total
+discount_total   = Σ descuentos aplicados
+total            = subtotal − discount_total
+tax_total        = 0        (el IVA ya viene dentro del precio)
+```
+
+Eso es todo. No hay más aritmética de dinero en el proyecto.
+
+`tax_total` se conserva en cero. Cuesta nada y evita migrar el histórico si algún día hace
+falta desglosar el impuesto.
+
+#### El único lugar donde aparece una fracción
+
+Un descuento porcentual: 10% de 1695 son 169,5. **Se redondea al colón más cercano al momento
+de aplicarlo**, y se guarda ya redondeado. El monto entero es el dato; el porcentaje es solo
+cómo lo escribió el cajero.
+
+Nunca se guarda un porcentaje para recalcularlo después. Recalcular es como dos consultas
+terminan discrepando.
+
+### 5.16 Descuentos y promociones
+
+Dos piezas, en dos fases. **La segunda se construye encima de la primera sin migrar datos.**
+
+1. **Descuento manual** (F4) — el cajero aplica, con motivo tipificado. Cualquiera de los dos
+   roles puede hacerlo; queda registrado quién.
+2. **Motor de promociones** (F5) — reglas que el dueño configura una vez y se aplican solas.
+
+El orden importa: con la pieza 1 el negocio ya puede operar y hacer sus 2x1 a mano. La
+pieza 2 le quita el trabajo manual, pero **escribe en la misma tabla**, así que no hay
+rehacer nada.
+
+#### Pieza 1 — Descuento manual, con motivo tipificado
+
+```
+OrderDiscount   id, order_id, order_item_id?, kind, value, reason, amount, applied_by
+```
+
+- `order_item_id` nulo → el descuento es de la orden entera; con valor → es de esa línea.
+- `kind`: `'amount'` | `'percent'` — cómo lo escribió el cajero.
+- `amount`: **el monto resuelto en colones enteros**, siempre. Los reportes suman esta
+  columna sin recalcular nada.
+- `reason`: `'2x1'` | `'promo'` | `'cortesia'` | `'ajuste'`.
+- `applied_by`: quién lo aplicó. **Los dos roles pueden aplicar descuentos**; la trazabilidad
+  reemplaza al permiso. Si algún día hace falta un tope para `employee`, esta columna ya está.
+- `promotion_id?`: nulo si lo aplicó una persona; con valor si lo generó el motor.
+
+Invariante: `discount_total == Σ OrderDiscount.amount`.
+
+**Qué se gana:** al final del mes el dueño puede preguntar "¿cuánto regalé en 2x1?" y hay
+respuesta. Con un total bajado a mano, no la hay.
+
+#### Pieza 2 — Motor de promociones
+
+**Lista cerrada de tipos, no motor de reglas genérico.**
+
+```ts
+type Promotion = {
+  id: string
+  name: string            // lo que ve el cajero: "2x1 en batidos"
+  active: boolean
+  startsAt?: string       // vigencia
+  endsAt?: string
+  daysOfWeek?: number[]   // "solo martes"
+  startTime?: string      // "solo de 2 a 5"
+  endTime?: string
+  priority: number        // orden de evaluación
+  stackable: boolean      // ¿combina con otras?
+  rule: PromotionRule
+}
+
+type PromotionRule =
+  | { kind: 'buy_x_get_y'; productIds: string[]; buyQty: number; freeQty: number }
+  | { kind: 'percent_off'; scope: Scope; percent: number }
+  | { kind: 'amount_off';  scope: Scope; amount: number }
+  | { kind: 'combo_price'; productIds: string[]; price: number }
+
+type Scope =
+  | { on: 'order' }
+  | { on: 'products';   ids: string[] }
+  | { on: 'categories'; ids: string[] }
+```
+
+Cuatro tipos cubren 2x1, 3x2, "20% en bebidas los martes", "¢500 menos en compras sobre
+¢5000" y los combos. Cuando aparezca un quinto caso real, se agrega una variante a la unión y
+el compilador señala cada lugar que hay que tocar.
+
+El evaluador es **una función pura** en `@agk/core/promotions/`:
+
+```ts
+applyPromotions(cart, promotions, now): OrderDiscount[]
+```
+
+Sin React, sin red, sin base de datos. Corre offline como todo lo demás y se prueba con
+`expect`.
+
+#### Por qué no un motor de reglas genérico
+
+Existen y funcionan: `json-rules-engine`, `json-logic-js` (reglas serializables que se
+evalúan igual en JS y en Postgres), CEL. Todas corren offline. Ninguna es mala.
+
+No se usan por tres razones:
+
+1. **El dueño no va a escribir JSON.** Necesita una pantalla, y una pantalla solo puede
+   ofrecer lo que sabe dibujar — o sea, una lista cerrada de tipos. El motor genérico
+   quedaría abajo agregando indirección sin agregar poder real.
+2. **"¿Por qué esta orden tiene ¢500 menos?"** Con cuatro tipos, se responde leyendo el
+   `reason` y la promo. Con condiciones arbitrarias, se depura un árbol.
+3. **Un espacio de reglas arbitrario no se puede probar.** Cuatro tipos sí: son finitos, y
+   cada uno entra a la suite (`TESTING.md` §5).
+
+Cuándo sí valdría: si el dueño necesitara inventar combinaciones nuevas sin pedirle nada a un
+dev. Para un restaurante con 2x1 ocasionales, no es el caso.
+
+Los servicios de promociones tipo Talon.One o Voucherify quedan descartados de entrada: son
+en línea, y acá el motor tiene que funcionar sin internet.
+
+#### Qué se regala en un 2x1
+
+**La unidad más barata, completa con sus variantes.**
+
+Un batido cuesta ¢1600 y la variante "grande" suma ¢300. Si el cliente lleva dos grandes
+(¢1900 cada uno), paga ¢1900 — no ¢2200.
+
+La alternativa era regalar solo el precio base (¢1600) y cobrarle los ¢300 de la variante del
+batido "gratis". Se descartó porque obliga al cajero a explicar en el mostrador por qué lo
+gratis cuesta ¢300. **La regla es la que el cliente ya entiende por "lleve dos, pague uno".**
+
+#### Tres reglas que hacen que el motor no dé sorpresas
+
+- **Evaluación determinista.** Se ordena por `priority`, luego por `id`. El mismo carrito
+  produce siempre el mismo resultado — si no, dos cajeros ven totales distintos por el mismo
+  pedido.
+- **Se guarda el monto resuelto, nunca la regla.** Si mañana el dueño edita o borra la promo,
+  las órdenes viejas conservan sus números reales. Recalcular el histórico contra reglas de
+  hoy es cómo se falsifican los reportes sin querer.
+- **El total nunca baja de cero**, sin importar cuántas promos se apilen.
+
+Manual y automático conviven: el motor propone, el cajero puede sumar un descuento a mano
+encima. Los dos terminan como filas de `OrderDiscount`.
+
+### 5.17 Idempotencia universal
+
+**Toda escritura que sale de esta app lleva una clave de idempotencia.** No solo las órdenes:
+también el cambio de estado, la apertura y el cierre de caja, los movimientos, los descuentos.
+
+El contrato se define una vez en `@agk/core` y no admite excepciones:
+
+- La clave la **genera el cliente** antes de guardar en local, y no cambia entre reintentos.
+- **En un INSERT, la clave es el propio `id`** (UUID v7 del cliente). No se agrega una segunda
+  columna para decir lo mismo.
+- **Un UPDATE sí necesita clave propia** —no trae id nuevo—: el cierre de turno y la adopción
+  de huérfanas van como filas de `SyncOperation` (§7).
+- El servidor tiene un índice único sobre la clave, sea el `id` o el de la operación.
+- Si la operación ya existe, el RPC **devuelve la existente con `alreadyExisted: true`**. No
+  lanza error.
+- El cliente trata `alreadyExisted` como éxito y marca el elemento de la cola como enviado.
+
+Ese último punto es el que la mayoría olvida. Si el servidor responde "ya existe" con un error
+de clave duplicada, el cliente reintenta para siempre y la cola se traba.
+
+#### Las cuatro formas de duplicar una venta
+
+| Causa | Qué la evita |
+|---|---|
+| La respuesta se pierde y el cliente reintenta | La clave de idempotencia |
+| La app muere entre el commit del servidor y marcar la cola | La clave de idempotencia |
+| **Doble toque en el botón de cobrar** | El `id` se asigna **al abrir el carrito**, no al cobrar; el botón se bloquea al enviar |
+| Dos dispositivos con el mismo consecutivo | Prefijo por dispositivo, asignado en la instalación |
+
+**La del doble toque es la más frecuente en la vida real** y la única que no se arregla del
+lado del servidor. Por eso el `id` de la orden nace con el carrito.
+
+#### El consecutivo lo asigna el cliente, no el servidor
+
+`Order.number` es lo que el cajero le canta al cliente: `K1-042`. **Tiene que existir en el
+instante del cobro, con o sin internet.** Un número que llega cuando el servidor responde no
+sirve para llamar a alguien que está esperando en el mostrador.
+
+Por eso se asigna **local, dentro de la misma transacción** que crea la orden: se toma el
+último `seq` del dispositivo para ese `business_day` y se suma uno. SQLite serializa las
+escrituras, así que dos toques simultáneos no pueden sacar el mismo número.
+
+La unicidad global la da el **prefijo de dispositivo**, que se decide al instalar y no cambia.
+`(device_id, business_day, seq)` es único en el servidor por índice. Dos PCs nunca colisionan
+porque nunca comparten prefijo — no porque un candado las coordine.
+
+> **El servidor no renumera nada.** Si recibe una orden con un número que ya existe para ese
+> mismo `(device_id, business_day, seq)`, es un reenvío: aplica idempotencia y devuelve la
+> existente. Renumerar significaría que el ticket impreso y la orden en la base dicen cosas
+> distintas.
+
+Un `pg_advisory_xact_lock` sería necesario solo si dos dispositivos compartieran prefijo, y eso
+está prohibido por construcción. Se elimina: es complejidad que no protege de nada.
+
+> **El demo ya había chocado con esto**, y lo resolvió al revés: una tabla `order_number_blocks`
+> donde el servidor reservaba tramos de números por dispositivo para poder numerar sin internet.
+> Funciona, pero obliga a pedir tramos por adelantado, a manejar que se agoten a mitad de un
+> corte largo, y a decidir qué hacer con los números reservados que nunca se usaron.
+> Con prefijo por dispositivo esa tabla no hace falta: el rango de cada PC es infinito y suyo.
+> Sirve como confirmación de que el problema es real —lo vivieron— y de que esta solución tiene
+> menos piezas móviles.
+
+### 5.18 Durabilidad y respaldo
+
+Con la base en el proceso principal (§5.2), esto se puede decidir:
+
+- **`journal_mode = WAL`** — lecturas concurrentes sin bloquear escrituras.
+- **`synchronous = FULL`** — cada commit llega al disco antes de confirmarse. Es más lento que
+  `NORMAL`, y en un POS que hace decenas de escrituras por hora esa diferencia no se percibe.
+  Lo que sí se percibe es perder las últimas tres ventas en un apagón.
+- **`foreign_keys = ON`**.
+- **Una transacción local por agregado.** Orden, líneas, pagos y descuentos entran juntos o no
+  entra ninguno. La atomicidad de §5.1 aplica en local igual que en el servidor.
+
+**Respaldo automático:** `db.backup()` cada noche a `userData/backups/`, se conservan siete, y
+se copia una a la carpeta de OneDrive del negocio. Es una copia consistente en caliente, sin
+detener la app.
+
+**Por qué la copia fuera de la máquina:** Supabase respalda el servidor, pero solo tiene lo que
+ya se sincronizó. Si el disco muere con la cola llena, esas ventas solo existen en ese disco.
+
+### 5.19 Reconciliación diaria
+
+**La pieza que casi nadie construye, y la que responde la pregunta que importa.**
+
+Todas las decisiones anteriores buscan que no se pierda una venta. Ninguna *demuestra* que no
+se perdió. La reconciliación sí:
+
+Una vez al día, y a pedido desde Ajustes, se comparan local y servidor para el día de negocio:
+
+```
+cantidad de órdenes    local == servidor
+suma de totales        local == servidor
+cantidad de pagos      local == servidor
+elementos en cola      0
+buzón de rechazos      vacío        (§5.11)
+órdenes sin turno      0            (§5.6)
+```
+
+Si cuadra, un visto. Si no cuadra, **la app dice exactamente cuáles órdenes faltan**, por `id`,
+y ofrece reenviarlas.
+
+Sin esto, la respuesta a "¿estás seguro de que no se perdió nada?" es "creemos que no". Con
+esto es "sí, y acá está la comparación". Es la diferencia entre un POS que inspira confianza y
+uno que no.
+
+### 5.20 Transiciones de orden
+
+Los estados no se asignan, se **transicionan**. Una tabla de transiciones válidas en
+`@agk/core`, y la misma regla replicada como restricción en el servidor:
+
+```
+pending    → preparing, cancelled
+preparing  → ready, cancelled
+ready      → cancelled
+cancelled  → (ninguno)
+```
+
+`canTransition(from, to, role)` es la única puerta. Sin esto, un evento de sync fuera de orden
+puede revivir una orden anulada, y nadie entiende por qué reapareció en el tablero.
+
+Cuatro estados no justifican una librería de máquinas de estado: una tabla tipada y una
+función pura alcanzan, y se prueban con `expect`.
+
+---
+
+## 6. Cómo funciona el offline
+
+```
+                 ┌──────────────────────────────┐
+                 │   Supabase (Postgres)        │
+                 │   fuente de verdad           │
+                 └───────┬──────────────▲───────┘
+                  bajada │              │ subida
+                (deltas, │              │ (uploadData
+                realtime)│              │  → RPC create_order)
+                 ┌───────▼──────────────┴───────┐
+                 │   Motor de sync              │
+                 └───────┬──────────────▲───────┘
+                         │              │
+                 ┌───────▼──────────────┴───────┐
+                 │   SQLite (proceso principal) │
+                 │   archivo · WAL · FULL       │
+                 │   + cola de escrituras       │
+                 └───────┬──────────────▲───────┘
+                consulta │              │ escritura
+                + avisos │              │
+                de cambio│   ── IPC ──  │
+                 ┌───────▼──────────────┴───────┐
+                 │   Renderer (React)           │
+                 └──────────────────────────────┘
+```
+
+**La interfaz nunca consulta a Supabase por red.** Siempre lee de la réplica local, que el
+motor de sync mantiene al día contra Supabase. Un solo camino de datos significa una sola
+clase de bugs. La única excepción son las edge functions (`auth-pin`), que son llamadas
+puntuales, no datos.
+
+Esto no le quita a Supabase su papel: sigue siendo la fuente de verdad (§5.2). Lo que cambia
+es que la app no depende de que responda para poder trabajar.
+
+Qué se difiere offline y qué no:
+
+| Acción | Offline | Por qué |
+|---|---|---|
+| Crear orden | ✅ se encola | Es la operación crítica del negocio |
+| Cambiar estado de orden | ✅ se encola | |
+| Movimientos de caja | ✅ se encola | |
+| Cierre de caja | ✅ se encola, **diferido** | Espera a que suban las ventas del turno (§5.6) |
+| Marcar producto agotado | ✅ se encola | Reversible, de bajo riesgo |
+| Crear/editar producto o precio | ❌ requiere red | Conflicto irresoluble entre editores (§5.1) |
+
+**El borrador de la orden en curso vive en una tabla local-only.** Si la app se cierra a
+mitad de una orden, el carrito sigue ahí al volver a abrir. Es gratis y evita un enojo real.
+
+---
+
+## 7. Modelo de datos
+
+Tablas principales. El schema completo vive en `packages/db/prisma/schema.prisma`.
+
+```
+Category        id, name, sort_order, is_active, deleted_at?
+Product         id, category_id, name, price, image_url, is_available, is_active
+VariantGroup    id, product_id, name, min, max
+Variant         id, group_id, name, price_delta
+
+Order           id (uuid v7), device_id, seq, order_source, order_type, status,
+                customer_name?, subtotal, discount_total, tax_total, total,
+                business_day, employee_id, shift_id?, created_at, clock_offset_ms?,
+                ticket_document,
+                cancelled_by?, cancel_reason?
+OrderItem       id, order_id, product_id, qty, unit_price,
+                variant_selection, notes, line_total
+OrderPayment    id, order_id, method, amount, reference_number?
+OrderDiscount   id, order_id, order_item_id?, kind, value, reason, amount,
+                applied_by, promotion_id?
+OrderStatusHistory  id, order_id, status, changed_by, changed_at
+
+Promotion       id, name, active, starts_at?, ends_at?, days_of_week?,
+                start_time?, end_time?, priority, stackable, rule (jsonb)
+
+CashShift       id, opened_at, opened_by, opening_amount, opening_breakdown,
+                closed_at?, closed_by?, counted_amount?, expected_amount?,
+                closing_breakdown?, cash_sales?, movements_total?, difference
+CashMovement    id, shift_id, kind, amount, reason, order_id?, created_at
+
+Employee        id, name, role ('owner' | 'employee'), pin_hash, is_active, deleted_at?
+
+SyncOperation   id (uuid v7), kind, target_id, payload, attempts, applied_at?,
+                rejected_at?, rejection            -- §5.17 y buzón de §5.11
+```
+
+Vocabulario cerrado, tal como lo define el demo:
+
+```
+order_source   'kiosk' | 'admin' | 'web' | 'app'
+order_type     'dine_in' | 'pickup' | 'delivery'
+status         'pending' | 'preparing' | 'ready' | 'cancelled'
+method         'cash' | 'sinpe' | 'card'
+kind (caja)    'add' | 'drop' | 'payout'
+kind (dcto)    'amount' | 'percent'
+reason (dcto)  '2x1' | 'promo' | 'cortesia' | 'ajuste'
+```
+
+**Todos los montos son `integer` de colones enteros** (§5.15): `unit_price`, `line_total`,
+`subtotal`, `discount_total`, `total`, `amount`, `opening_amount`, `counted_amount`,
+`expected_amount`, `difference`. En Postgres `integer`, en el schema local `column.integer`.
+Sin `numeric`, sin `real`, sin decimales.
+
+Notas:
+
+- **La clave de idempotencia (§5.17) no siempre es una columna nueva.** En todo INSERT el `id`
+  ya es un UUID v7 que genera el cliente y no cambia entre reintentos: **ese id ES la clave**, y
+  agregar un `idempotency_key` al lado sería un segundo identificador para lo mismo.
+  Los **UPDATE** sí necesitan clave propia, porque no traen id nuevo: el cierre de turno y la
+  adopción de órdenes huérfanas (§5.6). Van a una tabla `SyncOperation` —`id`, `kind`,
+  `target_id`, `payload`, `applied_at`— con índice único en `id`, que además es donde vive el
+  buzón de rechazos (§5.11). **Va desde la primera migración:** agregarla después obliga a
+  inventar claves para el histórico.
+- **`OrderPayment` es obligatoria, no opcional.** Una orden puede pagarse dividida entre
+  efectivo y SINPE. Sin esta tabla el arqueo de caja no se puede calcular: `expected_amount`
+  necesita saber cuánto del total entró en efectivo. El RPC valida `Σ pagos == total` y
+  rechaza con `errcode 23514` si no cuadra.
+- **`CashMovement.kind` lleva el signo en el monto**, garantizado por un CHECK: `add` es
+  positivo, `drop` y `payout` son negativos. Así el total del turno es `sum(amount)` y no un
+  `case` por tipo repetido en cada consulta.
+- **`CashShift.difference` es columna generada** (`counted_amount - expected_amount`). No se
+  calcula en el cliente: una sola definición, imposible de desincronizar.
+- **Un empleado no se borra, se desactiva** (`is_active = false`). Sus órdenes, turnos y
+  descuentos siguen apuntando a él: borrarlo dejaría meses de historial sin autor. `deleted_at`
+  existe solo para que el soft delete se propague a la réplica local, igual que en el catálogo.
+- **`OrderStatusHistory` es auditoría, no lujo.** Cuando el dueño pregunte por qué una orden
+  quedó en `preparing` cuarenta minutos, es la única forma de responder.
+- Las columnas `discount_total` y `tax_total` existen desde la primera migración aunque hoy
+  vayan en cero (§12, decisiones pendientes). Agregarlas después es migrar todas las órdenes
+  históricas.
+
+- `Order.business_day` es **columna materializada**, no calculada al vuelo. Los reportes
+  agrupan por ella con un índice; recalcular la zona horaria por fila en cada consulta es
+  lento y da lugar a que dos consultas discrepen.
+- **No existe una columna `number`.** El número visible (`K1-042`) se arma con `device_id` +
+  `seq`, que sí se guardan, con índice único sobre `(device_id, business_day, seq)`. Guardar
+  además la cadena ya formateada sería un tercer dato que puede desincronizarse de los otros
+  dos; el ticket ya impreso queda congelado aparte, en `ticket_document` (§5.7).
+  **El número lo asigna el cliente en local, no el servidor** (§5.17) — offline el cajero lo
+  necesita en el acto. El prefijo de dispositivo existe desde el inicio aunque hoy haya una
+  sola PC: cambiar el esquema de numeración después es migración de datos.
+- `Order.ticket_document` guarda el ticket serializado (§5.7).
+- Soft delete (`deleted_at`) en catálogo, para que los borrados se propaguen al cliente. Un
+  `DELETE` duro nunca llega a una réplica que estaba desconectada.
+
+---
+
+## 8. Fases
+
+Cada fase tiene un criterio de salida verificable. Una fase no está lista porque el código
+compile: está lista cuando se cumple el criterio.
+
+### F0 — Fundaciones + spike
+
+Monorepo pnpm, Electron + electron-vite, `@agk/ui-glass` con tokens negro/verde, `AppShell`
+con sidebar y fondo animado, y CI. **Y el spike de PowerSync (3 días).**
+
+Cierra además las tres decisiones abiertas de [`DESIGN_RULES.md`](./DESIGN_RULES.md): pareja
+tipográfica, rampa de neutros y mapa de capas de cristal. **El kit se escribe después de
+decidirlas**, no antes — cada regla rota en el kit se hereda a las seis vistas.
+
+> **Salida:** la app abre a 60 fps en la PC real del negocio, el spike cumple sus cinco
+> criterios (§5.3), y el shell pasa la revisión de `DESIGN_RULES.md`.
+
+Las fases F0 y F1 **las hacen los tres juntos**. Es donde se pactan los contratos; dividir
+antes de eso garantiza integrar mal después.
+
+### F1 — Contratos y datos
+
+`@agk/core` completo (tipos, Zod, `money.ts`, `businessDayOf`, matriz de roles), Prisma
+Postgres, migraciones de Supabase limpias, `AppSchema` + `check-parity`, auth por PIN con
+soporte offline.
+
+> **Salida:** contratos congelados. B y C quedan desbloqueados y ya no dependen de A.
+
+### F2 — Motor de sync
+
+`uploadData`, RPC transaccional de orden, **contrato de idempotencia** (§5.17), dependencia del
+cierre de caja, offset de reloj, attachments de imágenes, **respaldo nocturno** (§5.18) y
+**reconciliación diaria** (§5.19).
+
+Acá nace el **panel de Ajustes**, porque diagnóstico y reconciliación necesitan dónde vivir.
+Las demás secciones se agregan con su feature: impresora en F4, actualizaciones en F6.
+
+> **Salida:** un día entero simulado sin internet —con el token vencido durante el corte y un
+> apagón a media escritura— y al reconectar la reconciliación cierra en cero: mismas órdenes,
+> mismos totales, cola vacía.
+
+### F3 — Productos
+
+CRUD de categorías y productos, precios, subida y recorte de imágenes, disponibilidad.
+
+> **Salida:** el catálogo real del negocio cargado y visible offline, con imágenes.
+
+### F4 — Tomar Orden + Órdenes + puerto de impresión
+
+Catálogo → carrito → **descuentos** → cobro (con pago dividido). Tablero de órdenes, estados,
+tiempos, anulación. Puerto de impresión con `PdfPreviewPrinter`.
+
+> **Salida:** una orden con 2x1 y pago dividido entre efectivo y SINPE, tomada offline, con su
+> ticket generado como PDF.
+
+### F5 — Caja + Promociones + Dashboard + Reportes
+
+Turnos, movimientos, arqueo. Motor de promociones: evaluador puro en `@agk/core` + pantalla de
+administración. Pulso del día. Reportes históricos por rango. **Gestión de empleados** en
+Ajustes: alta, edición, desactivación y cambio de PIN — la única sección que el `employee` no
+ve (§5.8). Hasta acá los empleados vienen sembrados desde F1.
+
+> **Salida:** el arqueo de caja cuadra con el reporte de ventas del mismo día de negocio, y un
+> 2x1 configurado por el dueño se aplica solo en Tomar Orden, sin red.
+
+### F6 — Endurecimiento y despliegue
+
+Updater, firma de código, empaquetado NSIS, pruebas de corte de luz.
+
+> **Salida:** instalable en la PC del negocio, actualizable, y sobreviviendo a un apagón a
+> media orden sin corromper la base.
+
+---
+
+## 9. Reparto entre tres
+
+Desde F2 en adelante (F0 y F1 son conjuntas):
+
+| | Responsable de | Por qué |
+|---|---|---|
+| **A** | `packages/db`, `packages/core`, sync + `uploadHandlers`, proceso main, auth/PIN, zona horaria, puerto de impresión, updater, **Ajustes** (incluida la gestión de empleados), **evaluador de promociones** | El riesgo alto y lo que más contexto exige. Ajustes va acá porque es la cara de sus propios motores: diagnóstico, reconciliación, impresora, updates. El evaluador es dominio puro: misma casa que `money.ts` |
+| **B** | `@agk/ui-glass` (dueño del kit), **Productos**, **Tomar Orden**, **admin de promociones** | Catálogo → carrito: la parte con más superficie de componentes |
+| **C** | **Órdenes**, **Caja**, **Dashboard**, **Reportes** | Tablero, tiempos, arqueo y agregaciones — todo lo que cuenta y muestra |
+
+El motor de promociones se parte en dos a propósito: **A escribe el evaluador** (función pura,
+`applyPromotions`), **B escribe la pantalla** donde el dueño configura las promos y la
+integración con el carrito. La frontera entre ambos es el tipo `PromotionRule`, que se congela
+en F1 aunque el motor llegue en F5.
+
+**Caja se parte por la misma costura.** C escribe las pantallas y `cash/expected.ts`; **A
+escribe el diferido del cierre en `uploadHandlers.ts`** (§5.6), porque esa dependencia con la
+cola es infraestructura, no una feature. Es el principio del §3 aplicado: una rebanada no es
+dueña de la cola.
+
+### Por qué el reparto queda parejo aunque las listas no lo parezcan
+
+A carga más nombres, pero casi todo lo suyo se concentra en **F1 y F2**, mientras B y C
+todavía tienen poco que hacer. Después se invierte: A queda con el evaluador y Ajustes
+mientras B y C se llevan F3, F4 y F5 enteras. El reparto es parejo en el tiempo, no en el
+largo de la lista.
+
+Funciona porque las rebanadas no se importan entre sí: tres ramas, casi cero conflictos.
+
+**Los únicos archivos compartidos son `app/navigation.ts` y `app/uploadHandlers.ts`** — un
+renglón por feature en cada uno. Se acuerdan por PR, nunca se editan sin avisar.
+
+---
+
+## 10. Flujo de trabajo
+
+- `main` protegido. Nadie empuja directo.
+- Ramas: `feat/<rebanada>-<cosa>`, `fix/<rebanada>-<cosa>`.
+- PR con **una aprobación** antes de fusionar.
+- CI obligatorio en cada PR:
+
+```bash
+pnpm verificar
+```
+
+Que hoy es `typecheck && lint && test && depcruise && depcruise:verify`, y suma
+`db:check-parity` en F1.
+
+`pnpm depcruise` verifica las reglas de dependencia del §3 con **dependency-cruiser**.
+`pnpm depcruise:verify` es el paso que casi nadie pone: escribe violaciones a proposito y
+exige que cada regla las detecte. Una regla mal escrita pasa el CI en verde sin proteger nada;
+esto es lo que lo impide. Las
+reglas que dependen de que alguien las note en una revisión se violan en la tercera semana;
+esta las convierte en un error de CI. La estrategia completa está en
+[`TESTING.md`](./TESTING.md).
+
+### Entornos
+
+**Dos proyectos de Supabase: `dev` y `prod`.** Los tres devs trabajan contra `dev` y pueden
+borrar y resembrar sin miedo. `prod` solo recibe migraciones ya fusionadas a `main`.
+
+Con un solo proyecto compartido, el primero que corra un `db:push` con una migración a medio
+hacer rompe a los otros dos. Cuesta $0 en tier free.
+
+`pnpm db:seed` carga un catálogo de prueba en `dev` — los mismos datos para los tres, para
+que los fallos sean comparables.
+
+Las convenciones vinculantes viven en tres documentos y en ninguno más: este README (§3 y
+§11), [`TESTING.md`](./TESTING.md) y [`DESIGN_RULES.md`](./DESIGN_RULES.md). Si una regla
+estorba, se discute y se cambia el documento — no se ignora en un PR.
+
+### Comandos
+
+```bash
+pnpm install                # instalar todo el workspace
+pnpm dev                    # levantar la app en desarrollo
+pnpm verificar              # todo lo que corre el CI, de una
+pnpm typecheck              # TS en todos los paquetes
+pnpm test                   # Vitest en todos los paquetes
+pnpm lint
+pnpm depcruise              # fronteras del §3
+pnpm depcruise:verify       # que esas reglas fallen cuando deben fallar
+pnpm db:new <nombre>        # nueva migración de Supabase
+pnpm db:push                # aplicar migraciones
+pnpm db:types               # regenerar database.types.ts
+pnpm db:gen-sqlite          # regenerar el AppSchema local
+pnpm db:check-parity        # verificar paridad Postgres ↔ local
+pnpm release                # build + publicar en GitHub Releases
+```
+
+---
+
+## 11. Convenciones
+
+- **TypeScript estricto.** Sin `any`. Sin `@ts-ignore` sin comentario que lo justifique.
+- **Zod en toda frontera**: IPC, respuestas de red, datos leídos de SQLite. Dentro del
+  proceso, los tipos alcanzan.
+- **Se testea la lógica pura**, no los componentes: todo `.ts` que no exporta React lleva
+  test. Es lo que evita que un compañero rompa el cálculo de totales sin enterarse. Las
+  convenciones de prueba están en [`TESTING.md`](./TESTING.md) y **no se repiten acá**, para
+  que no puedan divergir. Lo que nunca se recorta está en su §14.
+- **Los comentarios explican el porqué, no el qué.** El demo es el modelo a seguir en esto:
+  cada decisión no obvia lleva su justificación al lado.
+- **Sin texto de interfaz en el main.** El main emite estados y clases de error; los textos
+  que ve el usuario se deciden en el renderer.
+- **Todo cambio visual pasa la lista de [`DESIGN_RULES.md`](./DESIGN_RULES.md).** Son 18
+  reglas del cliente para que la app no parezca hecha con IA. No se negocian en un PR.
+
+---
+
+## 12. Decisiones y riesgos
+
+### Reglas de negocio — todas cerradas
+
+Respondidas por el dueño. **No queda ninguna abierta.**
+
+| Tema | Decisión | Consecuencia |
+|---|---|---|
+| IVA 13% | **Ya incluido en el precio del menú** | No se calcula nada. `tax_total = 0` |
+| Servicio 10% | **No se cobra** | No existe la columna ni la regla |
+| Redondeo a moneda | **No.** Si son 1695, se pagan 1695 | Ninguna operación produce fracciones |
+| Factura electrónica | **No emite** | Fuera de alcance, ahora y en el plan |
+| Reporte de IVA contenido | **No se construye** | Fuera de alcance |
+| Descuentos | **Sí, poco frecuentes** (2x1, montos) | Tabla `OrderDiscount` en F4 (§5.16) |
+| Descuentos: quién aplica | **Los dos roles** | Sin permiso especial; `applied_by` da la trazabilidad |
+| Motor de promociones | **Sí, se construye** | F5, sobre la misma tabla de F4 (§5.16) |
+| 2x1 con variantes pagas | **Se regala la unidad más barata completa** | Regla del motor (§5.16) |
+| Cobrar sin turno de caja abierto | **Sí se puede.** Se avisa, y al abrir caja las órdenes se adjudican | `Order.shift_id` opcional (§5.6) |
+| Qué puede hacer el `employee` | **Lo mismo que el dueño**, salvo gestionar empleados | Matriz de §5.8; el control es el rastro, no el permiso |
+| Anular una orden | **Cualquiera de los dos roles** | `cancelled_by` + `OrderStatusHistory` (§5.12) |
+
+**La última en cerrarse.** Un POS no bloquea una venta por un trámite interno: si el dueño
+olvidó abrir caja y hay fila, se vende igual. Las reglas de adopción están en §5.6.
+
+**Las tres primeras juntas son las que permiten §5.15** — el dinero como entero — que elimina
+toda una clase de errores de punto flotante.
+
+### Riesgos técnicos
+
+| Riesgo | Estado | Dueño |
+|---|---|---|
+| Spike de PowerSync en Electron | **Bloquea F2** | A, en F0 |
+| RPC obligatorio para tablas de dinero (§5.11) | Suma un criterio al spike | A, F0 |
+| Sesión offline con token vencido | Mitigación diseñada, sin implementar | A, F2 |
+| Firma de código (certificado OV, ~$200–400/año) | **Decisión del cliente, pendiente** | Preguntar antes de F6 |
+| Rendimiento del glass en la PC real | Sin medir | Todos, F0 |
+| Respaldo con una sola PC | Ver abajo | A, F6 |
+| Impresora: modelo y ancho de papel | Sin comprar | Cliente |
+
+**Sobre el respaldo:** Supabase es el respaldo, pero solo de lo que ya sincronizó. Si el
+disco muere con órdenes offline pendientes, esas órdenes solo existen en ese disco. Por eso
+§5.18: `db.backup()` nocturno, siete copias en `userData/backups/`, y una de ellas copiada a la
+carpeta de OneDrive del negocio. No es paranoia — es una sola PC en un negocio.
+
+---
+
+## 13. Proyectos de referencia
+
+| Proyecto | Para qué sirve |
+|---|---|
+| `Apple Green Kiosk` (demo) | Arquitectura feature-sliced, patrón de cola offline, 31 migraciones de Supabase, edge function `auth-pin`, updater. **No borrar.** |
+| `pos-modern-v2` | Sync a mano en Electron, manejo de SQLite con WAL y recuperación tras apagón, impresión térmica, empaquetado NSIS |
+| `UI_Components/glassmorphism` | Kit visual de origen: tokens, botones, cards, inputs, sidebars, wireframes |
+
+Dos advertencias sobre los referentes:
+
+1. **`pos-modern-v2` tiene el schema duplicado** — Prisma para Postgres, DDL a mano en
+   `electron/db.ts` para SQLite, sin nada que los compare. No copiar ese patrón; es la razón
+   de existir de `check-parity` (§5.4).
+2. **El demo decidió no diferir el catálogo offline** a propósito. Si el motor de sync nuevo
+   lo encola por defecto, hay que bloquearlo explícitamente.

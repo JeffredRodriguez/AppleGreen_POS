@@ -1,0 +1,551 @@
+# Estrategia de pruebas
+
+Documento vinculante. Complementa `README.md`.
+
+La pregunta que responde este documento no es "¿cómo escribimos tests?", sino **"¿qué tiene
+que ser imposible que se rompa sin que nos enteremos?"**. Todo lo que sigue sale de esa
+pregunta.
+
+---
+
+## 1. Qué se prueba y qué no
+
+**Se prueba** lo que puede estar mal sin que nadie lo vea:
+
+- Aritmética de dinero.
+- Cortes de tiempo (día de negocio, turno).
+- Permisos por rol.
+- Todo lo que atraviesa la frontera offline: cola, reintentos, idempotencia.
+- Invariantes de datos que, si se violan, dejan la base inconsistente para siempre.
+
+**No se prueba**:
+
+- Componentes de React por su marcado. Un test que afirma que existe un `<div>` se rompe
+  cada vez que alguien cambia el diseño y nunca atrapó un bug.
+- El kit visual. Se revisa mirándolo.
+- Código de terceros.
+- Getters, mapeos triviales, barrel files.
+
+**La métrica no es cobertura.** Es esta regla: **todo archivo `.ts` que no exporta React
+tiene test.** Es binaria, se verifica en CI, y no admite discusión sobre porcentajes.
+
+---
+
+## 2. Las capas
+
+| # | Capa | Herramienta | Cuándo corre |
+|---|---|---|---|
+| 1 | Dominio puro (`@agk/core`) | Vitest | Cada PR |
+| 2 | Paridad (TS↔SQL, PG↔local) | Vitest + pg local | Cada PR |
+| 3 | Lógica de rebanada | Vitest | Cada PR |
+| 4 | Contratos (Zod en fronteras) | Vitest | Cada PR |
+| 5 | Frontera de dependencias | dependency-cruiser | Cada PR |
+| 6 | Sincronización | Vitest + servidor simulado | Cada PR |
+| 7 | Extremo a extremo | Playwright (Electron) | Nocturno + pre-release |
+| 8 | Resiliencia | Manual guiado | Pre-release |
+
+Las capas 1 a 6 tienen que correr en **menos de 30 segundos en total**. Una suite lenta se
+deja de correr, y una suite que no se corre no existe.
+
+Los 30 segundos cuentan las pruebas, no el arranque del Postgres que necesitan las capas 2 y 6.
+Ese contenedor se levanta una vez por corrida de CI y se reutiliza; si levantarlo por test se
+vuelve la norma, la suite pasa de segundos a minutos y deja de correrse.
+
+---
+
+## 3. Capa 1 — Dominio puro
+
+El corazón. Sin React, sin Electron, sin red, sin base de datos. Una función y un `expect`.
+
+### `money.ts`
+
+Aquí vive el dinero del negocio.
+
+**El dinero es `integer` de colones enteros** (README §5.15). Sin IVA que calcular, sin
+servicio y sin redondeo a moneda, no queda ninguna operación que produzca fracciones. Eso
+elimina de raíz los tests de error de punto flotante — la aritmética es exacta por
+construcción, no por cuidado.
+
+```
+✓ line_total = (precio_unitario + Σ deltas_de_variante) × cantidad
+✓ subtotal = Σ line_total
+✓ el orden de las líneas no altera el subtotal
+✓ cantidad 0 no aporta
+✓ delta de variante negativo nunca deja la línea bajo cero
+✓ total = subtotal − discount_total
+✓ tax_total siempre 0
+✓ Σ line_total == subtotal            (invariante)
+✓ todo monto devuelto es entero       (Number.isInteger)
+```
+
+Descuentos:
+
+```
+✓ descuento por monto se aplica tal cual
+✓ descuento por porcentaje se redondea al colón más cercano AL APLICARLO
+✓ 10% de 1695 → 170, no 169,5
+✓ discount_total == Σ OrderDiscount.amount     (invariante)
+✓ el descuento nunca supera el subtotal
+✓ total nunca es negativo
+✓ un 2x1 registra el precio de la unidad regalada con sus variantes (README §5.16)
+✓ descuentos de línea y de orden se acumulan sin doble conteo
+```
+
+**Prueba basada en propiedades**, con miles de órdenes generadas:
+
+```
+∀ orden:  Σ pagos == total            (comparación EXACTA, no aproximada)
+∀ orden:  total >= 0
+∀ orden:  todos los montos son enteros
+```
+
+Con enteros, `Σ pagos == total` es una igualdad de verdad. Es la razón por la que esa
+decisión de tipo vale más que cualquier test que podríamos haber escrito para compensarla.
+
+### `promotions/apply.ts`
+
+El evaluador del motor (README §5.16). Función pura: carrito + promos + instante → descuentos.
+
+Un tipo de regla a la vez:
+
+```
+✓ buy_x_get_y: 2x1 con 2 unidades → 1 gratis
+✓ buy_x_get_y: 2x1 con 3 unidades → 1 gratis, no 1,5
+✓ buy_x_get_y: 2x1 con 4 unidades → 2 gratis
+✓ buy_x_get_y: 1 sola unidad → sin descuento
+✓ buy_x_get_y: se regala la unidad más barata, completa con sus variantes
+✓ percent_off sobre categoría: no toca productos de otra categoría
+✓ amount_off sobre la orden: se aplica una vez, no por línea
+✓ combo_price: solo si están todos los productos del combo
+```
+
+Vigencia:
+
+```
+✓ promo inactiva no aplica
+✓ fuera del rango de fechas no aplica
+✓ día de la semana equivocado no aplica
+✓ fuera de la franja horaria no aplica
+✓ en el borde exacto de inicio SÍ aplica
+✓ en el borde exacto de fin SÍ aplica
+✓ la vigencia se evalúa contra la hora local del negocio, no UTC
+```
+
+Combinaciones — la parte que rompe los motores de promociones:
+
+```
+✓ dos promos apilables se aplican ambas
+✓ una promo no apilable excluye a las demás
+✓ el orden de evaluación respeta priority, luego id
+✓ el mismo carrito produce SIEMPRE el mismo resultado  (determinismo)
+✓ el orden en que se agregaron los productos no altera el resultado
+✓ promos que suman más que el subtotal → total 0, nunca negativo
+✓ una línea ya descontada a mano no recibe la misma promo dos veces
+```
+
+**El test de determinismo es el más importante.** Si dos evaluaciones del mismo carrito dan
+totales distintos, dos cajeros cobran distinto por el mismo pedido y nadie puede reproducir el
+problema después.
+
+### `time.ts`
+
+```
+✓ 2026-08-27 14:00 CR            → '2026-08-27'
+✓ 2026-08-28 00:30 CR            → '2026-08-27'   (antes del corte)
+✓ 2026-08-28 04:59:59 CR         → '2026-08-27'   (borde inferior)
+✓ 2026-08-28 05:00:00 CR         → '2026-08-28'   (borde exacto)
+✓ 2026-08-28 05:00:01 CR         → '2026-08-28'
+✓ entrada en UTC produce el mismo día que la misma instancia en local
+✓ 29 de febrero de año bisiesto
+✓ cambio de mes y de año en el corte
+```
+
+Los bordes exactos son obligatorios. Un `<` en lugar de `<=` mueve las ventas de las 5:00 am
+al día anterior y nadie lo nota hasta el cierre de mes.
+
+### `roles.ts`
+
+La matriz completa, las dos filas, todas las columnas (README §5.8).
+
+```
+✓ employee y owner obtienen el MISMO resultado en todo salvo empleados
+✓ employee NO puede gestionar empleados
+✓ employee NO puede cambiar el PIN de nadie
+✓ owner sí puede
+✓ employee SÍ puede: editar precios, ver reportes, abrir y cerrar turno, anular
+✓ un rol desconocido no obtiene ningún permiso   (falla cerrado)
+```
+
+**El quinto existe para que no vuelva a apretarse por descuido.** La matriz de este proyecto
+es deliberadamente casi plana: en un negocio de dos personas, un permiso que el empleado no
+tiene obliga al dueño a estar presente para todo. El control es `applied_by`, `cancelled_by`,
+`closed_by` — el rastro, no la puerta.
+
+**Falla cerrado** es la otra clave: si mañana aparece un tercer rol —o las sucursales— y
+alguien olvida agregarlo a la matriz, el resultado es "sin permisos", no "con todos".
+
+---
+
+## 4. Capa 2 — Paridad
+
+Dos tests que existen porque el proyecto tiene dos fuentes de verdad y las dos pueden
+separarse en silencio.
+
+### 4.1 `businessDayOf` en TypeScript == en SQL
+
+La misma tabla de casos del §3 se corre contra la función SQL en un Postgres local, y se
+compara el resultado con el de TypeScript.
+
+```ts
+for (const caso of CASOS_DIA_DE_NEGOCIO) {
+  const ts  = businessDayOf(caso.instante);
+  const sql = await pg`select business_day_of(${caso.instante})`;
+  expect(sql).toBe(ts);
+}
+```
+
+**Por qué existe:** la app calcula el día al crear la orden; los reportes agrupan por él en
+la base. Si divergen en un caso borde, los totales del mes se corren de a una venta y la
+diferencia aparece como "la caja no cuadra".
+
+### 4.2 Schema Postgres == schema local
+
+`pnpm db:check-parity` compara los modelos de Prisma contra el `AppSchema` local: tablas
+presentes, nombres de columna, tipos compatibles.
+
+```
+✓ toda tabla sincronizada de Prisma existe en AppSchema
+✓ toda columna existe en ambos lados
+✓ los tipos son compatibles (integer→integer, timestamptz→text, boolean→integer)
+✓ ninguna columna de dinero es 'real' en ningún lado   (README §5.15)
+✓ toda tabla local-only está declarada como tal, no filtrada por olvido
+```
+
+**Por qué existe:** es exactamente el drift que hoy tiene `pos-modern-v2`, donde el schema de
+Postgres vive en Prisma y el de SQLite está escrito a mano sin nada que los compare.
+
+---
+
+## 5. Capa 3 — Lógica de rebanada
+
+Todo `.ts` de feature que no sea React. Ejemplos concretos:
+
+| Archivo | Qué prueba |
+|---|---|
+| `orders/boardMerge.ts` | Mezcla del tablero: local pendiente + servidor, sin duplicar ni perder |
+| `orders/priority.ts` | Orden del tablero por antigüedad y estado |
+| `take-order/cart.ts` | Agregar, quitar, cambiar cantidad, variantes, misma línea vs. línea nueva |
+| `cash/expected.ts` | `expected = apertura + ventas_en_efectivo + Σ movimientos` |
+| `reports/dateRange.ts` | Rangos preestablecidos (hoy, ayer, semana, mes) sobre día de negocio |
+| `reports/grouping.ts` | Agrupación por producto, categoría, empleado |
+| `reports/series.ts` | Series temporales con días vacíos rellenados |
+
+El de caja merece detalle, porque es donde el dinero se vuelve visible:
+
+```
+✓ expected = apertura + efectivo + movimientos
+✓ los pagos con SINPE y tarjeta NO entran en expected
+✓ un movimiento 'drop' resta (signo negativo, garantizado por CHECK)
+✓ un movimiento 'add' suma
+✓ difference = counted − expected, puede ser negativa
+✓ turno sin ventas ni movimientos → expected == apertura
+✓ una orden anulada no cuenta en expected
+✓ el reembolso de una orden anulada resta como 'payout'
+✓ una orden con descuento aporta su total, no su subtotal
+```
+
+Los dos últimos son los que se olvidan siempre, y los dos descuadran el arqueo.
+
+Órdenes huérfanas — vender sin caja abierta (README §5.6):
+
+```
+✓ una orden creada sin turno queda con shift_id nulo, no falla
+✓ al abrir turno, las huérfanas del mismo business_day se adjudican
+✓ una huérfana de otro business_day NO se adjudica
+✓ una orden ya adjudicada nunca se reasigna a un turno nuevo
+✓ un turno CERRADO no adopta nada, ni siquiera del mismo día
+✓ tras cerrar un turno, su expected y su difference no cambian nunca más
+✓ una huérfana no adoptada cuenta en las ventas del día pero en ningún arqueo
+```
+
+**La quinta y la sexta son las que importan.** Un arqueo que el dueño ya leyó y firmó no puede
+cambiar de número solo. Si una huérfana aparece tarde, se reporta aparte — no se mete al turno
+cerrado.
+
+---
+
+## 6. Capa 4 — Contratos
+
+Todo lo que cruza una frontera se valida con Zod, y el schema se prueba en las dos
+direcciones:
+
+```
+✓ una carga válida pasa
+✓ falta un campo obligatorio → falla
+✓ un campo de más → se ignora o falla (según el schema, pero explícito)
+✓ tipo equivocado → falla
+```
+
+Fronteras que llevan schema obligatorio:
+
+- **IPC** — todo mensaje entre main y renderer, en ambos sentidos.
+- **Respuestas de red** — edge functions.
+- **Lecturas de SQLite.** No es paranoia: el motor de sync no impone `NOT NULL` ni tipos
+  estrictos, así que una columna puede llegar nula desde el servidor. Zod es lo único que
+  hay entre ese dato y un `NaN` en pantalla.
+
+---
+
+## 7. Capa 5 — Frontera de dependencias
+
+Las reglas del README §3 **se verifican con una herramienta, no con revisión de código.** Una
+regla que depende de que alguien la note en un PR se viola en la tercera semana.
+
+`dependency-cruiser` en CI, con estas reglas:
+
+```
+✗ features/*  →  features/*        (excepto a sí misma)
+✗ packages/core  →  react | electron | @supabase | powersync
+✗ packages/ui-glass  →  features/* | packages/core
+✗ shared/*  →  features/*
+✗ cualquier import que no pase por el index.ts de la rebanada
+✗ ciclos de dependencia (cualquiera)
+```
+
+La regla del ciclo es la más valiosa. El demo documenta exactamente el ciclo que este
+proyecto evita: si `features/offline` importara `features/orders` para enviar un cambio de
+estado, y órdenes importara la cola para encolarlo, quedaría un ciclo. La solución es
+`app/uploadHandlers.ts`, y esta regla es lo que garantiza que siga siéndolo.
+
+---
+
+## 8. Capa 6 — Sincronización
+
+Los tests que más valen del proyecto. Servidor simulado, sin red real, deterministas.
+
+### Idempotencia
+
+```
+✓ enviar la misma orden dos veces → una sola orden en el servidor
+✓ enviar la misma orden 50 veces → una sola orden
+✓ el id lo genera el cliente y no cambia entre reintentos
+✓ un reintento tras respuesta perdida no duplica
+✓ la respuesta alreadyExisted se trata como ÉXITO, no como error
+✓ tras alreadyExisted el elemento sale de la cola   (si no, se traba para siempre)
+✓ TODA escritura lleva clave, no solo las órdenes   (§5.17)
+✓ en un INSERT la clave es el id; no hay segunda columna de idempotencia
+✓ un UPDATE repetido (cierre de turno, adopción) se aplica UNA vez vía SyncOperation
+```
+
+El consecutivo (`K1-042`), que se asigna en local (§5.17):
+
+```
+✓ el número existe apenas se cobra, sin red
+✓ dos cobros seguidos dan seq consecutivos, nunca el mismo
+✓ el seq reinicia al cambiar de business_day
+✓ el servidor NO renumera: el número del ticket es el que queda en la base
+✓ reenviar la misma orden no consume un seq nuevo
+✓ el formato K1-042 se deriva de device_id + seq; no hay columna que pueda discrepar
+```
+
+El cuarto es el que se rompe callado: si el servidor renumera, el papel que tiene el cliente en
+la mano y la orden en la base dejan de ser la misma orden.
+
+El segundo y el tercero son los que fallan en la práctica: si el servidor responde "ya existe"
+con un error de clave duplicada y el cliente lo trata como fallo, reintenta para siempre y la
+cola deja de avanzar.
+
+### Reconciliación (§5.19)
+
+```
+✓ local y servidor coinciden → cierra en cero
+✓ falta una orden en el servidor → la nombra por id
+✓ falta una orden en local → la nombra por id
+✓ los totales difieren → lo reporta aunque la cantidad coincida
+✓ con la cola no vacía, avisa antes de comparar
+```
+
+El cuarto importa: dos conjuntos del mismo tamaño con distinta suma es el fallo más difícil de
+ver a ojo, y el único que significa que un monto se guardó mal.
+
+### Durabilidad (§5.18)
+
+```
+✓ la base abre tras un cierre abrupto a media transacción
+✓ un agregado a medias no queda: o está entero, o no está
+✓ la copia de db.backup() abre y tiene los mismos datos
+✓ el instalador NO sobrescribe una base existente
+```
+
+### La cola
+
+```
+✓ una escritura con la red caída queda encolada
+✓ al reconectar se envía en orden de antigüedad
+✓ un fallo transitorio reintenta con espera creciente
+✓ un fallo permanente no bloquea al resto de la cola
+✓ la cola sobrevive al reinicio de la app
+✓ nada se pierde: elementos que entran == enviados + pendientes + rechazados
+```
+
+El buzón de rechazos (§5.11):
+
+```
+✓ un rechazo permanente sale de la cola tras N intentos, no en bucle infinito
+✓ un error de red NO cuenta como rechazo permanente (se sigue reintentando)
+✓ el elemento rechazado se conserva entero, con carga y respuesta del servidor
+✓ un rechazo se puede reintentar a mano y llega
+✓ la reconciliación reporta el buzón no vacío
+✓ nada se descarta jamás en silencio
+```
+
+Y la validación local, que es lo que hace que el buzón casi nunca se use:
+
+```
+✓ una orden con Σ pagos != total NO se crea ni se encola: falla en el mostrador
+✓ una transición inválida se rechaza en local, con el mismo código que en el servidor
+```
+
+### El cierre de caja diferido
+
+El caso especial que ningún motor de sync conoce:
+
+```
+✓ cierre encolado con ventas del turno pendientes → se difiere, no falla
+✓ al subir la última venta del turno, el cierre se envía solo
+✓ el orden de la cola por antigüedad NO adelanta el cierre
+✓ un cierre diferido sobrevive al reinicio
+```
+
+### La sesión
+
+```
+✓ token vencido durante el corte → se refresca al reconectar
+✓ refresh fallido → estado visible, la cola no se descarta
+✓ la app sigue operando con el token vencido (offline es offline)
+```
+
+### Invariantes del servidor
+
+Se prueban contra un Postgres real, porque son constraints de la base:
+
+```
+✓ pagos que no suman el total → rechazado (errcode 23514)
+✓ una orden nunca queda sin líneas
+✓ order_payments no acepta INSERT directo, solo por el RPC
+✓ dos turnos abiertos a la vez → rechazado por el índice único parcial
+✓ un movimiento 'drop' con monto positivo → rechazado por CHECK
+✓ cash_shifts con closed_at pero sin counted_amount → rechazado
+```
+
+Estos no son tests de nuestro código: son tests de que **las barandas siguen puestas**. Una
+migración futura que las quite tiene que romper la suite.
+
+---
+
+## 9. Capa 7 — Extremo a extremo
+
+Playwright contra la app de Electron empaquetada. **Cinco flujos, no más.** Los E2E son
+lentos y frágiles; se reservan para lo que ninguna otra capa cubre.
+
+| # | Flujo | Qué demuestra |
+|---|---|---|
+| 1 | Login con PIN → tomar orden → cobrar en efectivo → orden en el tablero | El camino feliz completo |
+| 2 | Cortar red → tomar dos órdenes → restaurar red → ambas en el servidor | Offline de punta a punta |
+| 3 | Abrir turno → vender → movimiento → cerrar turno → arqueo cuadra | Caja de punta a punta |
+| 4 | Login como `employee` → Ajustes abre, pero Empleados no está y su ruta no responde | El único permiso que existe es real, no cosmético |
+| 5 | Cerrar la app a media orden → reabrir → el carrito sigue ahí | Tabla local-only |
+
+Corren de noche y antes de cada release. **No bloquean PRs**: un E2E intermitente que frena
+merges se termina desactivando, y ahí se pierde del todo.
+
+---
+
+## 10. Capa 8 — Resiliencia
+
+Manual, guiado por libreto, antes de cada release. No se automatiza porque simula fallas
+físicas.
+
+| Prueba | Cómo | Qué debe pasar |
+|---|---|---|
+| Apagón | Cortar la corriente a media orden | La base abre sin corrupción; la orden está o no está, nunca a medias |
+| Wifi intermitente | Cortar y restaurar cada 30 s durante 10 min | Ni duplicados ni pérdidas |
+| Corte largo | 8 horas sin red, operación normal | Todo sube al reconectar |
+| Reloj corrido | Adelantar el reloj del sistema 30 min | Aparece el aviso de deriva |
+| Reloj muy corrido | Adelantar el reloj 8 horas y tomar una orden | La orden queda sellada con `clock_offset_ms`; se identifica y se recalcula |
+| Disco lleno | Llenar el disco | Error visible, no corrupción silenciosa |
+| Actualización | Instalar sobre una versión con cola pendiente | La cola sobrevive |
+
+**El del apagón no es opcional.** Es un negocio de comida con una sola PC; va a pasar.
+
+---
+
+## 11. Qué corre cuándo
+
+```bash
+# En cada PR — bloquea el merge (< 30 s)
+pnpm typecheck && pnpm lint && pnpm test && pnpm depcruise && pnpm db:check-parity
+
+# Nocturno
+pnpm test:e2e
+
+# Antes de cada release
+pnpm test:e2e && libreto de resiliencia (§10)
+```
+
+---
+
+## 12. Convenciones
+
+- **El test vive junto al código.** `boardMerge.ts` + `boardMerge.test.ts`. Sin carpeta
+  `__tests__` — separar el test del código hace que se olvide al mover el archivo.
+- **Nombres en español, describiendo el comportamiento**, no la función:
+  `it('difiere el cierre si quedan ventas del turno sin subir')`, no `it('test close')`.
+- **Preparar, ejecutar, verificar.** Tres bloques, en ese orden.
+- **No se simula lo propio.** Si un test necesita simular tres módulos nuestros, el problema
+  es el acoplamiento, no el test. Se simula solo la frontera: red, reloj, sistema de archivos.
+- **Fixtures compartidos en `packages/core/test/fixtures`** — un catálogo de prueba, un turno,
+  una orden. Que los tres devs usen los mismos datos hace comparables los fallos.
+- **Un test que falla de forma intermitente se arregla o se borra el mismo día.** Un test
+  intermitente enseña al equipo a ignorar el rojo, y entonces todos los tests dejan de servir.
+
+---
+
+## 13. Definición de "listo" por fase
+
+Ninguna fase cierra sin sus tests. No es una fase de testing al final: es parte de cada fase.
+
+| Fase | Tests que tienen que existir y pasar |
+|---|---|
+| **F0** | CI en verde; `dependency-cruiser` configurado y fallando ante una violación de prueba |
+| **F1** | Capa 1 completa (`money`, `time`, `roles`) + paridad de schema |
+| **F2** | Capa 6 completa, incluidos el cierre diferido y el token vencido |
+| **F3** | Lógica de catálogo (sin E2E: todavía no hay carrito que probar) |
+| **F4** | `cart`, `discounts`, `boardMerge`, `priority`; E2E n.º 1, 2 y 5 |
+| **F5** | `expected`, adopción de huérfanas, `promotions/apply`, `dateRange`, `grouping`, `series`; E2E n.º 3 y 4 |
+| **F6** | Libreto de resiliencia completo, en la PC real del negocio |
+
+---
+
+## 14. La lista corta
+
+Si algún día hay que recortar, esto es lo que **no** se recorta:
+
+1. `Σ pagos == total` — exacto, sobre enteros.
+2. `discount_total == Σ OrderDiscount.amount`.
+3. `businessDayOf` TS == SQL, en los bordes exactos.
+4. Idempotencia: enviar N veces == una orden.
+5. La cola no pierde nada, ni al reiniciar.
+6. El cierre de caja espera a sus ventas.
+7. `expected` de caja, incluidas la orden anulada y la orden con descuento.
+8. El motor de promociones es determinista.
+9. `alreadyExisted` se trata como éxito y saca el elemento de la cola.
+10. La reconciliación detecta una orden faltante y la nombra.
+11. La base abre tras un cierre abrupto.
+12. Ninguna columna de dinero es `real`.
+13. Sin ciclos de dependencia.
+14. Un rechazo permanente va al buzón, nunca al vacío.
+15. Un turno cerrado no cambia de número nunca más.
+
+Quince cosas. Cubren todos los fallos que dejarían al dueño con números equivocados o con una
+orden perdida — que son los únicos dos fallos que este negocio no puede tolerar.
