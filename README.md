@@ -143,7 +143,10 @@ codeKiosk/
 │     │  └─ updater.ts
 │     └─ src/                     # renderer
 │        ├─ app/
-│        │  ├─ AppShell.tsx       # layout, sidebar, fondo animado
+│        │  ├─ shells/
+│        │  │  ├─ TipoShell.ts    # la interfaz que cumplen los dos
+│        │  │  ├─ ShellSidebar.tsx
+│        │  │  └─ ShellNotch.tsx  # el shell del kiosko futuro
 │        │  ├─ navigation.ts      # las 6 vistas + gating por rol
 │        │  ├─ providers.tsx      # PowerSync, tema, error boundary
 │        │  └─ uploadHandlers.ts  # quién sube cada tipo de escritura
@@ -1051,10 +1054,13 @@ Cierra además las decisiones abiertas de [`DESIGN_RULES.md`](./DESIGN_RULES.md)
 escribe después de decidirlas**, no antes — cada regla rota en el kit se hereda a las seis
 vistas.
 
-Y nace **multitema desde el primer componente**: tokens semánticos, los cuatro ejes
-(`paleta`, `cristal`, `fondo`, `densidad`), y **dos variantes de cristal, no una**. Un sistema de
-temas con un solo tema no está probado — es la misma lógica que verificar que
-`dependency-cruiser` falle cuando debe.
+Y nace **personalizable desde el primer componente**: tokens semánticos, los cuatro ejes de tema
+(`paleta`, `cristal`, `fondo`, `densidad`), **dos variantes de cristal**, y el contrato de shell
+con `ShellSidebar` completo más un `ShellNotch` mínimo.
+
+Dos por eje, nunca uno. Un sistema de temas con un solo tema no está probado, y un contrato de
+shell con un solo shell tampoco — es la misma lógica que verificar que `dependency-cruiser` falle
+cuando debe, antes de que haya código que proteger.
 
 > **Salida:** la app abre a 60 fps en la PC real del negocio, el spike cumple sus cinco
 > criterios (§5.3), y el shell pasa la revisión de `DESIGN_RULES.md`.
@@ -1227,6 +1233,9 @@ pnpm release                # build + publicar en GitHub Releases
   un rol, nunca un valor. Es lo que permite que la app se personalice sin reescribirla, y lo que
   hará posible el kiosko de autoservicio reusando estos mismos componentes con otra densidad.
   La arquitectura está en `DESIGN_RULES.md` → *Multitemas*, y la verifica el CI.
+- **Una vista dibuja contenido, nunca cromo.** Sin márgenes que esquiven el sidebar, sin anchos
+  asumidos: la app tiene dos shells y el kiosko futuro usará el segundo. `DESIGN_RULES.md` →
+  *Shells*.
 
 ---
 

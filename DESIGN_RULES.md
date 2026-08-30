@@ -201,6 +201,97 @@ sabe si los tokens estan bien puestos o si hay treinta colores hardcodeados espe
 
 ---
 
+## Shells: dos estructuras, y por que NO son un tema
+
+**Requisito del cliente.** Se va a poder elegir entre dos estructuras de aplicacion: barra
+lateral, o una barra tipo *notch* pegada al borde superior.
+
+### La distincion que hay que respetar
+
+La regla de arriba dice *un tema pinta, nunca reordena*. Cambiar de sidebar a notch **reordena**:
+mueve la navegacion de un costado al borde y cambia donde vive el contenido. Meterlo como quinto
+eje de tema rompe esa regla el primer dia, y con ella toda la disciplina que la sostiene.
+
+Son dos mecanismos distintos, y cuestan distinto:
+
+| | Paleta · cristal · fondo · densidad | **Shell** |
+|---|---|---|
+| Que cambia | Valores de tokens CSS | El arbol de componentes |
+| Como | Atributo en la raiz, cascada | Un componente por otro, en React |
+| Quien decide | El CSS | El shell de la app (`src/app/`) |
+| Costo de sumar uno | Un archivo de tokens | Probar las 7 vistas otra vez |
+
+Los dos se eligen desde Ajustes y los dos se guardan igual. Pero se implementan distinto, y
+confundirlos es como se termina con vistas que solo funcionan en un layout.
+
+### El contrato
+
+```
+app/shells/
+├─ TipoShell.ts          la interfaz: que recibe cualquier shell
+├─ ShellSidebar.tsx
+└─ ShellNotch.tsx
+```
+
+Los dos consumen `navigation.ts` —que ya existe y es uno de los dos unicos archivos
+compartidos entre los tres devs (§9)— y reciben los mismos huecos: marca, navegacion, acciones
+de la derecha, contenido.
+
+### La regla que hace que esto no explote
+
+> **Una vista dibuja contenido, nunca cromo.**
+
+No sabe que existe una barra lateral, no sabe su ancho, y no pone margenes para esquivarla. Si
+una vista escribe `margin-left: 240px` porque "ahi esta el sidebar", queda rota en notch para
+siempre.
+
+Es el mismo tipo de fuga que un color escrito a mano, y se previene igual: **en CI**, no en una
+revision.
+
+### Por que el segundo shell no es cosmetica
+
+Un notch bar en un POS de mostrador es mas lindo pero **menos usable** que un sidebar: menos
+etiquetas visibles, un dropdown de por medio, mas clics para lo mismo. Para el dueno tomando
+ordenes ocho horas seguidas, el sidebar gana.
+
+**Pero el shell notch es el shell del kiosko.** El cliente de autoservicio no necesita siete
+items de navegacion: necesita dos o tres objetivos grandes y cromo minimo. Ese shell, con
+`data-densidad="kiosko"`, **es esa pantalla** — sin reescribir ni una vista.
+
+Igual que el eje de densidad, deja de ser una opcion cosmetica y pasa a ser infraestructura del
+roadmap.
+
+### Sobre el componente de referencia que paso el cliente
+
+Sirve como referencia de forma. **No se copia**, por cinco razones concretas:
+
+1. **Es Tailwind + shadcn.** El kit de este proyecto es propio, en `packages/ui-glass` (§2).
+2. **Tiene los colores incrustados** —`bg-zinc-950`, `dark:bg-zinc-200`, `text-zinc-50`, decenas
+   de veces—. Es literalmente lo que la arquitectura multitema prohibe: con eso adentro, el
+   notch no responderia a ninguna paleta.
+3. **Trae `framer-motion` por una sola cosa:** el `layoutId` de la pastilla que se desliza entre
+   pestanas. **No se agrega.** Esa animacion es una transicion CSS sobre un elemento
+   posicionado, y corremos en Chromium propio. Una libreria de animacion entera por un efecto
+   contradice la lista de "deliberadamente ausentes" del §2. Se revisa si aparece un caso real
+   de animacion coordinada.
+4. **La mitad es responsive para movil** —breakpoints `xl:`, dropdown colapsado—. La app corre
+   en una PC de mostrador; eso es codigo que hay que mantener y que nadie ejecuta. Parte puede
+   servir para el kiosko, y ahi se recupera.
+5. **`fixed inset-0 h-screen w-screen`** se aduena de la ventana entera, y en Electron eso choca
+   con la barra de titulo y con el aviso del updater.
+
+### Cuando se hace cada cosa
+
+| Momento | Que |
+|---|---|
+| **F0** | El contrato, `ShellSidebar` completo, y `ShellNotch` funcional pero minimo — sin dropdown movil ni alas SVG pulidas. Suficiente para probar que la costura aguanta |
+| **F5** | `ShellNotch` terminado, ya sabiendo como se ven las 7 vistas adentro, y el selector en Ajustes |
+
+Un shell que solo existe en el papel no prueba nada, igual que un sistema de temas con un solo
+tema.
+
+---
+
 ## Decisiones abiertas — se cierran en F0
 
 Prohibir no alcanza. Hay que decidirlas positivamente antes de escribir el kit.
@@ -263,6 +354,8 @@ Se agrega al PR de cualquier cambio visual:
 □ Bordes tintados, no blancos, y solo donde dos superficies se encuentran.
 □ Fondo: el animado del cliente. Sin cuadrícula de puntos.
 □ Ningún color crudo fuera de los primitivos: el componente usa tokens semánticos.
+□ La vista no dibuja cromo: sin márgenes que esquiven el sidebar, sin anchos asumidos.
+□ Se ve bien en los DOS shells, no solo en el de siempre.
 □ Se ve bien en las DOS variantes de cristal, no solo en la de siempre.
 ```
 
