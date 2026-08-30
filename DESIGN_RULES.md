@@ -76,6 +76,28 @@ tiene jerarquía. Eso es lo que se ve hecho con IA.
 
 **El cristal se gana, no se reparte.**
 
+### Pero donde va, tiene que ser cristal de verdad
+
+Advertencia escrita despues de equivocarse: aplicar las reglas 16 y 17 al pie de la letra lleva
+a hacer **paneles oscuros con un poco de blur**, que no son vidrio. El vidrio no tapa el fondo:
+lo deja pasar y le pone una pelicula clara encima.
+
+Cuatro piezas, y las cuatro hacen falta. Si falta una, se ve plastico:
+
+| Pieza | Que hace |
+|---|---|
+| **Tinte claro translucido** | La pelicula. Va en degradado direccional (150°), no plano — plano se lee como plastico |
+| **Canto claro** | El borde donde el panel corta el fondo |
+| **Brillo de 1px arriba** | `inset 0 1px 0`. **El** detalle que vende el material |
+| **Sombra grande y suave** | `0 16px 40px`. Lo que lo hace flotar en vez de estar pegado |
+
+Lo que concilia esto con la regla 17 es de donde sale el tinte: **no es blanco puro, deriva de
+`--n-90`**, o sea que lleva el matiz de la paleta y cambia con ella. Es vidrio de esta marca, no
+vidrio generico. El borde nunca es `rgba(255,255,255,.1)`.
+
+Y sigue siendo selectivo: estas cuatro piezas se aplican con **una sola clase**, en pocas
+superficies. La regla 16 prohibe el cristal en cada tarjeta, no el cristal.
+
 | Capa | Superficie |
 |---|---|
 | Barra lateral, modales, panel de orden | **Cristal.** Flotan de verdad sobre el fondo animado |

@@ -13,27 +13,46 @@
 [data-paleta='carbon']      { --marca-hue: 250; --acento-hue: 230; }
 
 /* --- EJE 2: cristal ------------------------------------------------------
-   DESIGN_RULES -> Cristal selectivo: el cristal se gana, no se reparte.
-   Estas variables las consume SOLO la clase .cristal, mas abajo. */
+   Vidrio de verdad: el fondo SE VE a traves y encima va una pelicula clara.
+   Un panel oscuro con blur no es vidrio, es un panel oscuro.
+
+   Cuatro piezas, y las cuatro hacen falta:
+     tinte    pelicula clara translucida, en degradado direccional
+     borde    canto claro donde el panel corta el fondo
+     brillo   linea de 1px arriba: EL detalle que vende el material
+     sombra   grande y suave, lo que lo hace flotar
+
+   El tinte deriva de --n-90, no de blanco puro. Asi el vidrio lleva el matiz
+   de la paleta y cambia con ella: es vidrio de ESTA marca, no vidrio generico.
+   Tambien es lo que concilia la regla 17 — el borde nunca es blanco. */
 [data-cristal='sutil'] {
-  --cri-blur:       14px;
-  --cri-saturacion: 1.4;
-  --cri-velo:       color-mix(in oklab, var(--n-10) 72%, transparent);
-  --cri-borde:      color-mix(in oklab, var(--n-40) 55%, transparent);
+  --cri-blur:        16px;
+  --cri-saturacion:  1.5;
+  --cri-tinte:       color-mix(in oklab, var(--n-90)  9%, transparent);
+  --cri-tinte-suave: color-mix(in oklab, var(--n-90)  3%, transparent);
+  --cri-borde:       color-mix(in oklab, var(--n-90) 18%, transparent);
+  --cri-brillo:      color-mix(in oklab, var(--n-90) 34%, transparent);
+  --cri-sombra:      color-mix(in oklab, var(--n-00) 50%, transparent);
 }
 [data-cristal='presente'] {
-  --cri-blur:       26px;
-  --cri-saturacion: 1.9;
-  --cri-velo:       color-mix(in oklab, var(--n-05) 55%, transparent);
-  --cri-borde:      color-mix(in oklab, var(--a-50) 40%, transparent);
+  --cri-blur:        26px;
+  --cri-saturacion:  1.8;
+  --cri-tinte:       color-mix(in oklab, var(--n-90) 15%, transparent);
+  --cri-tinte-suave: color-mix(in oklab, var(--n-90)  6%, transparent);
+  --cri-borde:       color-mix(in oklab, var(--n-90) 26%, transparent);
+  --cri-brillo:      color-mix(in oklab, var(--n-90) 48%, transparent);
+  --cri-sombra:      color-mix(in oklab, var(--n-00) 62%, transparent);
 }
 [data-cristal='solido'] {
   /* Salida de emergencia: si la PC del negocio no aguanta el blur (README
      5.10), esta variante apaga el efecto sin romper ningun componente. */
-  --cri-blur:       0px;
-  --cri-saturacion: 1;
-  --cri-velo:       var(--n-10);
-  --cri-borde:      var(--bor-encuentro);
+  --cri-blur:        0px;
+  --cri-saturacion:  1;
+  --cri-tinte:       var(--sup-panel);
+  --cri-tinte-suave: var(--sup-panel);
+  --cri-borde:       var(--bor-encuentro);
+  --cri-brillo:      transparent;
+  --cri-sombra:      transparent;
 }
 
 /* --- EJE 3: fondo --------------------------------------------------------
@@ -60,9 +79,12 @@
 /* --- Por defecto ---------------------------------------------------------- */
 :root {
   --marca-hue: 149; --acento-hue: 134;
-  --cri-blur: 14px; --cri-saturacion: 1.4;
-  --cri-velo:  color-mix(in oklab, var(--n-10) 72%, transparent);
-  --cri-borde: color-mix(in oklab, var(--n-40) 55%, transparent);
+  --cri-blur: 16px; --cri-saturacion: 1.5;
+  --cri-tinte:       color-mix(in oklab, var(--n-90)  9%, transparent);
+  --cri-tinte-suave: color-mix(in oklab, var(--n-90)  3%, transparent);
+  --cri-borde:       color-mix(in oklab, var(--n-90) 18%, transparent);
+  --cri-brillo:      color-mix(in oklab, var(--n-90) 34%, transparent);
+  --cri-sombra:      color-mix(in oklab, var(--n-00) 50%, transparent);
   --fondo-capa: var(--sup-fondo);
   --d-toque: 38px; --d-gap: 10px; --d-pad: 14px; --d-texto: 15px;
 }
@@ -72,7 +94,18 @@
    Asi el eje funciona, y asi se puede contar cuantas fronteras de blur hay en
    pantalla (maximo 2-3, README 5.10). */
 .cristal {
-  background: var(--cri-velo);
+  /* El degradado direccional es lo que lo hace leer como un panel atrapando
+     luz de un lado. Plano se ve como plastico. */
+  background: linear-gradient(150deg, var(--cri-tinte), var(--cri-tinte-suave) 65%);
   border: 1px solid var(--cri-borde);
   backdrop-filter: blur(var(--cri-blur)) saturate(var(--cri-saturacion));
+  -webkit-backdrop-filter: blur(var(--cri-blur)) saturate(var(--cri-saturacion));
+  box-shadow: 0 16px 40px var(--cri-sombra),
+              inset 0 1px 0 var(--cri-brillo);
+}
+
+/* Si el navegador no soporta backdrop-filter, el tinte claro sobre nada se ve
+   lavado. Se cae a una superficie solida. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .cristal { background: var(--sup-panel); }
 }

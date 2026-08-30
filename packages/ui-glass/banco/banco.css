@@ -31,27 +31,30 @@ body {
 .fondo::after {
   content: '';
   position: absolute;
-  width: 70vmax;
-  height: 70vmax;
+  width: 65vmax;
+  height: 65vmax;
   border-radius: var(--r-pastilla);
-  filter: blur(90px);
-  opacity: 0.5;
+  filter: blur(70px);
 }
+/* Mas contraste que antes: el vidrio no se puede juzgar sobre un fondo casi
+   plano. Si detras no pasa nada, cualquier blur se ve igual. */
 .fondo::before {
-  background: var(--acc-apagado);
-  top: -20vmax; left: -10vmax;
+  background: var(--acc);
+  opacity: 0.30;
+  top: -22vmax; left: -8vmax;
   animation: deriva-a 34s ease-in-out infinite alternate;
 }
 .fondo::after {
-  background: var(--sup-elevada);
-  bottom: -25vmax; right: -15vmax;
+  background: var(--a-30);
+  opacity: 0.55;
+  bottom: -26vmax; right: -12vmax;
   animation: deriva-b 44s ease-in-out infinite alternate;
 }
 @keyframes deriva-a {
-  to { transform: translate(18vmax, 12vmax) scale(1.15); }
+  to { transform: translate(22vmax, 14vmax) scale(1.2); }
 }
 @keyframes deriva-b {
-  to { transform: translate(-14vmax, -10vmax) scale(1.2); }
+  to { transform: translate(-16vmax, -12vmax) scale(1.25); }
 }
 [data-fondo='plano'] .fondo::before,
 [data-fondo='plano'] .fondo::after { display: none; }
