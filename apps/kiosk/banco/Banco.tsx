@@ -7,6 +7,7 @@ import {
   presupuestoBlur,
   reportarPresupuestoBlur
 } from '@agk/ui-glass';
+import { Fondo } from '../src/app/Fondo';
 import { ITEMS_NAVEGACION } from '../src/app/itemsNavegacion';
 import { ShellNotch, ShellSidebar } from '../src/app/shells';
 import type { TipoShell } from '../src/app/shells';
@@ -61,9 +62,7 @@ export function Banco() {
 
   return (
     <>
-      <div className="fondo">
-        <div className="detalle" />
-      </div>
+      <Fondo />
 
       <div className="mando">
         {EJES.map(({ eje, titulo, valores }) => (

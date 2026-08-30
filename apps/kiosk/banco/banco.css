@@ -17,55 +17,6 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* --- Fondo ----------------------------------------------------------------
-   PLACEHOLDER: los fondos definitivos los disena el cliente (regla 18). Existe
-   para que el cristal tenga algo detras — sin movimiento debajo, el blur no se
-   ve y no se puede juzgar. */
-.fondo {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  background: var(--sup-fondo);
-  overflow: hidden;
-}
-.fondo::before,
-.fondo::after {
-  content: '';
-  position: absolute;
-  width: 65vmax;
-  height: 65vmax;
-  border-radius: var(--r-pastilla);
-  filter: blur(70px);
-}
-.fondo::before {
-  background: var(--acc);
-  opacity: 0.30;
-  top: -22vmax; left: -8vmax;
-  animation: deriva-a 34s ease-in-out infinite alternate;
-}
-.fondo::after {
-  background: var(--a-30);
-  opacity: 0.55;
-  bottom: -26vmax; right: -12vmax;
-  animation: deriva-b 44s ease-in-out infinite alternate;
-}
-@keyframes deriva-a { to { transform: translate(22vmax, 14vmax) scale(1.2); } }
-@keyframes deriva-b { to { transform: translate(-16vmax, -12vmax) scale(1.25); } }
-[data-fondo='plano'] .fondo::before,
-[data-fondo='plano'] .fondo::after { display: none; }
-
-/* Rayas finas: un blur no se puede juzgar sobre algo que ya esta borroso. Sin
-   bordes duros detras, 12px y 30px de cristal dan el mismo resultado. Son el
-   instrumento de medicion, no una propuesta de fondo. */
-.detalle {
-  position: absolute;
-  inset: -20%;
-  background: repeating-linear-gradient(58deg,
-    color-mix(in oklab, var(--n-90) 8%, transparent) 0 2px,
-    transparent 2px 24px);
-}
-[data-fondo='plano'] .detalle { display: none; }
-
 /* --- Mando: los ejes y el selector de shell ------------------------------- */
 .mando {
   position: sticky;

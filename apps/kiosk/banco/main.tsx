@@ -6,6 +6,7 @@ import '../../../packages/ui-glass/src/tokens/primitivos.css';
 import '../../../packages/ui-glass/src/tokens/semanticos.css';
 import '../../../packages/ui-glass/src/tokens/ejes.css';
 import '../../../packages/ui-glass/src/componentes.css';
+import '../src/app/fondo.css';
 import '../src/app/shells/shells.css';
 import './banco.css';
 

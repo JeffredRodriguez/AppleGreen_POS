@@ -1,0 +1,117 @@
+/* ============================================================================
+   EL FONDO DE LA APLICACION.
+   Es lo unico que se ve DETRAS del cristal, asi que es lo que decide si el
+   cristal parece un material o parece un panel gris.
+
+   Tres decisiones que valen la pena entender antes de tocarlo:
+
+   1. Sin `filter: blur()`. Un blob difuso se puede hacer con un blur de 70px
+      sobre un circulo solido, o con un radial-gradient que se desvanece solo.
+      El resultado se ve igual y el segundo no cuesta nada: el blur obliga a
+      la GPU a procesar la capa entera en cada cuadro, y encima de eso van los
+      backdrop-filter del cristal. En una PC de mostrador eso es la diferencia
+      entre 60 y 30 fps (README 5.10).
+
+   2. Se anima `transform` y `opacity`, nada mas. Son las dos unicas
+      propiedades que el compositor resuelve sin volver a maquetar ni a pintar.
+
+   3. Las duraciones no son multiplos entre si (89s, 113s, 71s...). Si lo
+      fueran, las tres capas volverian a coincidir cada tanto y se veria un
+      "latido" — el ojo detecta un ciclo aunque sea de dos minutos.
+   ============================================================================ */
+
+.fondo {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background: var(--fondo-capa);
+  pointer-events: none;
+}
+
+.fondo-velo {
+  position: absolute;
+  border-radius: var(--r-pastilla);
+  /* README 5.10: el fondo animado declara will-change. */
+  will-change: transform, opacity;
+}
+
+/* La luz principal: entra por arriba a la izquierda, como una ventana. */
+.fondo-velo-1 {
+  width: 88vmax;
+  height: 88vmax;
+  top: -30vmax;
+  left: -22vmax;
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in oklab, var(--acc) 46%, transparent),
+    transparent
+  );
+  animation: fondo-deriva-1 113s ease-in-out infinite alternate,
+             fondo-respira-1 47s ease-in-out infinite alternate;
+}
+
+/* El peso: abajo a la derecha, verde profundo. Asienta la composicion para
+   que la luz de arriba no quede flotando sola. */
+.fondo-velo-2 {
+  width: 92vmax;
+  height: 92vmax;
+  bottom: -40vmax;
+  right: -26vmax;
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in oklab, var(--a-30) 78%, transparent),
+    transparent
+  );
+  animation: fondo-deriva-2 89s ease-in-out infinite alternate,
+             fondo-respira-2 71s ease-in-out infinite alternate;
+}
+
+/* El desvanecido: aparece y se va. Es la capa que hace que el fondo nunca se
+   vea dos veces igual, y la unica que baja hasta casi cero. */
+.fondo-velo-3 {
+  width: 56vmax;
+  height: 56vmax;
+  top: 22%;
+  left: 42%;
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in oklab, var(--a-70) 26%, transparent),
+    transparent
+  );
+  animation: fondo-deriva-3 137s ease-in-out infinite alternate,
+             fondo-respira-3 59s ease-in-out infinite alternate;
+}
+
+/* Vineta: oscurece los bordes y deja el centro limpio. Es lo que hace que un
+   panel de cristal se despegue del fondo en vez de disolverse en el. No se
+   anima — una vineta que se mueve se nota, y de eso se trata que no pase. */
+.fondo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    130% 108% at 50% 40%,
+    transparent 55%,
+    color-mix(in oklab, var(--n-00) 46%, transparent) 100%
+  );
+}
+
+@keyframes fondo-deriva-1 { to { transform: translate(16vmax, 11vmax) scale(1.14); } }
+@keyframes fondo-deriva-2 { to { transform: translate(-13vmax, -9vmax) scale(1.18); } }
+@keyframes fondo-deriva-3 { to { transform: translate(-20vmax, 14vmax) scale(0.86); } }
+
+@keyframes fondo-respira-1 { from { opacity: 0.72; } to { opacity: 1; } }
+@keyframes fondo-respira-2 { from { opacity: 1; }    to { opacity: 0.68; } }
+@keyframes fondo-respira-3 { from { opacity: 0.05; } to { opacity: 0.85; } }
+
+/* El eje de fondo: 'plano' apaga el movimiento y deja la vineta. Es la salida
+   si la PC no aguanta, y tambien la preferencia de quien no quiera nada
+   moviendose ocho horas al lado de la caja. */
+[data-fondo='plano'] .fondo-velo { display: none; }
+
+/* Y si el sistema pide menos movimiento, se respeta: quedan las tres capas
+   quietas en su posicion inicial, que sigue siendo una composicion. */
+@media (prefers-reduced-motion: reduce) {
+  .fondo-velo { animation: none; }
+}

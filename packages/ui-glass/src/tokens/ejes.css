@@ -56,7 +56,13 @@
 }
 
 /* --- EJE 3: fondo --------------------------------------------------------
-   Los fondos animados los disena el cliente. Aca solo vive el hueco. */
+   El eje solo decide el color de base. Las capas y el movimiento viven en
+   app/fondo.css, porque son cromo de la aplicacion y no tokens: un tema pinta,
+   nunca reordena, y tres divs animados son estructura.
+
+   'plano' apaga las capas por completo (display: none, cero animaciones
+   corriendo). Es la salida si la PC no aguanta, y tambien la preferencia de
+   quien no quiera nada moviendose al lado de la caja ocho horas. */
 [data-fondo='plano']  { --fondo-capa: var(--sup-fondo); }
 [data-fondo='aurora'] { --fondo-capa: var(--sup-fondo); }
 

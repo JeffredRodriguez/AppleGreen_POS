@@ -5,8 +5,8 @@ const ACENTOS = ['30', '50', '60', '70', '85'];
 const RADIOS = ['ajustado', 'control', 'panel', 'flotante'];
 
 const CRISTALES = [
-  { v: 'sutil', titulo: 'Sutil — el elegido', texto: 'El fondo se lee a través. Las rayas de atrás se siguen distinguiendo una por una.', medida: 'blur 12 · tinte 7% · brillo 28%' },
-  { v: 'presente', titulo: 'Presente', texto: 'Las rayas se funden en una sola masa de luz. Es vidrio grueso, y el borde superior se ve como un canto iluminado.', medida: 'blur 30 · tinte 20% · brillo 66%' },
+  { v: 'sutil', titulo: 'Sutil — el elegido', texto: 'El degradado del fondo se lee a través y conserva su dirección: se ve de dónde viene la luz.', medida: 'blur 12 · tinte 7% · brillo 28%' },
+  { v: 'presente', titulo: 'Presente', texto: 'El fondo se aplana en una sola masa de luz. Es vidrio grueso, y el borde superior se ve como un canto iluminado.', medida: 'blur 30 · tinte 20% · brillo 66%' },
   { v: 'solido', titulo: 'Sólido', texto: 'Sin blur, sin brillo, sin sombra. La salida de emergencia si la PC del negocio no aguanta (README 5.10).', medida: 'blur 0 · sin sombra' }
 ];
 
