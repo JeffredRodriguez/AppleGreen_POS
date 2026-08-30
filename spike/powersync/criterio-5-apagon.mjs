@@ -1,5 +1,5 @@
 import { fork } from 'node:child_process';
-import { rmSync, existsSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { abrir } from './db.mjs';
 
 const ARCHIVO = 'apagon.db';

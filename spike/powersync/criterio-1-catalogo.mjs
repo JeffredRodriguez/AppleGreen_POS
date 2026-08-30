@@ -1,7 +1,7 @@
 import { PowerSyncDatabase } from '@powersync/node';
 import { AppSchema } from './schema.mjs';
 import { Connector } from './connector.mjs';
-import { rmSync, existsSync, statSync } from 'node:fs';
+import { rmSync, statSync } from 'node:fs';
 
 const ARCHIVO = 'local.db';
 
@@ -59,7 +59,7 @@ for (const p of prods) console.log(`   ${p.name.padEnd(20)} ${String(p.price).pa
 console.log(`ordenes ya en el servidor: ${ords.length}`);
 for (const o of ords) console.log(`   ${o.device_id}-${o.seq}  total ${o.total}`);
 
-const tam = existsSync(ARCHIVO) ? statSync(ARCHIVO).size : 0;
+const tam = statSync(ARCHIVO).size;
 console.log(`\narchivo en disco: ${ARCHIVO}  (${tam} bytes)`);
 
 const ok = cats.length === 4 && prods.length === 5 && escritora?.synchronous === 2;

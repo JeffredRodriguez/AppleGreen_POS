@@ -1,0 +1,78 @@
+/* ============================================================================
+   LOS CUATRO EJES DE TEMA
+   Cada uno redefine su propio grupo. Se mueve uno, se mueve solo lo suyo — el
+   puntero de texto de Windows. Ninguno cambia el arbol de componentes: para eso
+   estan los shells (DESIGN_RULES -> Shells).
+
+   REGLA: un tema pinta, nunca reordena.
+   ============================================================================ */
+
+/* --- EJE 1: paleta -------------------------------------------------------
+   Una paleta entera son DOS numeros. Esa es toda la gracia de OKLCH. */
+[data-paleta='verde-noche'] { --marca-hue: 149; --acento-hue: 134; }
+[data-paleta='carbon']      { --marca-hue: 250; --acento-hue: 230; }
+
+/* --- EJE 2: cristal ------------------------------------------------------
+   DESIGN_RULES -> Cristal selectivo: el cristal se gana, no se reparte.
+   Estas variables las consume SOLO la clase .cristal, mas abajo. */
+[data-cristal='sutil'] {
+  --cri-blur:       14px;
+  --cri-saturacion: 1.4;
+  --cri-velo:       color-mix(in oklab, var(--n-10) 72%, transparent);
+  --cri-borde:      color-mix(in oklab, var(--n-40) 55%, transparent);
+}
+[data-cristal='presente'] {
+  --cri-blur:       26px;
+  --cri-saturacion: 1.9;
+  --cri-velo:       color-mix(in oklab, var(--n-05) 55%, transparent);
+  --cri-borde:      color-mix(in oklab, var(--a-50) 40%, transparent);
+}
+[data-cristal='solido'] {
+  /* Salida de emergencia: si la PC del negocio no aguanta el blur (README
+     5.10), esta variante apaga el efecto sin romper ningun componente. */
+  --cri-blur:       0px;
+  --cri-saturacion: 1;
+  --cri-velo:       var(--n-10);
+  --cri-borde:      var(--bor-encuentro);
+}
+
+/* --- EJE 3: fondo --------------------------------------------------------
+   Los fondos animados los disena el cliente. Aca solo vive el hueco. */
+[data-fondo='plano']  { --fondo-capa: var(--sup-fondo); }
+[data-fondo='aurora'] { --fondo-capa: var(--sup-fondo); }
+
+/* --- EJE 4: densidad -----------------------------------------------------
+   El que paga los otros tres: 'kiosko' es lo que va a hacer posible la
+   maquina de autoservicio reusando estos mismos componentes. */
+[data-densidad='mostrador'] {
+  --d-toque:    38px;    /* objetivo minimo de click con mouse */
+  --d-gap:      10px;
+  --d-pad:      14px;
+  --d-texto:    15px;
+}
+[data-densidad='kiosko'] {
+  --d-toque:    64px;    /* dedo, de pie, apurado */
+  --d-gap:      18px;
+  --d-pad:      24px;
+  --d-texto:    19px;
+}
+
+/* --- Por defecto ---------------------------------------------------------- */
+:root {
+  --marca-hue: 149; --acento-hue: 134;
+  --cri-blur: 14px; --cri-saturacion: 1.4;
+  --cri-velo:  color-mix(in oklab, var(--n-10) 72%, transparent);
+  --cri-borde: color-mix(in oklab, var(--n-40) 55%, transparent);
+  --fondo-capa: var(--sup-fondo);
+  --d-toque: 38px; --d-gap: 10px; --d-pad: 14px; --d-texto: 15px;
+}
+
+/* --- La UNICA clase que aplica cristal -----------------------------------
+   Si un componente quiere cristal, pone .cristal. No inventa su propio blur.
+   Asi el eje funciona, y asi se puede contar cuantas fronteras de blur hay en
+   pantalla (maximo 2-3, README 5.10). */
+.cristal {
+  background: var(--cri-velo);
+  border: 1px solid var(--cri-borde);
+  backdrop-filter: blur(var(--cri-blur)) saturate(var(--cri-saturacion));
+}

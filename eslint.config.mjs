@@ -1,16 +1,15 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
+import globals from 'globals';
 
 export default tseslint.config(
   { ignores: ['**/dist/**', '**/out/**', '**/node_modules/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    // Los scripts de build corren en Node, no en el renderer.
-    files: ['scripts/**/*.mjs', '*.config.mjs', '*.cjs'],
-    languageOptions: {
-      globals: { console: 'readonly', process: 'readonly', module: 'writable', require: 'readonly' }
-    }
+    // Scripts de build y arnes del spike: corren en Node, no en el renderer.
+    files: ['scripts/**/*.mjs', 'spike/**/*.mjs', '*.config.mjs', '*.cjs'],
+    languageOptions: { globals: { ...globals.node } }
   },
   {
     rules: {

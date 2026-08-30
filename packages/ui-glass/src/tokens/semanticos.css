@@ -1,0 +1,46 @@
+/* ============================================================================
+   NIVEL 2 — SEMANTICOS
+   EL CONTRATO. Es lo unico que los componentes tienen permitido usar.
+   El componente pide un ROL, nunca un valor (DESIGN_RULES -> Multitemas).
+   ============================================================================ */
+
+:root {
+  /* --- Superficies, de atras hacia adelante ------------------------------- */
+  --sup-fondo:      var(--n-00);   /* detras del fondo animado */
+  --sup-base:       var(--n-05);   /* el lienzo de una vista */
+  --sup-panel:      var(--n-10);   /* tarjetas dentro de un panel: SOLIDAS */
+  --sup-elevada:    var(--n-20);   /* fila resaltada, hover */
+  --sup-flotante:   var(--n-10);   /* barra lateral, modales: llevan cristal */
+
+  /* --- Texto ---------------------------------------------------------------
+     DESIGN_RULES regla 7: no hay un token de "subtitulo gris". Si el texto no
+     dice nada concreto, no va. */
+  --txt-fuerte:     var(--n-90);
+  --txt:            var(--n-70);
+  --txt-tenue:      var(--n-50);
+  --txt-sobre-acento: var(--n-00);
+
+  /* --- Bordes --------------------------------------------------------------
+     DESIGN_RULES regla 17: no hay borde blanco translucido uniforme. El borde
+     va donde dos superficies se encuentran de verdad, y va tintado. */
+  --bor-sutil:      var(--n-20);
+  --bor-encuentro:  var(--n-30);
+  --bor-foco:       var(--a-60);
+
+  /* --- Acento --------------------------------------------------------------
+     Uno solo. El acento marca la accion principal de la pantalla; si hay dos
+     acentos, no hay ninguno. */
+  --acc:            var(--a-60);
+  --acc-fuerte:     var(--a-70);
+  --acc-apagado:    var(--a-30);
+
+  /* --- Dinero --------------------------------------------------------------
+     Los montos tienen su propio rol: son lo que mas se lee en esta app. */
+  --dinero:         var(--n-90);
+  --dinero-total:   var(--a-70);
+
+  /* --- Estados ------------------------------------------------------------- */
+  --err:  var(--estado-error);
+  --avi:  var(--estado-aviso);
+  --ok:   var(--estado-ok);
+}

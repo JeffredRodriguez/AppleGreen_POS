@@ -31,7 +31,6 @@ console.log('2. corte de internet + reinicio de la app');
 console.log('   el access token se PIERDE. Solo queda el refresh en la caja.\n');
 
 const guardado = readFileSync(CAJA, 'utf8');
-const tokenMuerto = { valor: null };
 
 // ── 3. Se toma una orden sin red y sin sesion viva ──────────────────────
 const { db } = abrir(ARCHIVO);

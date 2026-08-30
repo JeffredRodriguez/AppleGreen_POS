@@ -17,6 +17,9 @@ importers:
       eslint:
         specifier: ^9.17.0
         version: 9.39.5
+      globals:
+        specifier: ^17.11.0
+        version: 17.11.0
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
@@ -57,13 +60,10 @@ importers:
         version: 2.1.0
       '@powersync/node':
         specifier: ^0.21.0
-        version: 0.21.0(@powersync/common@2.1.0)(better-sqlite3@13.0.3)
+        version: 0.21.0(@powersync/common@2.1.0)
       '@supabase/supabase-js':
         specifier: ^2.112.4
         version: 2.112.4
-      better-sqlite3:
-        specifier: ^13.0.3
-        version: 13.0.3
 
 packages:
 
@@ -585,10 +585,6 @@ packages:
     resolution: {integrity: sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA==}
     engines: {node: 18 || 20 || >=22}
 
-  better-sqlite3@13.0.3:
-    resolution: {integrity: sha512-RbOBxmLBG8uvFUc15X9+9SFemKcQ0WBuISBVkpuiaUB2qblC8UWlHEjdWVoZ8AdhSwmoEgsiXKfopX0CQxaACQ==}
-    engines: {node: '>=22'}
-
   brace-expansion@1.1.18:
     resolution: {integrity: sha512-Edep/X9fGqVNmzKBVsDYIOtD+z1tuezV70LBjdCst9Tqu76lsnvRiZ6oTic1n+/BIwX6QDGAO94PN4N2SADvtw==}
 
@@ -788,6 +784,10 @@ packages:
     resolution: {integrity: sha512-oahGvuMGQlPw/ivIYBjVSrWAfWLBeku5tpPE2fOPLi+WHffIWbuh2tCjhyQhTBPMf5E9jDEH4FOmTYgYwbKwtQ==}
     engines: {node: '>=18'}
 
+  globals@17.11.0:
+    resolution: {integrity: sha512-Z2I8hM+PbJDXQDq3Icgpzv+mPdwr68iZUU9d5WW4FuXfDUQfkZaZuvjMv42/5crNyw154+9+VWXbYrUgDXbxNw==}
+    engines: {node: '>=18'}
+
   graceful-fs@4.2.11:
     resolution: {integrity: sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ==}
 
@@ -923,10 +923,6 @@ packages:
 
   natural-compare@1.4.0:
     resolution: {integrity: sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw==}
-
-  node-addon-api@8.9.2:
-    resolution: {integrity: sha512-VijLXbi3UACN69I0JVXJsX4tjACjNoQDgv2gTF6sx2wWEi8tkSg2eX8p5gSIFi8z2+DL3oHmY6OyKce38SDolg==}
-    engines: {node: ^18 || ^20 || >= 21}
 
   optionator@0.9.4:
     resolution: {integrity: sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g==}
@@ -1352,14 +1348,12 @@ snapshots:
 
   '@powersync/common@2.1.0': {}
 
-  '@powersync/node@0.21.0(@powersync/common@2.1.0)(better-sqlite3@13.0.3)':
+  '@powersync/node@0.21.0(@powersync/common@2.1.0)':
     dependencies:
       '@powersync/common': 2.1.0
       '@powersync/shared-internals': 1.1.1(@powersync/common@2.1.0)
       comlink: 4.4.2
       undici: 7.29.0
-    optionalDependencies:
-      better-sqlite3: 13.0.3
 
   '@powersync/shared-internals@1.1.1(@powersync/common@2.1.0)':
     dependencies:
@@ -1649,10 +1643,6 @@ snapshots:
 
   balanced-match@4.0.4: {}
 
-  better-sqlite3@13.0.3:
-    dependencies:
-      node-addon-api: 8.9.2
-
   brace-expansion@1.1.18:
     dependencies:
       balanced-match: 1.0.2
@@ -1886,6 +1876,8 @@ snapshots:
 
   globals@14.0.0: {}
 
+  globals@17.11.0: {}
+
   graceful-fs@4.2.11: {}
 
   has-flag@4.0.0: {}
@@ -1988,8 +1980,6 @@ snapshots:
   nanoid@3.3.18: {}
 
   natural-compare@1.4.0: {}
-
-  node-addon-api@8.9.2: {}
 
   optionator@0.9.4:
     dependencies:

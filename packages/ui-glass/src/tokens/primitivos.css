@@ -1,0 +1,75 @@
+/* ============================================================================
+   NIVEL 1 — PRIMITIVOS
+   Valores crudos. NINGUN componente los usa directamente: usan los semanticos.
+   Este es el UNICO archivo donde puede aparecer un color literal, y el CI lo
+   verifica (scripts/check-tokens.mjs).
+   ============================================================================ */
+
+:root {
+  /* --- Los dos hues de la marca -------------------------------------------
+     Extraidos del logo del negocio, no elegidos a ojo:
+       verde profundo  #288040  ->  oklch(0.532 0.128 148.9)   contorno
+       verde hoja      #80b858  ->  oklch(0.722 0.141 133.8)   relleno
+     Estan a 15 grados. El acento es apenas mas calido que las superficies, que
+     es la relacion que ya existe entre la hoja y el contorno de la manzana.
+
+     Cambiar estos dos numeros cambia la identidad entera. Es a proposito. */
+  --marca-hue:  149;
+  --acento-hue: 134;
+
+  /* --- Rampa de neutros ---------------------------------------------------
+     DESIGN_RULES regla 3: nada de gris puro sobre negro. Cada paso lleva un
+     matiz del verde de marca. La croma sube en los oscuros y baja en los
+     claros: un neutro claro muy saturado se ve enfermo, uno oscuro sin croma
+     se ve muerto.
+
+     OKLCH es perceptualmente uniforme, asi que estos numeros de luminosidad
+     significan lo que parecen. En HSL no seria cierto. */
+  --n-00: oklch(0.11 0.018 var(--marca-hue));   /* el fondo mas profundo */
+  --n-05: oklch(0.14 0.020 var(--marca-hue));
+  --n-10: oklch(0.20 0.022 var(--marca-hue));
+  --n-20: oklch(0.26 0.024 var(--marca-hue));
+  --n-30: oklch(0.34 0.026 var(--marca-hue));
+  --n-40: oklch(0.44 0.024 var(--marca-hue));
+  --n-50: oklch(0.58 0.020 var(--marca-hue));
+  --n-70: oklch(0.74 0.016 var(--marca-hue));
+  --n-90: oklch(0.93 0.010 var(--marca-hue));   /* el texto mas claro */
+
+  /* --- Rampa de acento ---------------------------------------------------- */
+  --a-30: oklch(0.42 0.105 var(--acento-hue));
+  --a-50: oklch(0.58 0.135 var(--acento-hue));
+  --a-60: oklch(0.66 0.145 var(--acento-hue));
+  --a-70: oklch(0.72 0.141 var(--acento-hue));  /* el verde hoja del logo */
+  --a-85: oklch(0.86 0.100 var(--acento-hue));
+
+  /* --- Estados -------------------------------------------------------------
+     Hues fijos: un error tiene que verse como un error en cualquier paleta.
+     No se derivan de --marca-hue a proposito. */
+  --estado-error:   oklch(0.62 0.180  25);
+  --estado-aviso:   oklch(0.76 0.150  75);
+  --estado-ok:      oklch(0.68 0.140 150);
+
+  /* --- Radios --------------------------------------------------------------
+     DESIGN_RULES regla 15: escala variada y con intencion, no 16px en todo.
+     Un radio por TIPO de cosa, no por capricho. */
+  --r-ajustado:  4px;    /* etiquetas, badges */
+  --r-control:   9px;    /* botones, inputs */
+  --r-panel:    18px;    /* tarjetas, paneles */
+  --r-flotante: 26px;    /* modales, el notch */
+  --r-pastilla: 999px;   /* solo lo que de verdad es una pastilla */
+
+  /* --- Tipografia ----------------------------------------------------------
+     DESIGN_RULES decision 1, cerrada por evidencia: las dos traen tnum. */
+  --fuente-titulo: 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif;
+  --fuente-texto:  'Instrument Sans', 'Segoe UI', system-ui, sans-serif;
+
+  /* --- Movimiento ---------------------------------------------------------- */
+  --t-rapido: 120ms;
+  --t-medio:  220ms;
+  --curva:    cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Nadie deberia pelear con esto en un POS. */
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-rapido: 0ms; --t-medio: 0ms; }
+}

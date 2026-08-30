@@ -29,3 +29,8 @@ jobs:
       # escrita pasa el CI en verde sin proteger nada.
       - name: Las reglas de verdad protegen
         run: pnpm depcruise:verify
+      # Un color escrito a mano dentro de un componente lo deja fuera del
+      # sistema de temas para siempre. Este chequeo tambien se prueba a si
+      # mismo contra violaciones a proposito.
+      - name: Ningun color crudo fuera de los primitivos
+        run: pnpm check-tokens
