@@ -510,13 +510,18 @@ toque.
 
 Reglas:
 
-- Máximo **2–3 capas de blur simultáneas** en pantalla.
+- **Presupuesto de blur: 1 frontera en reposo, 2 solo con un modal abierto, nunca 3.**
 - **Listas largas sin blur por ítem.** El blur va en el contenedor.
 - Fondo animado en CSS o canvas, con `will-change` declarado.
 - **Se mide en la PC real desde F0**, no al final. Objetivo: 60 fps en el shell vacío.
 
-Estas reglas coinciden con las de [`DESIGN_RULES.md`](./DESIGN_RULES.md): el cristal se aplica
-selectivamente, no a cada superficie. La restricción técnica y la estética piden lo mismo.
+El presupuesto sale del **mapa de capas** de [`DESIGN_RULES.md`](./DESIGN_RULES.md): el cristal
+es del cromo —shell y modales—, y todo lo que vive dentro del área de contenido es sólido. La
+restricción técnica y la estética piden lo mismo.
+
+> Este número decía **2–3** y `DESIGN_RULES.md` decía **1**, y los dos documentos afirmaban que
+> coincidían. Eran dos cosas distintas mal escritas como una: 1 era el objetivo estético y 2–3 el
+> techo técnico. El presupuesto de arriba las reemplaza a las dos.
 
 ### 5.11 Las tablas de dinero no se escriben directo
 

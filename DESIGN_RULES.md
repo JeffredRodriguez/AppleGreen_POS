@@ -98,23 +98,15 @@ vidrio generico. El borde nunca es `rgba(255,255,255,.1)`.
 Y sigue siendo selectivo: estas cuatro piezas se aplican con **una sola clase**, en pocas
 superficies. La regla 16 prohibe el cristal en cada tarjeta, no el cristal.
 
-| Capa | Superficie |
-|---|---|
-| Barra lateral, modales, panel de orden | **Cristal.** Flotan de verdad sobre el fondo animado |
-| Tarjetas dentro de un panel | **Sólidas.** Ya están sobre cristal; no se apila más |
-| Filas de una lista | **Sólidas**, diferenciadas por contraste, no por blur |
+Qué superficie lo lleva está en el **mapa de capas**, más abajo. Acá va la otra mitad:
 
-Dos consecuencias:
-
-- **Una frontera de blur por pantalla**, no cinco. La profundidad la da el contraste entre
-  capas, no repetir el mismo efecto.
 - **El borde no es uniforme ni blanco.** Va donde dos superficies realmente se encuentran, y
   tintado hacia la paleta — nunca blanco puro sobre todo.
 
-> **Esto coincide exactamente con la regla de rendimiento del README §5.10** (máximo 2–3 capas
-> de blur simultáneas, listas largas sin blur por ítem). La restricción estética y la técnica
-> piden lo mismo. Cuando dos razones independientes apuntan a la misma decisión, la decisión
-> es correcta.
+> **La regla de rendimiento del README §5.10 apunta a lo mismo**: listas largas sin blur por
+> ítem, el blur en el contenedor. La restricción estética y la técnica piden que el cristal sea
+> escaso. Cuando dos razones independientes apuntan a la misma decisión, la decisión es
+> correcta.
 
 ---
 
@@ -347,7 +339,7 @@ tema.
 ## Decisiones abiertas — se cierran en F0
 
 Prohibir no alcanza. Hay que decidirlas positivamente antes de escribir el kit.
-**Las dos primeras ya están cerradas; queda una: el mapa de capas.**
+**Las tres están cerradas.**
 
 ### 1. Pareja tipográfica — CERRADA
 
@@ -382,10 +374,36 @@ arquitectura.
 Lo que si queda fijo: **ningun gris puro, y ningun color crudo fuera de la capa de primitivos**,
 verificado en CI.
 
-### 3. Mapa de capas
+### 3. Mapa de capas — CERRADA
 
-Dónde va cristal y dónde no, escrito antes de maquetar. Es lo que evita la discusión en cada
-componente nuevo.
+**El cristal es del cromo, no del contenido.** El shell y los modales flotan sobre la app; todo
+lo que vive dentro del área de contenido es sólido y se separa por contraste.
+
+| Superficie | Cristal | Por qué |
+|---|---|---|
+| Shell — barra lateral o notch | **Sí** | Es lo único que está sobre el fondo animado del cliente. Es donde el material se ve |
+| Modal, diálogo, hoja de cobro | **Sí** | Interrumpe. El blur separa lo activo de lo que quedó atrás, y ahí sí hace trabajo |
+| Panel de orden | No — `--sup-panel` | Vive dentro del contenido. Es donde el cajero lee cifras ocho horas, y el texto sobre vidrio se lee peor |
+| Tarjeta de producto, fila de lista | No — sólida | Son decenas. Es exactamente lo que §5.10 prohíbe |
+| Popover, menú, toast | No — `--sup-elevada` | Chicos y transitorios. Un blur de 200 ms no se aprecia y sí se paga |
+
+**Presupuesto de blur, que es lo que este mapa gasta:**
+
+| Situación | Fronteras |
+|---|---|
+| En reposo | **1** — el shell |
+| Con un modal abierto | **2** — el modal sobre el shell. El único 2 legítimo |
+| Cualquier otra cosa | **3 nunca** |
+
+Esto cierra una contradicción que estuvo escrita en los dos documentos: acá decía *"una frontera
+por pantalla"* y el README §5.10 decía *"máximo 2–3"*, afirmando además que coincidían. Eran dos
+cosas distintas mal escritas como una: **1 es el objetivo estético, 2–3 era el techo técnico.**
+El presupuesto de arriba es el que rige.
+
+> **El cristal significa "esto flota sobre la app", no "esto es importante".**
+
+Si algo es importante, se resuelve con contraste, tamaño o el acento. En el momento en que el
+cristal se usa para jerarquizar, aparece en todas partes y deja de significar nada.
 
 ---
 
@@ -402,7 +420,8 @@ Se agrega al PR de cualquier cambio visual:
 □ Sin emojis como iconos.
 □ Sin pastilla sobre el titular.
 □ Radios variados, no 16px en todo.
-□ Máximo una frontera de blur en la pantalla.
+□ Presupuesto de blur: 1 en reposo, 2 solo con un modal abierto, nunca 3.
+□ El cristal es del cromo. Nada dentro del área de contenido lo lleva.
 □ Bordes tintados, no blancos, y solo donde dos superficies se encuentran.
 □ Fondo: el animado del cliente. Sin cuadrícula de puntos.
 □ Ningún color crudo fuera de los primitivos: el componente usa tokens semánticos.

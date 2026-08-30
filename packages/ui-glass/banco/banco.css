@@ -1,7 +1,9 @@
 /* ============================================================================
-   BANCO DE PRUEBAS
-   Solo usa tokens semanticos. Si algo aca necesitara un color crudo, seria
-   senal de que falta un token — no de que hay que hacer una excepcion.
+   BANCO DE PRUEBAS — SOLO maqueta.
+   Los estilos de los componentes viven en src/componentes.css y el banco los
+   ENLAZA. Si el banco los copiara, mostraria algo que no es lo que la app
+   renderiza, que es la unica forma en que un banco de pruebas hace dano.
+   Aca queda nada mas la maqueta de la pagina.
    ============================================================================ */
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -16,10 +18,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* --- Fondo animado -------------------------------------------------------
-   PLACEHOLDER. Los fondos definitivos los disena el cliente (DESIGN_RULES
-   regla 18). Este existe solo para que el cristal tenga algo detras: sin
-   movimiento debajo, el blur no se ve y no se puede juzgar. */
+/* --- Fondo ----------------------------------------------------------------
+   PLACEHOLDER. Los fondos definitivos los disena el cliente (regla 18). Este
+   existe solo para que el cristal tenga algo detras: sin movimiento debajo, el
+   blur no se ve y no se puede juzgar. */
 .fondo {
   position: fixed;
   inset: 0;
@@ -36,8 +38,6 @@ body {
   border-radius: var(--r-pastilla);
   filter: blur(70px);
 }
-/* Mas contraste que antes: el vidrio no se puede juzgar sobre un fondo casi
-   plano. Si detras no pasa nada, cualquier blur se ve igual. */
 .fondo::before {
   background: var(--acc);
   opacity: 0.30;
@@ -50,21 +50,16 @@ body {
   bottom: -26vmax; right: -12vmax;
   animation: deriva-b 44s ease-in-out infinite alternate;
 }
-@keyframes deriva-a {
-  to { transform: translate(22vmax, 14vmax) scale(1.2); }
-}
-@keyframes deriva-b {
-  to { transform: translate(-16vmax, -12vmax) scale(1.25); }
-}
+@keyframes deriva-a { to { transform: translate(22vmax, 14vmax) scale(1.2); } }
+@keyframes deriva-b { to { transform: translate(-16vmax, -12vmax) scale(1.25); } }
 [data-fondo='plano'] .fondo::before,
 [data-fondo='plano'] .fondo::after { display: none; }
 
 /* Rayas finas SOLO en el banco.
    Un blur no se puede juzgar sobre algo que ya esta borroso: las dos manchas
    de arriba llevan blur(70px), asi que 12px y 30px de cristal encima daban
-   exactamente el mismo resultado. Hacian falta bordes duros detras. Estas
-   rayas son el instrumento de medicion, no una propuesta de fondo — el fondo
-   definitivo lo disena el cliente (regla 18). */
+   exactamente el mismo resultado. Hacian falta bordes duros detras. Son el
+   instrumento de medicion, no una propuesta de fondo. */
 .detalle {
   position: absolute;
   inset: -20%;
@@ -74,7 +69,7 @@ body {
 }
 [data-fondo='plano'] .detalle { display: none; }
 
-/* --- Estructura ----------------------------------------------------------- */
+/* --- Maqueta de la pagina -------------------------------------------------- */
 .hoja {
   max-width: 1180px;
   margin: 0 auto;
@@ -97,6 +92,13 @@ h2 {
   color: var(--txt-fuerte);
   margin-bottom: 16px;
 }
+h3 {
+  font-family: var(--fuente-titulo);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--txt-fuerte);
+  margin-bottom: 8px;
+}
 .dato { color: var(--txt-tenue); font-size: 14px; }
 code {
   font-family: ui-monospace, 'Cascadia Code', monospace;
@@ -104,7 +106,8 @@ code {
   color: var(--txt);
 }
 
-/* --- Controles de los ejes ------------------------------------------------ */
+/* --- Controles de los ejes ------------------------------------------------
+   Los botones son <Boton> de verdad: .boton, del kit. */
 .controles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
@@ -115,29 +118,6 @@ code {
 .eje { display: grid; gap: 8px; }
 .eje > span { font-size: 13px; color: var(--txt-tenue); }
 .opciones { display: flex; gap: 6px; flex-wrap: wrap; }
-
-button {
-  font: inherit;
-  font-size: 14px;
-  min-height: var(--d-toque);
-  padding: 0 16px;
-  border-radius: var(--r-control);
-  border: 1px solid var(--bor-sutil);
-  background: var(--sup-panel);
-  color: var(--txt);
-  cursor: pointer;
-  transition: background var(--t-rapido) var(--curva),
-              border-color var(--t-rapido) var(--curva),
-              color var(--t-rapido) var(--curva);
-}
-button:hover { background: var(--sup-elevada); border-color: var(--bor-encuentro); }
-button:focus-visible { outline: 2px solid var(--bor-foco); outline-offset: 2px; }
-button[aria-pressed='true'] {
-  background: var(--acc);
-  border-color: var(--acc);
-  color: var(--txt-sobre-acento);
-  font-weight: 600;
-}
 
 /* --- Rampas --------------------------------------------------------------- */
 .rampa { display: flex; gap: 4px; }
@@ -166,12 +146,6 @@ button[aria-pressed='true'] {
   min-height: 190px;
   align-content: start;
 }
-.vidrio h3 {
-  font-family: var(--fuente-titulo);
-  font-size: 15px;
-  color: var(--txt-fuerte);
-  margin-bottom: 8px;
-}
 .vidrio .dato { font-size: 13px; }
 .medida {
   margin-top: 10px;
@@ -180,19 +154,14 @@ button[aria-pressed='true'] {
   color: var(--txt-tenue);
 }
 
-/* --- Comparacion de cristal ----------------------------------------------- */
-.cristales { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--d-gap); }
-.muestra { padding: var(--d-pad); border-radius: var(--r-panel); min-height: 150px; }
-.muestra h3 {
-  font-family: var(--fuente-titulo);
-  font-size: 15px;
-  color: var(--txt-fuerte);
-  margin-bottom: 6px;
-}
+/* --- Mapa de capas -------------------------------------------------------- */
+.capas { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--d-gap); }
+.capas > * { min-height: 150px; }
 
 /* --- Composicion real: panel de orden -------------------------------------
-   La unica forma de juzgar tipografia y cifras es con contenido de verdad. */
-.orden { padding: var(--d-pad); border-radius: var(--r-panel); max-width: 420px; }
+   Es un <Panel>, no un <Cristal>: el mapa de capas dice que el cristal es del
+   cromo y esto vive dentro del contenido. */
+.orden { max-width: 420px; }
 .orden header {
   display: flex;
   align-items: baseline;
@@ -206,12 +175,6 @@ button[aria-pressed='true'] {
   color: var(--txt-fuerte);
   font-weight: 600;
 }
-.numero {
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  color: var(--txt-tenue);
-}
-
 .linea {
   display: grid;
   grid-template-columns: 26px 1fr auto;
@@ -221,115 +184,19 @@ button[aria-pressed='true'] {
   border-bottom: 1px solid var(--bor-sutil);
 }
 .linea:last-of-type { border-bottom: 0; }
-.cant {
-  font-variant-numeric: tabular-nums;
-  color: var(--txt-tenue);
-  font-size: 14px;
-}
 .nombre { color: var(--txt-fuerte); }
 .nombre small { display: block; color: var(--txt-tenue); font-size: 13px; }
-.monto {
-  font-variant-numeric: tabular-nums;
-  color: var(--dinero);
-  font-size: 15px;
-}
 
 .totales { padding-top: 12px; border-top: 1px solid var(--bor-encuentro); display: grid; gap: 6px; }
 .fila-total { display: flex; justify-content: space-between; align-items: baseline; }
 .fila-total span { color: var(--txt-tenue); font-size: 14px; }
-.fila-total b { font-variant-numeric: tabular-nums; color: var(--txt); font-weight: 500; }
 .fila-total.grande span { color: var(--txt-fuerte); font-size: 16px; }
-.fila-total.grande b {
-  font-family: var(--fuente-titulo);
-  font-size: 27px;
-  font-weight: 600;
-  color: var(--dinero-total);
-}
+.orden .boton { margin-top: 16px; }
 
-.cobrar {
-  width: 100%;
-  margin-top: 16px;
-  min-height: calc(var(--d-toque) + 8px);
-  background: var(--acc);
-  border-color: var(--acc);
-  color: var(--txt-sobre-acento);
-  font-weight: 600;
-  font-size: 16px;
-}
-.cobrar:hover { background: var(--acc-fuerte); border-color: var(--acc-fuerte); }
-
-/* --- Estados: cuatro tratamientos para comparar ---------------------------
-   El estado de una orden se lee de reojo, en una lista, desde un metro. Eso
-   es lo que tiene que resolver — no verse como una insignia. */
-
+/* --- Estados: los dos elegidos -------------------------------------------- */
 .grupo-estados { display: grid; gap: 22px; }
-.grupo-estados > h3 {
-  font-family: var(--fuente-titulo);
-  font-size: 14px; font-weight: 600;
-  color: var(--txt-fuerte);
-  margin-bottom: 9px;
-}
 .grupo-estados .dato { margin-top: 7px; }
 .fila-estados { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
-
-/* --- 0. Generica: pastilla con borde. La que hay que superar. ------------- */
-.e0 {
-  font-size: 13px; padding: 5px 11px;
-  border-radius: var(--r-pastilla);
-  border: 1px solid var(--bor-sutil);
-  color: var(--txt);
-}
-.e0.err { color: var(--err); border-color: var(--err); }
-.e0.avi { color: var(--avi); border-color: var(--avi); }
-.e0.ok  { color: var(--ok);  border-color: var(--ok); }
-
-/* --- A. Marca lateral: sin contenedor -------------------------------------
-   Una barra de 3px y texto. En una lista, todas las barras se alinean en la
-   misma columna y el ojo escanea la columna, no cada fila. Cero cromo. */
-.eA {
-  display: inline-flex; align-items: center; gap: 9px;
-  font-size: 14px; color: var(--txt-fuerte);
-  padding-left: 9px;
-  border-left: 3px solid var(--txt-tenue);
-  line-height: 1.15;
-}
-.eA.err { border-left-color: var(--err); }
-.eA.avi { border-left-color: var(--avi); }
-.eA.ok  { border-left-color: var(--ok); }
-.eA b { font-variant-numeric: tabular-nums; font-weight: 600; }
-
-/* --- B. Ficha con muesca --------------------------------------------------
-   Esquina cortada, como un tiquete de papel. Es el idioma del negocio, y
-   ademas rima con el shell de notch. No es un rectangulo redondeado mas. */
-.eB {
-  font-size: 13px; font-weight: 600;
-  padding: 6px 12px 6px 10px;
-  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
-  background: color-mix(in oklab, var(--txt-tenue) 20%, transparent);
-  color: var(--txt-fuerte);
-  border-radius: var(--r-ajustado) 0 var(--r-ajustado) var(--r-ajustado);
-}
-.eB.err { background: color-mix(in oklab, var(--err) 26%, transparent); color: var(--err); }
-.eB.avi { background: color-mix(in oklab, var(--avi) 26%, transparent); color: var(--avi); }
-.eB.ok  { background: color-mix(in oklab, var(--ok)  26%, transparent); color: var(--ok); }
-
-/* --- C. Punto cuadrado: instrumento ---------------------------------------
-   Un cuadrado, no un circulo — el circulo es el default de todos. Relleno
-   cuando esta bien, hueco cuando no. Se distingue sin color, que importa si
-   alguien no distingue verde de rojo. */
-.eC {
-  display: inline-flex; align-items: center; gap: 8px;
-  font-size: 14px; color: var(--txt);
-}
-.eC::before {
-  content: ''; width: 8px; height: 8px;
-  background: var(--txt-tenue);
-}
-.eC.ok::before  { background: var(--ok); }
-.eC.avi::before { background: var(--avi); }
-.eC.err::before { background: transparent; box-shadow: inset 0 0 0 2px var(--err); }
-.eC.err { color: var(--err); }
-.eC b { font-variant-numeric: tabular-nums; color: var(--txt-fuerte); font-weight: 600; }
 
 /* --- Radios --------------------------------------------------------------- */
 .radios { display: flex; gap: var(--d-gap); flex-wrap: wrap; align-items: flex-end; }
@@ -343,5 +210,5 @@ button[aria-pressed='true'] {
 
 .par { display: grid; grid-template-columns: 1fr 1fr; gap: var(--d-gap); align-items: start; }
 @media (max-width: 860px) {
-  .par, .cristales { grid-template-columns: 1fr; }
+  .par, .capas, .trio { grid-template-columns: 1fr; }
 }

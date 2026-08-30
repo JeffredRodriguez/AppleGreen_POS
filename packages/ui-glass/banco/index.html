@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="../src/tokens/primitivos.css">
 <link rel="stylesheet" href="../src/tokens/semanticos.css">
 <link rel="stylesheet" href="../src/tokens/ejes.css">
+<link rel="stylesheet" href="../src/componentes.css">
 <link rel="stylesheet" href="banco.css">
 </head>
 <body>
@@ -20,8 +21,9 @@
   <header>
     <h1>Banco de pruebas</h1>
     <p class="dato">
-      Todo lo de abajo usa <strong>solo tokens semánticos</strong>. Mové los cuatro ejes y
-      fijate qué cambia y qué no.
+      Las clases de acá abajo son <strong>las mismas</strong> que renderizan los componentes de
+      React: <code>componentes.css</code> está enlazado, no copiado. Lo que se ve acá es lo que
+      va a salir en la app.
     </p>
   </header>
 
@@ -31,33 +33,37 @@
       <div class="eje">
         <span>Paleta</span>
         <div class="opciones" data-eje="paleta">
-          <button aria-pressed="true"  data-v="verde-noche">Verde noche</button>
-          <button aria-pressed="false" data-v="carbon">Carbón</button>
+          <button class="boton" data-variante="acento" aria-pressed="true"  data-v="verde-noche">Verde noche</button>
+          <button class="boton" data-variante="normal" aria-pressed="false" data-v="carbon">Carbón</button>
         </div>
       </div>
       <div class="eje">
         <span>Cristal</span>
         <div class="opciones" data-eje="cristal">
-          <button aria-pressed="true"  data-v="sutil">Sutil</button>
-          <button aria-pressed="false" data-v="presente">Presente</button>
-          <button aria-pressed="false" data-v="solido">Sólido</button>
+          <button class="boton" data-variante="acento" aria-pressed="true"  data-v="sutil">Sutil</button>
+          <button class="boton" data-variante="normal" aria-pressed="false" data-v="presente">Presente</button>
+          <button class="boton" data-variante="normal" aria-pressed="false" data-v="solido">Sólido</button>
         </div>
       </div>
       <div class="eje">
         <span>Fondo</span>
         <div class="opciones" data-eje="fondo">
-          <button aria-pressed="true"  data-v="aurora">Aurora</button>
-          <button aria-pressed="false" data-v="plano">Plano</button>
+          <button class="boton" data-variante="acento" aria-pressed="true"  data-v="aurora">Aurora</button>
+          <button class="boton" data-variante="normal" aria-pressed="false" data-v="plano">Plano</button>
         </div>
       </div>
       <div class="eje">
         <span>Densidad</span>
         <div class="opciones" data-eje="densidad">
-          <button aria-pressed="true"  data-v="mostrador">Mostrador</button>
-          <button aria-pressed="false" data-v="kiosko">Kiosko</button>
+          <button class="boton" data-variante="acento" aria-pressed="true"  data-v="mostrador">Mostrador</button>
+          <button class="boton" data-variante="normal" aria-pressed="false" data-v="kiosko">Kiosko</button>
         </div>
       </div>
     </div>
+    <p class="dato" style="margin-top:12px">
+      Mové <strong>Densidad</strong> y mirá estos mismos botones: la altura sale de
+      <code>--d-toque</code>, así que el kiosko de autoservicio reusa el componente sin tocarlo.
+    </p>
   </section>
 
   <section>
@@ -101,7 +107,7 @@
 
       <div data-cristal="sutil">
         <div class="vidrio cristal">
-          <h3>Sutil</h3>
+          <h3>Sutil — el elegido</h3>
           <p class="dato">
             El fondo se lee a través. Las rayas de atrás se siguen distinguiendo una por una.
           </p>
@@ -135,23 +141,24 @@
   </section>
 
   <section>
-    <h2>Cristal selectivo</h2>
+    <h2>Mapa de capas</h2>
     <p class="dato">
-      Solo la primera tarjeta lleva cristal. Las otras dos son sólidas, y se separan por
-      contraste. Es la regla de <code>DESIGN_RULES</code>: el cristal se gana, no se reparte.
+      Decisión cerrada: <strong>el cristal es del cromo</strong> — shell y modales. Todo lo que
+      vive dentro del área de contenido es <code>&lt;Panel&gt;</code> y se separa por contraste.
+      Presupuesto: 1 frontera de blur en reposo, 2 solo con un modal abierto, nunca 3.
     </p>
-    <div class="cristales" style="margin-top:16px">
-      <div class="muestra cristal">
-        <h3>Con cristal</h3>
-        <p class="dato">Barra lateral, modales, panel de orden. Flotan de verdad sobre el fondo.</p>
+    <div class="capas" style="margin-top:16px">
+      <div class="vidrio cristal">
+        <h3>&lt;Cristal&gt;</h3>
+        <p class="dato">Barra lateral, notch, modales. Lo único que flota sobre el fondo.</p>
       </div>
-      <div class="muestra" style="background:var(--sup-panel); border:1px solid var(--bor-sutil)">
-        <h3>Sólida</h3>
-        <p class="dato">Tarjeta dentro de un panel. Ya está sobre cristal; no se apila más.</p>
+      <div class="panel">
+        <h3>&lt;Panel&gt;</h3>
+        <p class="dato">Panel de orden, tarjeta de producto. Dentro del contenido, sólido.</p>
       </div>
-      <div class="muestra" style="background:var(--sup-elevada); border:1px solid var(--bor-sutil)">
-        <h3>Sólida elevada</h3>
-        <p class="dato">Fila resaltada de una lista. Se diferencia por contraste, no por blur.</p>
+      <div class="panel" data-nivel="elevada">
+        <h3>&lt;Panel nivel="elevada"&gt;</h3>
+        <p class="dato">Fila resaltada, hover. Se diferencia por contraste, no por blur.</p>
       </div>
     </div>
   </section>
@@ -164,35 +171,35 @@
     </p>
     <div class="par" style="margin-top:16px">
 
-      <div class="orden cristal">
+      <div class="orden panel">
         <header>
           <strong>Orden en curso</strong>
-          <span class="numero">K1-042</span>
+          <span class="cifra" data-tamano="tenue">K1-042</span>
         </header>
 
         <div class="linea">
-          <span class="cant">2</span>
+          <span class="cifra" data-tamano="tenue">2</span>
           <span class="nombre">Colibrí Morado<small>Extra grande · chantilly</small></span>
-          <span class="monto">7 300</span>
+          <span class="cifra">7 300</span>
         </div>
         <div class="linea">
-          <span class="cant">1</span>
+          <span class="cifra" data-tamano="tenue">1</span>
           <span class="nombre">Proteínico<small>Grande</small></span>
-          <span class="monto">1 600</span>
+          <span class="cifra">1 600</span>
         </div>
         <div class="linea">
-          <span class="cant">1</span>
+          <span class="cifra" data-tamano="tenue">1</span>
           <span class="nombre">Cono de Helado<small>2 bolas · vainilla, chocolate</small></span>
-          <span class="monto">1 000</span>
+          <span class="cifra">1 000</span>
         </div>
 
         <div class="totales">
-          <div class="fila-total"><span>Subtotal</span><b>9 900</b></div>
-          <div class="fila-total"><span>Descuento 2x1</span><b>−1 900</b></div>
-          <div class="fila-total grande"><span>Total</span><b>8 000</b></div>
+          <div class="fila-total"><span>Subtotal</span><span class="cifra">9 900</span></div>
+          <div class="fila-total"><span>Descuento 2x1</span><span class="cifra">−1 900</span></div>
+          <div class="fila-total grande"><span>Total</span><span class="cifra" data-tamano="total">8 000</span></div>
         </div>
 
-        <button class="cobrar">Cobrar</button>
+        <button class="boton" data-variante="acento" data-peso="principal" data-ancho="completo">Cobrar</button>
       </div>
 
       <div style="display:grid; gap:22px">
@@ -204,70 +211,71 @@
             descartó la otra pareja tipográfica.
           </p>
         </div>
+
         <div>
           <h2>Estados</h2>
           <p class="dato">
-            El estado de una orden se lee de reojo, en una lista, desde un metro. Eso es lo que
-            tiene que resolver. Cuatro tratamientos, para elegir mirando.
+            Decisión cerrada: dos formas, una por trabajo. El componente no sabe cuál va dónde —
+            el kit no conoce el negocio.
           </p>
-
           <div class="grupo-estados" style="margin-top:18px">
-
             <div>
-              <h3>0 · Pastilla genérica</h3>
+              <h3>forma="barra" — estado de una orden</h3>
               <div class="fila-estados">
-                <span class="e0 ok">Sincronizado</span>
-                <span class="e0 avi">3 sin subir</span>
-                <span class="e0 err">Sin conexión</span>
-                <span class="e0">Preparando</span>
-              </div>
-              <p class="dato">La que hay que superar. Es lo que sale cuando nadie decide nada.</p>
-            </div>
-
-            <div>
-              <h3>A · Marca lateral</h3>
-              <div class="fila-estados">
-                <span class="eA ok">Sincronizado</span>
-                <span class="eA avi"><b>3</b> sin subir</span>
-                <span class="eA err">Sin conexión</span>
-                <span class="eA">Preparando</span>
+                <span class="estado" data-forma="barra" data-tono="ok">Cobrada</span>
+                <span class="estado" data-forma="barra" data-tono="aviso">Preparando</span>
+                <span class="estado" data-forma="barra" data-tono="error">Rechazada</span>
+                <span class="estado" data-forma="barra">Borrador</span>
               </div>
               <p class="dato">
-                Sin contenedor. En una lista, todas las barras caen en la misma columna y el ojo
-                escanea la columna, no fila por fila.
+                Sin contenedor. En una lista de treinta filas todas las barras caen en la misma
+                columna y el ojo escanea la columna, no fila por fila.
               </p>
             </div>
-
             <div>
-              <h3>B · Ficha con muesca</h3>
+              <h3>forma="punto" — estado de sincronización</h3>
               <div class="fila-estados">
-                <span class="eB ok">Sincronizado</span>
-                <span class="eB avi">3 sin subir</span>
-                <span class="eB err">Sin conexión</span>
-                <span class="eB">Preparando</span>
-              </div>
-              <p class="dato">
-                Esquina cortada, como un tiquete de papel. Es el idioma del negocio, y rima con
-                el shell de notch.
-              </p>
-            </div>
-
-            <div>
-              <h3>C · Punto cuadrado</h3>
-              <div class="fila-estados">
-                <span class="eC ok">Sincronizado</span>
-                <span class="eC avi"><b>3</b> sin subir</span>
-                <span class="eC err">Sin conexión</span>
-                <span class="eC">Preparando</span>
+                <span class="estado" data-forma="punto" data-tono="ok">Sincronizado</span>
+                <span class="estado" data-forma="punto" data-tono="aviso"><b>3</b>&nbsp;sin subir</span>
+                <span class="estado" data-forma="punto" data-tono="error">Sin conexión</span>
               </div>
               <p class="dato">
                 Cuadrado, no círculo. Relleno cuando está bien, hueco cuando no: se distingue
                 sin depender del color, que importa si alguien no separa verde de rojo.
               </p>
             </div>
-
           </div>
         </div>
+
+        <div>
+          <h2>Campo</h2>
+          <div style="display:grid; gap:14px; max-width:320px">
+            <div class="campo" data-invalido="no">
+              <label for="c1">Efectivo recibido</label>
+              <input class="campo-caja" id="c1" inputmode="numeric" placeholder="0" value="10 000">
+            </div>
+            <div class="campo" data-invalido="si">
+              <label for="c2">Efectivo recibido</label>
+              <input class="campo-caja" id="c2" inputmode="numeric" value="500" aria-invalid="true" aria-describedby="c2-error">
+              <span class="campo-error" id="c2-error" role="alert">Menos que el total de la orden.</span>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <h2>Botones</h2>
+          <div style="display:flex; gap:8px; flex-wrap:wrap">
+            <button class="boton" data-variante="acento">Cobrar</button>
+            <button class="boton" data-variante="normal">Agregar</button>
+            <button class="boton" data-variante="fantasma">Cancelar</button>
+            <button class="boton" data-variante="peligro">Anular orden</button>
+            <button class="boton" data-variante="normal" disabled>Sin turno</button>
+          </div>
+          <p class="dato" style="margin-top:10px">
+            Un solo acento por pantalla. Regla 8: sin flecha, sin borde degradado, sin resplandor.
+          </p>
+        </div>
+
         <div>
           <h2>Radios</h2>
           <div class="radios">
@@ -292,9 +300,11 @@
     grupo.addEventListener('click', (e) => {
       const boton = e.target.closest('button');
       if (!boton) return;
-      grupo.querySelectorAll('button').forEach((b) =>
-        b.setAttribute('aria-pressed', String(b === boton))
-      );
+      grupo.querySelectorAll('button').forEach((b) => {
+        const elegido = b === boton;
+        b.setAttribute('aria-pressed', String(elegido));
+        b.dataset.variante = elegido ? 'acento' : 'normal';
+      });
       document.documentElement.dataset[grupo.dataset.eje] = boton.dataset.v;
     });
   });

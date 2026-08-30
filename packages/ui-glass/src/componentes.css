@@ -1,0 +1,166 @@
+/* ============================================================================
+   NIVEL 3 — TOKENS DE COMPONENTE, y las clases que los usan.
+   Cada componente declara SUS perillas al principio de su bloque y despues
+   solo consume esas. Asi una variante cambia tres valores, no veinte
+   declaraciones, y ninguna se escapa al nivel 1.
+
+   Ni un color literal aca: lo verifica scripts/check-tokens.mjs.
+   ============================================================================ */
+
+/* --- Boton ----------------------------------------------------------------
+   La altura sale de --d-toque, que es del eje de densidad. Por eso el mismo
+   boton mide 38px en el mostrador y 64px en el kiosko sin tocar el componente
+   (DESIGN_RULES -> Multitemas). */
+.boton {
+  --boton-fondo:  transparent;
+  --boton-texto:  var(--txt);
+  --boton-borde:  var(--bor-sutil);
+  --boton-peso:   400;
+
+  font: inherit;
+  font-size: 14px;
+  font-weight: var(--boton-peso);
+  min-height: var(--d-toque);
+  padding: 0 16px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--boton-borde);
+  background: var(--boton-fondo);
+  color: var(--boton-texto);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background var(--t-rapido) var(--curva),
+              border-color var(--t-rapido) var(--curva),
+              color var(--t-rapido) var(--curva);
+}
+.boton[data-variante='normal']   { --boton-fondo: var(--sup-panel); }
+.boton[data-variante='fantasma'] { --boton-borde: transparent; --boton-texto: var(--txt-tenue); }
+.boton[data-variante='acento'] {
+  --boton-fondo: var(--acc);
+  --boton-borde: var(--acc);
+  --boton-texto: var(--txt-sobre-acento);
+  --boton-peso:  600;
+}
+.boton[data-variante='peligro'] {
+  --boton-borde: var(--err);
+  --boton-texto: var(--err);
+}
+
+.boton:hover:not(:disabled) { --boton-fondo: var(--sup-elevada); --boton-borde: var(--bor-encuentro); }
+.boton[data-variante='acento']:hover:not(:disabled) { --boton-fondo: var(--acc-fuerte); --boton-borde: var(--acc-fuerte); }
+.boton[data-variante='peligro']:hover:not(:disabled) { --boton-fondo: color-mix(in oklab, var(--err) 16%, transparent); }
+
+/* Regla 8: sin flecha, sin borde degradado, sin resplandor. El foco es un
+   contorno solido, que ademas es lo unico que se ve con teclado. */
+.boton:focus-visible { outline: 2px solid var(--bor-foco); outline-offset: 2px; }
+.boton:disabled { opacity: 0.42; cursor: not-allowed; }
+.boton[data-ancho='completo'] { width: 100%; }
+.boton[data-peso='principal'] { min-height: calc(var(--d-toque) + 8px); font-size: 16px; }
+
+/* --- Campo ---------------------------------------------------------------- */
+.campo { display: grid; gap: 6px; }
+.campo > label { font-size: 13px; color: var(--txt-tenue); }
+.campo-caja {
+  --campo-borde: var(--bor-sutil);
+
+  font: inherit;
+  font-size: 15px;
+  min-height: var(--d-toque);
+  padding: 0 12px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--campo-borde);
+  background: var(--sup-base);
+  color: var(--txt-fuerte);
+  width: 100%;
+  transition: border-color var(--t-rapido) var(--curva);
+}
+.campo-caja::placeholder { color: var(--txt-tenue); }
+.campo-caja:focus { outline: none; --campo-borde: var(--bor-foco); }
+.campo[data-invalido='si'] .campo-caja { --campo-borde: var(--err); }
+.campo-error { font-size: 13px; color: var(--err); }
+/* Un campo de dinero o de cantidad alinea digitos, igual que la columna de
+   totales. Sin esto el numero baila mientras se escribe. */
+.campo-caja[inputmode='numeric'],
+.campo-caja[inputmode='decimal'] { font-variant-numeric: tabular-nums; }
+
+/* --- Panel: superficie SOLIDA ---------------------------------------------
+   El mapa de capas: dentro del area de contenido no hay cristal. La
+   profundidad la da el contraste entre --sup-panel y --sup-elevada. */
+.panel {
+  --panel-fondo: var(--sup-panel);
+
+  background: var(--panel-fondo);
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-panel);
+  padding: var(--d-pad);
+}
+.panel[data-nivel='elevada'] { --panel-fondo: var(--sup-elevada); }
+.panel[data-nivel='base']    { --panel-fondo: var(--sup-base); }
+
+/* --- Estado ---------------------------------------------------------------
+   Dos formas, elegidas mirandolas en el banco:
+
+   barra  para listas. Todas las barras caen en la misma columna y el ojo
+          escanea la columna, no fila por fila. Sin contenedor: cero cromo
+          repetido treinta veces.
+   punto  para un indicador unico y ambiente. Cuadrado, no circulo. Relleno
+          cuando esta bien, hueco cuando no: se distingue SIN color, que
+          importa si alguien no separa verde de rojo.
+
+   El componente no sabe cual va donde. Eso lo decide quien lo usa: el kit no
+   conoce el negocio (README 3). */
+.estado {
+  --estado-color: var(--txt-tenue);
+
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.15;
+}
+.estado[data-tono='ok']    { --estado-color: var(--ok); }
+.estado[data-tono='aviso'] { --estado-color: var(--avi); }
+.estado[data-tono='error'] { --estado-color: var(--err); }
+
+.estado[data-forma='barra'] {
+  gap: 9px;
+  font-size: 14px;
+  color: var(--txt-fuerte);
+  padding-left: 9px;
+  border-left: 3px solid var(--estado-color);
+}
+.estado[data-forma='punto'] {
+  gap: 8px;
+  font-size: 14px;
+  color: var(--txt);
+}
+.estado[data-forma='punto']::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  background: var(--estado-color);
+}
+/* Hueco = algo va mal, y se lee sin ver el color. */
+.estado[data-forma='punto'][data-tono='error']::before,
+.estado[data-forma='punto'][data-hueco='si']::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--estado-color);
+}
+.estado[data-forma='punto'][data-tono='error'] { color: var(--err); }
+.estado b { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--txt-fuerte); }
+
+/* --- Cifra ----------------------------------------------------------------
+   tabular-nums es la razon por la que se eligio Instrument Sans: sin la
+   feature en el archivo, esta linea no hace nada (decision 1). */
+.cifra {
+  font-variant-numeric: tabular-nums;
+  color: var(--dinero);
+  font-size: 15px;
+}
+.cifra[data-tamano='total'] {
+  font-family: var(--fuente-titulo);
+  font-size: 27px;
+  font-weight: 600;
+  color: var(--dinero-total);
+}
+.cifra[data-tamano='tenue'] { font-size: 13px; color: var(--txt-tenue); }
