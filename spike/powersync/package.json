@@ -4,7 +4,10 @@
   "type": "module",
   "description": "DESECHABLE. Arnes para los cinco criterios del README 5.3. Se borra con el veredicto.",
   "scripts": {
-    "criterio-1": "node criterio-1-catalogo.mjs"
+    "criterio-1": "node criterio-1-catalogo.mjs",
+    "criterio-2": "node criterio-2-offline.mjs",
+    "criterio-3": "node criterio-3-sesion.mjs",
+    "criterio-5": "node criterio-5-apagon.mjs"
   },
   "dependencies": {
     "@powersync/common": "^2.1.0",

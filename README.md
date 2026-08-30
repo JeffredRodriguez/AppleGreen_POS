@@ -54,7 +54,7 @@ insumos.
 | Paquetes | **pnpm** workspaces | Node ≥ 20 |
 | Base de datos | **Supabase** (Postgres + Auth + Storage + Edge Functions) | **La fuente de verdad.** Proyecto nuevo, no el del demo |
 | Réplica local | **SQLite** | Copia en la PC para operar sin internet. La interfaz lee de acá (§5.2) |
-| Sync | **PowerSync** *(pendiente de spike en F0)* | Ver §5.3 |
+| Sync | **PowerSync** | Validado en F0. Ver §5.3 y [`SPIKE.md`](./SPIKE.md) |
 | Migraciones | **Prisma** (solo Postgres, dev-time) | Ver §5.4 |
 | Validación | **Zod** | Frontera de IPC y de red |
 | Empaquetado | **electron-builder** (NSIS) | |
@@ -280,7 +280,7 @@ vació sola".
 El main queda con la réplica local, la impresora, el updater, la sesión y el reloj. El renderer, con la
 interfaz.
 
-### 5.3 Motor de sync: PowerSync *(a validar en F0)*
+### 5.3 Motor de sync: PowerSync
 
 **Qué resuelve solo:** todo el camino de bajada (deltas, reconexión, reanudación, borrados
 propagados), el realtime, la caché de imágenes vía attachment queue, y las consultas
@@ -299,7 +299,10 @@ La integridad la garantiza Postgres.
 > **Consecuencia directa: los schemas Zod de `@agk/core` dejan de ser opcionales.** Son la
 > única validación que queda entre el usuario y los datos.
 
-**Criterios de salida del spike (F0, 3 días). Los cinco, o se descarta:**
+> **Los cinco criterios se cumplieron.** La evidencia, con los numeros y los tropiezos del
+> montaje, esta en [`SPIKE.md`](./SPIKE.md). Lo que sigue queda como registro de que se exigio.
+
+**Criterios de salida del spike (F0). Los cinco, o se descarta:**
 1. Catálogo real sincronizando con el **SDK de Node en el proceso principal** (§5.2), sobre un
    archivo SQLite con `synchronous = FULL`.
 2. Wifi cortado 30 minutos, orden creada offline, llega por el RPC al reconectar.
@@ -1249,8 +1252,8 @@ toda una clase de errores de punto flotante.
 
 | Riesgo | Estado | Dueño |
 |---|---|---|
-| Spike de PowerSync en Electron | **Bloquea F2** | A, en F0 |
-| RPC obligatorio para tablas de dinero (§5.11) | Suma un criterio al spike | A, F0 |
+| Spike de PowerSync | **Cumplido.** F2 desbloqueada ([`SPIKE.md`](./SPIKE.md)) | A, hecho en F0 |
+| RPC obligatorio para tablas de dinero (§5.11) | **Probado:** el INSERT directo da 403 por RLS | A, hecho en F0 |
 | Sesión offline con token vencido | Mitigación diseñada, sin implementar | A, F2 |
 | Firma de código (certificado OV, ~$200–400/año) | **Decisión del cliente, pendiente** | Preguntar antes de F6 |
 | Rendimiento del glass en la PC real | Sin medir | Todos, F0 |
