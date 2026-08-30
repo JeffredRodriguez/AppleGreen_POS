@@ -20,3 +20,7 @@ backups/
 
 # Artefactos de tsc --build
 *.tsbuildinfo
+
+# Artefactos del spike
+.spike-token
+.spike-refresh
