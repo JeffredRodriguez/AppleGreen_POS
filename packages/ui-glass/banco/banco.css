@@ -217,18 +217,78 @@ button[aria-pressed='true'] {
 }
 .cobrar:hover { background: var(--acc-fuerte); border-color: var(--acc-fuerte); }
 
-/* --- Estados -------------------------------------------------------------- */
-.chips { display: flex; gap: 8px; flex-wrap: wrap; }
-.chip {
-  font-size: 13px;
-  padding: 5px 11px;
+/* --- Estados: cuatro tratamientos para comparar ---------------------------
+   El estado de una orden se lee de reojo, en una lista, desde un metro. Eso
+   es lo que tiene que resolver — no verse como una insignia. */
+
+.grupo-estados { display: grid; gap: 22px; }
+.grupo-estados > h3 {
+  font-family: var(--fuente-titulo);
+  font-size: 14px; font-weight: 600;
+  color: var(--txt-fuerte);
+  margin-bottom: 9px;
+}
+.grupo-estados .dato { margin-top: 7px; }
+.fila-estados { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
+
+/* --- 0. Generica: pastilla con borde. La que hay que superar. ------------- */
+.e0 {
+  font-size: 13px; padding: 5px 11px;
   border-radius: var(--r-pastilla);
   border: 1px solid var(--bor-sutil);
   color: var(--txt);
 }
-.chip.err { color: var(--err); border-color: var(--err); }
-.chip.avi { color: var(--avi); border-color: var(--avi); }
-.chip.ok  { color: var(--ok);  border-color: var(--ok); }
+.e0.err { color: var(--err); border-color: var(--err); }
+.e0.avi { color: var(--avi); border-color: var(--avi); }
+.e0.ok  { color: var(--ok);  border-color: var(--ok); }
+
+/* --- A. Marca lateral: sin contenedor -------------------------------------
+   Una barra de 3px y texto. En una lista, todas las barras se alinean en la
+   misma columna y el ojo escanea la columna, no cada fila. Cero cromo. */
+.eA {
+  display: inline-flex; align-items: center; gap: 9px;
+  font-size: 14px; color: var(--txt-fuerte);
+  padding-left: 9px;
+  border-left: 3px solid var(--txt-tenue);
+  line-height: 1.15;
+}
+.eA.err { border-left-color: var(--err); }
+.eA.avi { border-left-color: var(--avi); }
+.eA.ok  { border-left-color: var(--ok); }
+.eA b { font-variant-numeric: tabular-nums; font-weight: 600; }
+
+/* --- B. Ficha con muesca --------------------------------------------------
+   Esquina cortada, como un tiquete de papel. Es el idioma del negocio, y
+   ademas rima con el shell de notch. No es un rectangulo redondeado mas. */
+.eB {
+  font-size: 13px; font-weight: 600;
+  padding: 6px 12px 6px 10px;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+  background: color-mix(in oklab, var(--txt-tenue) 20%, transparent);
+  color: var(--txt-fuerte);
+  border-radius: var(--r-ajustado) 0 var(--r-ajustado) var(--r-ajustado);
+}
+.eB.err { background: color-mix(in oklab, var(--err) 26%, transparent); color: var(--err); }
+.eB.avi { background: color-mix(in oklab, var(--avi) 26%, transparent); color: var(--avi); }
+.eB.ok  { background: color-mix(in oklab, var(--ok)  26%, transparent); color: var(--ok); }
+
+/* --- C. Punto cuadrado: instrumento ---------------------------------------
+   Un cuadrado, no un circulo — el circulo es el default de todos. Relleno
+   cuando esta bien, hueco cuando no. Se distingue sin color, que importa si
+   alguien no distingue verde de rojo. */
+.eC {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 14px; color: var(--txt);
+}
+.eC::before {
+  content: ''; width: 8px; height: 8px;
+  background: var(--txt-tenue);
+}
+.eC.ok::before  { background: var(--ok); }
+.eC.avi::before { background: var(--avi); }
+.eC.err::before { background: transparent; box-shadow: inset 0 0 0 2px var(--err); }
+.eC.err { color: var(--err); }
+.eC b { font-variant-numeric: tabular-nums; color: var(--txt-fuerte); font-weight: 600; }
 
 /* --- Radios --------------------------------------------------------------- */
 .radios { display: flex; gap: var(--d-gap); flex-wrap: wrap; align-items: flex-end; }
