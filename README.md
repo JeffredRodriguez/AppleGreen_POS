@@ -1209,6 +1209,10 @@ pnpm test                   # Vitest en todos los paquetes
 pnpm lint
 pnpm depcruise              # fronteras del §3
 pnpm depcruise:verify       # que esas reglas fallen cuando deben fallar
+pnpm check-tokens           # ningún color crudo fuera de la capa de primitivos
+pnpm check-ejes             # que los cuatro ejes de tema sigan vivos
+pnpm check-shells           # que una vista no dibuje cromo
+pnpm banco                  # banco de pruebas del kit y de los dos shells
 pnpm db:new <nombre>        # nueva migración de Supabase
 pnpm db:push                # aplicar migraciones
 pnpm db:types               # regenerar database.types.ts

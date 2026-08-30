@@ -7,6 +7,8 @@
     "@agk/core": "workspace:*",
     "@agk/db": "workspace:*",
     "@agk/supabase-client": "workspace:*",
-    "@agk/ui-glass": "workspace:*"
+    "@agk/ui-glass": "workspace:*",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
   }
 }

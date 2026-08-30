@@ -38,3 +38,18 @@ describe('presupuesto de blur', () => {
     expect(p.vivos).toBe(PRESUPUESTO_BLUR);
   });
 });
+
+describe('a donde se reporta', () => {
+  it('el reportero se puede cambiar, pero el contador no se puede apagar', async () => {
+    const modulo = await import('./presupuestoBlur.js');
+    const visto: number[] = [];
+    modulo.reportarPresupuestoBlur((v) => visto.push(v));
+
+    for (let i = 0; i <= PRESUPUESTO_BLUR; i++) modulo.presupuestoBlur.registrar();
+    expect(visto).toEqual([PRESUPUESTO_BLUR + 1]);
+    expect(modulo.presupuestoBlur.vivos).toBe(PRESUPUESTO_BLUR + 1);
+
+    for (let i = 0; i <= PRESUPUESTO_BLUR; i++) modulo.presupuestoBlur.olvidar();
+    expect(modulo.presupuestoBlur.vivos).toBe(0);
+  });
+});

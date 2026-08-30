@@ -37,10 +37,31 @@ export function creaPresupuesto(avisar: (vivos: number) => void): Presupuesto {
   };
 }
 
-export const presupuestoBlur: Presupuesto = creaPresupuesto((vivos) => {
-  console.warn(
-    `[ui-glass] ${vivos} superficies con cristal a la vez. El presupuesto es ` +
-      `${PRESUPUESTO_BLUR} (DESIGN_RULES -> Mapa de capas). El cristal es del ` +
-      `cromo: shell y modales. Dentro del contenido va <Panel>.`
+export function mensajeExceso(vivos: number): string {
+  return (
+    `${vivos} superficies con cristal a la vez. El presupuesto es ${PRESUPUESTO_BLUR} ` +
+    `(DESIGN_RULES -> Mapa de capas). El cristal es del cromo: shell y modales. ` +
+    `Dentro del contenido va <Panel>.`
   );
+}
+
+let reportero = (vivos: number): void => {
+  console.warn(`[ui-glass] ${mensajeExceso(vivos)}`);
+};
+
+/**
+ * Cambia a DONDE se reporta el exceso, nunca SI se cuenta.
+ *
+ * Existe por el banco de pruebas, que muestra varias muestras de cristal a la
+ * vez a proposito: ahi el aviso es correcto pero suena en cada render, y un
+ * aviso que suena siempre ensena a ignorarlo. El banco lo pinta en pantalla en
+ * vez de en la consola. No es una forma de apagar el guardia — el contador
+ * sigue corriendo y `vivos` sigue siendo la verdad.
+ */
+export function reportarPresupuestoBlur(fn: (vivos: number) => void): void {
+  reportero = fn;
+}
+
+export const presupuestoBlur: Presupuesto = creaPresupuesto((vivos) => {
+  reportero(vivos);
 });

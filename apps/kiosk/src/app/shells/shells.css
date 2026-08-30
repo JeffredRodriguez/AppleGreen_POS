@@ -1,0 +1,131 @@
+/* ============================================================================
+   CROMO DE LA APLICACION.
+   Es el UNICO lugar del proyecto donde se escribe estructura de ventana. Una
+   vista dibuja contenido y nunca cromo: no sabe que existe una barra lateral,
+   no sabe su ancho, y no pone margenes para esquivarla. Lo cuida
+   scripts/check-shells.mjs.
+   ============================================================================ */
+
+.shell {
+  --shell-ancho:  232px;
+  --shell-hueco:  14px;
+
+  --item-fondo:   transparent;
+  --item-texto:   var(--txt);
+  --item-marca:   transparent;
+
+  min-height: 100vh;
+  padding: var(--shell-hueco);
+  gap: var(--shell-hueco);
+}
+
+/* El area de contenido la da el shell, no la vista. Por eso una vista puede
+   moverse de un shell al otro sin tocar una linea. */
+.shell-area {
+  min-width: 0;   /* sin esto una tabla ancha rompe el grid en vez de scrollear */
+  padding: var(--d-pad);
+}
+
+.shell-marca {
+  white-space: nowrap;
+  font-family: var(--fuente-titulo);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--txt-fuerte);
+}
+
+/* --- El item de navegacion, comun a los dos shells ------------------------ */
+.shell-item {
+  font: inherit;
+  font-size: 14px;
+  min-height: var(--d-toque);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: var(--item-fondo);
+  color: var(--item-texto);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+  transition: background var(--t-rapido) var(--curva),
+              color var(--t-rapido) var(--curva);
+}
+.shell-item:hover { --item-fondo: var(--sup-elevada); --item-texto: var(--txt-fuerte); }
+.shell-item:focus-visible { outline: 2px solid var(--bor-foco); outline-offset: 2px; }
+/* La vista actual se marca con aria-current, no con una clase: asi el estilo y
+   el lector de pantalla no pueden desincronizarse. */
+.shell-item[aria-current='page'] {
+  --item-fondo: color-mix(in oklab, var(--acc) 20%, transparent);
+  --item-texto: var(--txt-fuerte);
+  font-weight: 600;
+}
+.shell-icono { display: inline-flex; width: 18px; height: 18px; flex: none; }
+.shell-icono svg { width: 100%; height: 100%; }
+
+/* --- Shell 1: barra lateral. El del mostrador. ---------------------------- */
+.shell-sidebar {
+  display: grid;
+  grid-template-columns: var(--shell-ancho) 1fr;
+}
+.shell-barra {
+  border-radius: var(--r-panel);
+  padding: var(--d-pad);
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 18px;
+  position: sticky;
+  top: var(--shell-hueco);
+  height: calc(100vh - var(--shell-hueco) * 2);
+}
+.shell-sidebar .shell-nav { display: grid; gap: 4px; align-content: start; }
+.shell-sidebar .shell-item { width: 100%; justify-content: flex-start; }
+.shell-acciones {
+  display: grid;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--bor-sutil);
+}
+
+/* --- Shell 2: notch. El del kiosko. --------------------------------------- */
+/* minmax(0, 1fr) y no 1fr: la columna implicita de un grid se dimensiona al
+   max-content del hijo mas ancho, y la barra con siete items es MUY ancha. Sin
+   esto la columna crece, el area la sigue, y la pagina entera desborda a la
+   derecha aunque la barra tenga max-width. */
+.shell-notch {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+}
+.shell-notch-barra {
+  border-radius: var(--r-flotante);
+  padding: 8px 16px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  justify-self: center;
+  max-width: 100%;
+  min-width: 0;
+  position: sticky;
+  top: var(--shell-hueco);
+  z-index: 10;
+}
+/* La barra scrollea por dentro. El dropdown de desborde es de F5: hoy lo que
+   tiene que probar es que la costura aguanta, no que este terminada. */
+.shell-notch .shell-nav {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.shell-notch .shell-acciones {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-left: 16px;
+  border-left: 1px solid var(--bor-sutil);
+}
+/* En el kiosko de autoservicio el cromo sobra: quedan los iconos y el dedo. */
+[data-densidad='kiosko'] .shell-notch .shell-etiqueta { display: none; }

@@ -26,6 +26,8 @@ export type { CifraProps } from './componentes/Cifra.js';
 export {
   PRESUPUESTO_BLUR,
   creaPresupuesto,
-  presupuestoBlur
+  mensajeExceso,
+  presupuestoBlur,
+  reportarPresupuestoBlur
 } from './componentes/presupuestoBlur.js';
 export type { Presupuesto } from './componentes/presupuestoBlur.js';

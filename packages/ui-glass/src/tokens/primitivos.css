@@ -30,14 +30,14 @@
      OKLCH es perceptualmente uniforme, asi que estos numeros de luminosidad
      significan lo que parecen. En HSL no seria cierto. */
   --n-00: oklch(0.11 0.018 var(--marca-hue));   /* el fondo mas profundo */
-  --n-05: oklch(0.14 0.020 var(--marca-hue));
-  --n-10: oklch(0.20 0.022 var(--marca-hue));
-  --n-20: oklch(0.26 0.024 var(--marca-hue));
-  --n-30: oklch(0.34 0.026 var(--marca-hue));
-  --n-40: oklch(0.44 0.024 var(--marca-hue));
-  --n-50: oklch(0.58 0.020 var(--marca-hue));
-  --n-70: oklch(0.74 0.016 var(--marca-hue));
-  --n-90: oklch(0.93 0.010 var(--marca-hue));   /* el texto mas claro */
+  --n-05: oklch(0.14 0.022 var(--marca-hue));
+  --n-10: oklch(0.20 0.026 var(--marca-hue));
+  --n-20: oklch(0.26 0.034 var(--marca-hue));
+  --n-30: oklch(0.34 0.042 var(--marca-hue));
+  --n-40: oklch(0.44 0.046 var(--marca-hue));
+  --n-50: oklch(0.58 0.042 var(--marca-hue));
+  --n-70: oklch(0.74 0.034 var(--marca-hue));
+  --n-90: oklch(0.93 0.020 var(--marca-hue));   /* el texto mas claro */
 
   /* --- Rampa de acento ---------------------------------------------------- */
   --a-30: oklch(0.42 0.105 var(--acento-hue));
