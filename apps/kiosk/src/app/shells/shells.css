@@ -87,6 +87,10 @@
   padding-top: 14px;
   border-top: 1px solid var(--bor-sutil);
 }
+/* El ancho lo decide el shell, no quien pasa las acciones. Con `ancho`
+   escrito del lado de la app, el mismo boton que aca queda bien en el notch
+   —que las apila en fila— pide el 100% y aplasta lo que tenga al lado. */
+.shell-sidebar .shell-acciones .boton { width: 100%; }
 
 /* --- Shell 2: notch. El del kiosko. --------------------------------------- */
 /* minmax(0, 1fr) y no 1fr: la columna implicita de un grid se dimensiona al

@@ -14,7 +14,7 @@ import './app/fondo.css';
 import './app/shells/shells.css';
 import './app/login.css';
 
-import { App } from './app/App';
+import { App } from './app/App.js';
 
 const raiz = document.getElementById('raiz');
 if (raiz === null) throw new Error('falta #raiz');

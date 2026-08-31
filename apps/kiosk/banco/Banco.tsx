@@ -129,9 +129,16 @@ export function Banco() {
           alNavegar={setVista}
           marca={<span>Apple Green</span>}
           acciones={
-            <Estado forma="punto" tono="ok">
-              Sincronizado
-            </Estado>
+            /* Las mismas que pasa la app, no unas mas simples: si el banco
+               prueba un hueco mas facil que el real, no prueba nada. */
+            <>
+              <Estado forma="punto" tono="ok">
+                Sincronizado
+              </Estado>
+              <Boton variante="fantasma" onClick={() => undefined}>
+                Salir
+              </Boton>
+            </>
           }
         >
           <VistaEjemplo />

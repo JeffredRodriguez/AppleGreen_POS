@@ -1,21 +1,18 @@
 /* ============================================================================
    BANCO DE PRUEBAS — SOLO maqueta de esta pagina.
-   Los estilos de los componentes estan en ui-glass/src/componentes.css y los
-   del cromo en app/shells/shells.css. Aca no se copia ninguno: el banco
-   importa los componentes de verdad.
+   Los estilos de los componentes estan en ui-glass/src/componentes.css, los del
+   cromo en app/shells/shells.css y la base en app/app.css. Aca no se copia
+   ninguno: el banco importa los de verdad.
+
+   Esto ultimo estaba escrito y era mentira: la base del documento —el reset y
+   el body— estaba duplicada aca, once lineas identicas. Un banco que copia lo
+   que dice probar es peor que no tener banco, porque miente con confianza.
    ============================================================================ */
 
-* { box-sizing: border-box; margin: 0; padding: 0; }
-
-body {
-  font-family: var(--fuente-texto);
-  font-size: var(--d-texto);
-  line-height: 1.5;
-  color: var(--txt);
-  background: var(--sup-fondo);
-  min-height: 100vh;
-  -webkit-font-smoothing: antialiased;
-}
+/* La unica diferencia deliberada con la app: aca SI se selecciona texto. En un
+   POS eso solo produce resaltados azules a mitad de un pedido; en un banco hace
+   falta para copiarse el nombre de un token. */
+body { user-select: text; -webkit-user-select: text; }
 
 /* --- Mando: los ejes y el selector de shell ------------------------------- */
 .mando {

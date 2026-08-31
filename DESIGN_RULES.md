@@ -7,7 +7,7 @@ que aparecen por defecto cuando nadie decide nada, y que juntos producen esa car
 reconocible a diez metros.
 
 > **Esto aplica desde F0, no "cuando lleguemos al diseño".** El kit `@agk/ui-glass` se
-> construye en F0. Cada regla rota ahí se hereda a las seis vistas.
+> construye en F0. Cada regla rota ahí se hereda a las siete vistas.
 
 ---
 

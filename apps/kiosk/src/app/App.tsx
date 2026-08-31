@@ -117,7 +117,7 @@ export function App() {
               <Estado forma="punto" tono={hayRed ? 'ok' : 'aviso'} hueco={!hayRed}>
                 {sesion.nombre}
               </Estado>
-              <Boton variante="fantasma" ancho="completo" onClick={salir}>
+              <Boton variante="fantasma" onClick={salir}>
                 Salir
               </Boton>
             </>

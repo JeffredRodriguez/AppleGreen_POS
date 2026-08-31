@@ -155,7 +155,7 @@ codeKiosk/
 │        │  ├─ pin.ts             # el teclado, sin React y con tests
 │        │  ├─ Fondo.tsx          # las capas del fondo, animadas
 │        │  ├─ VistaPendiente.tsx # relleno de las 7 vistas, con su fase
-│        │  ├─ navigation.ts      # las 6 vistas + gating por rol
+│        │  ├─ navigation.ts      # las 7 vistas + gating por rol
 │        │  ├─ providers.tsx      # PowerSync, tema, error boundary
 │        │  └─ uploadHandlers.ts  # quién sube cada tipo de escritura
 │        ├─ features/
@@ -1070,11 +1070,11 @@ compile: está lista cuando se cumple el criterio.
 
 ### F0 — Fundaciones + spike
 
-Monorepo pnpm, Electron + electron-vite, `@agk/ui-glass` con tokens negro/verde, `AppShell`
-con sidebar y fondo animado, y CI. **Y el spike de PowerSync (3 días).**
+Monorepo pnpm, Electron + electron-vite, `@agk/ui-glass` con tokens negro/verde, el contrato de
+shell con sus dos shells, fondo animado, login por PIN y CI. **Y el spike de PowerSync (3 días).**
 
 Cierra además las decisiones abiertas de [`DESIGN_RULES.md`](./DESIGN_RULES.md). **El kit se
-escribe después de decidirlas**, no antes — cada regla rota en el kit se hereda a las seis
+escribe después de decidirlas**, no antes — cada regla rota en el kit se hereda a las siete
 vistas.
 
 Y nace **personalizable desde el primer componente**: tokens semánticos, los cuatro ejes de tema
@@ -1234,12 +1234,15 @@ pnpm check-tokens           # ningún color crudo fuera de la capa de primitivos
 pnpm check-ejes             # que los cuatro ejes de tema sigan vivos
 pnpm check-shells           # que una vista no dibuje cromo
 pnpm banco                  # banco de pruebas del kit y de los dos shells
-pnpm db:new <nombre>        # nueva migración de Supabase
-pnpm db:push                # aplicar migraciones
-pnpm db:types               # regenerar database.types.ts
-pnpm db:gen-sqlite          # regenerar el AppSchema local
-pnpm db:check-parity        # verificar paridad Postgres ↔ local
-pnpm release                # build + publicar en GitHub Releases
+
+# Todavía no existen. Llegan con su fase; están acá para que el contrato de
+# comandos se acuerde una sola vez y no se reinvente en F1.
+pnpm db:new <nombre>        # F1 — nueva migración de Supabase
+pnpm db:push                # F1 — aplicar migraciones
+pnpm db:types               # F1 — regenerar database.types.ts
+pnpm db:gen-sqlite          # F1 — regenerar el AppSchema local
+pnpm db:check-parity        # F1 — verificar paridad Postgres ↔ local
+pnpm release                # F6 — build + publicar en GitHub Releases
 ```
 
 ---
