@@ -126,6 +126,10 @@
 }
 .shell-notch .shell-acciones {
   display: flex;
+  /* La que se encoge es la nav, que para eso scrollea. Sin esto, a 1024 el
+     nombre de la sesion se cortaba a 72px — y ese nombre es la unica
+     confirmacion de quien va a quedar en el rastro (README 5.8). */
+  flex: none;
   align-items: center;
   gap: 12px;
   padding-left: 16px;

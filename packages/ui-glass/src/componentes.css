@@ -138,6 +138,10 @@
   content: '';
   width: 8px;
   height: 8px;
+  /* Se llama punto. Sin esto era un cuadrado de 8px, y el hueco de abajo —que
+     tiene que leerse como aro— era un recuadro. --r-pastilla es justo para
+     esto: "solo lo que de verdad es una pastilla". */
+  border-radius: var(--r-pastilla);
   background: var(--estado-color);
 }
 /* Hueco = algo va mal, y se lee sin ver el color. */

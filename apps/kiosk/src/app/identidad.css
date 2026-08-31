@@ -1,0 +1,26 @@
+/* ============================================================================
+   QUIEN TIENE LA SESION ABIERTA.
+   Vive fuera de shells.css a proposito: el shell recibe esto como contenido y
+   no sabe que es una sesion, igual que no sabe que es una orden.
+   ============================================================================ */
+
+.identidad {
+  display: grid;
+  gap: 1px;
+  min-width: 0;      /* en el notch la fila es flex: sin esto un nombre largo la estira */
+}
+.identidad-nombre {
+  font-size: 14px;
+  color: var(--txt-fuerte);
+  /* Un nombre largo se corta; no empuja el boton de salir fuera de la barra.
+     El tope va en ch y no en px: lo que tiene que caber son caracteres. */
+  max-width: 22ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.identidad-rol {
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--txt-tenue);
+}

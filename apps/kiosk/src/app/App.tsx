@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Boton, Estado } from '@agk/ui-glass';
+import { Boton } from '@agk/ui-glass';
+import { Conexion } from './Conexion.js';
 import { Fondo } from './Fondo.js';
+import { Identidad } from './Identidad.js';
 import { Login } from './Login.js';
 import { VistaPendiente } from './VistaPendiente.js';
 import { ITEMS_NAVEGACION } from './itemsNavegacion.js';
@@ -113,10 +115,11 @@ export function App() {
           alNavegar={setVista}
           marca={<span>Apple Green</span>}
           acciones={
+            /* Tres cosas distintas y no dos pegadas: la red es de la maquina,
+               el nombre es de la persona, y salir es una accion. */
             <>
-              <Estado forma="punto" tono={hayRed ? 'ok' : 'aviso'} hueco={!hayRed}>
-                {sesion.nombre}
-              </Estado>
+              <Conexion hay={hayRed} />
+              <Identidad sesion={sesion} />
               <Boton variante="fantasma" onClick={salir}>
                 Salir
               </Boton>
