@@ -423,25 +423,39 @@ cristal se usa para jerarquizar, aparece en todas partes y deja de significar na
 
 ## Revisión
 
-Se agrega al PR de cualquier cambio visual:
+**La mitad ya no se revisa a mano.** Una lista de dieciséis puntos se corre entera la primera
+vez y después no, que es exactamente cómo este repo terminó afirmando "acá no se copia
+ninguno" encima de once líneas copiadas. Los puntos con una definición mecánica los corre
+`pnpm verificar`; los que necesitan ojos son los que quedan abajo.
+
+**Automáticos** — fallan en CI, no hace falta mirarlos:
+
+| Punto | Guardia |
+|---|---|
+| Cero morado, y ninguna paleta con hue morado | `check-diseno` |
+| Ningún neutro con los tres canales iguales | `check-diseno` |
+| Sin tracking negativo en titulares | `check-diseno` |
+| Sin resplandor de color bajo un botón | `check-diseno` |
+| Sin emojis como iconos | `check-diseno` |
+| Radios de la escala, ninguno escrito a mano | `check-diseno` |
+| El cristal es del cromo, nunca del contenido | `check-diseno` |
+| Ningún color crudo fuera de los primitivos | `check-tokens` |
+| Los cuatro ejes vivos, ningún default que los pise | `check-ejes` |
+| La vista no dibuja cromo; los dos shells cumplen el contrato | `check-shells` |
+| Presupuesto de blur: 1 en reposo, 2 con modal, nunca 3 | `presupuestoBlur`, en runtime |
+
+**A ojo** — se agregan al PR de cualquier cambio visual:
 
 ```
-□ Cero morado. Cero gradiente morado-azul.
-□ Ningún neutro con los tres canales iguales.
-□ Sin tracking negativo en titulares.
 □ Sin subtítulo gris de relleno bajo un título.
-□ Sin flecha, borde degradado ni resplandor de color en botones.
-□ Sin emojis como iconos.
+□ Sin flecha ni borde degradado en botones.
 □ Sin pastilla sobre el titular.
-□ Radios variados, no 16px en todo.
-□ Presupuesto de blur: 1 en reposo, 2 solo con un modal abierto, nunca 3.
-□ El cristal es del cromo. Nada dentro del área de contenido lo lleva.
 □ Bordes tintados, no blancos, y solo donde dos superficies se encuentran.
 □ Fondo: el animado del cliente. Sin cuadrícula de puntos.
-□ Ningún color crudo fuera de los primitivos: el componente usa tokens semánticos.
-□ La vista no dibuja cromo: sin márgenes que esquiven el sidebar, sin anchos asumidos.
 □ Se ve bien en los DOS shells, no solo en el de siempre.
 □ Se ve bien en las DOS variantes de cristal, no solo en la de siempre.
 ```
 
 Si un punto no se cumple y hay una razón, se escribe en el PR. Si no hay razón, se corrige.
+Y si un punto de la lista de abajo resulta ser mecanizable, sube a la tabla de arriba: la
+lista corta es la que se lee de verdad.

@@ -12,7 +12,7 @@
     "test": "vitest run",
     "depcruise": "depcruise apps packages --config .dependency-cruiser.cjs",
     "depcruise:verify": "node scripts/verify-depcruise.mjs",
-    "verificar": "pnpm typecheck && pnpm lint && pnpm test && pnpm depcruise && pnpm depcruise:verify && pnpm check-tokens && pnpm check-ejes && pnpm check-shells",
+    "verificar": "pnpm typecheck && pnpm lint && pnpm test && pnpm depcruise && pnpm depcruise:verify && pnpm check-tokens && pnpm check-ejes && pnpm check-shells && pnpm check-diseno",
     "check-tokens": "node scripts/check-tokens.mjs",
     "check-ejes": "node scripts/check-ejes.mjs",
     "check-shells": "node scripts/check-shells.mjs",
@@ -20,7 +20,8 @@
     "app": "vite --config apps/kiosk/vite.config.ts",
     "dev": "pnpm --filter @agk/kiosk dev",
     "build:app": "pnpm --filter @agk/kiosk build",
-    "preview:app": "pnpm --filter @agk/kiosk preview"
+    "preview:app": "pnpm --filter @agk/kiosk preview",
+    "check-diseno": "node scripts/check-diseno.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

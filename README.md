@@ -1233,6 +1233,7 @@ pnpm depcruise:verify       # que esas reglas fallen cuando deben fallar
 pnpm check-tokens           # ningún color crudo fuera de la capa de primitivos
 pnpm check-ejes             # que los cuatro ejes de tema sigan vivos
 pnpm check-shells           # que una vista no dibuje cromo
+pnpm check-diseno           # los 7 puntos mecanicos de la revision de DESIGN_RULES
 pnpm banco                  # banco de pruebas del kit y de los dos shells
 
 # Todavía no existen. Llegan con su fase; están acá para que el contrato de
