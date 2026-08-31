@@ -1,0 +1,39 @@
+import { z } from 'zod';
+
+/**
+ * El puente, del lado del renderer.
+ *
+ * Todo lo que cruza el IPC se valida con Zod (README 11). No es paranoia: el
+ * main y el renderer se empaquetan juntos pero se actualizan como un solo
+ * archivo, y una version vieja del renderer sobreviviendo a un recargado
+ * mientras el main cambio de forma es exactamente el caso que un `as` no
+ * detecta y un parse si.
+ *
+ * Y funciona sin Electron: `pnpm app` corre esto en un navegador, donde
+ * `window.agk` no existe. Lo que falta se devuelve como ausente, no explota.
+ */
+
+const Version = z.string().min(1);
+
+interface Puente {
+  version: () => Promise<unknown>;
+}
+
+function puente(): Puente | undefined {
+  const enGlobal = (globalThis as { agk?: unknown }).agk;
+  if (typeof enGlobal !== 'object' || enGlobal === null) return undefined;
+  if (typeof (enGlobal as Puente).version !== 'function') return undefined;
+  return enGlobal as Puente;
+}
+
+/** La version de la app, o `undefined` si no hay proceso principal detras. */
+export async function versionDeLaApp(): Promise<string | undefined> {
+  const p = puente();
+  if (p === undefined) return undefined;
+  const leido = Version.safeParse(await p.version());
+  if (!leido.success) {
+    console.error('[puente] app:version devolvió algo que no es una versión', leido.error);
+    return undefined;
+  }
+  return leido.data;
+}

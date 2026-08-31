@@ -37,7 +37,9 @@ function archivos(dir, acc = []) {
     return acc;
   }
   for (const e of entradas) {
-    if (e === 'node_modules' || e === 'dist') continue;
+    // 'out' es la salida de electron-vite: el CSS del shell, ya empaquetado,
+    // se leeria como una vista nombrando clases del cromo.
+    if (e === 'node_modules' || e === 'dist' || e === 'out') continue;
     const p = join(dir, e);
     if (statSync(p).isDirectory()) archivos(p, acc);
     else if (/[.](css|tsx|ts)$/.test(e)) acc.push(p);

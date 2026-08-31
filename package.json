@@ -7,7 +7,7 @@
   },
   "packageManager": "pnpm@10.26.1",
   "scripts": {
-    "typecheck": "tsc --build --force",
+    "typecheck": "tsc --build --force && tsc --noEmit -p apps/kiosk/tsconfig.electron.json",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "depcruise": "depcruise apps packages --config .dependency-cruiser.cjs",
@@ -17,14 +17,20 @@
     "check-ejes": "node scripts/check-ejes.mjs",
     "check-shells": "node scripts/check-shells.mjs",
     "banco": "vite --config apps/kiosk/vite.banco.config.ts",
-    "app": "vite --config apps/kiosk/vite.config.ts"
+    "app": "vite --config apps/kiosk/vite.config.ts",
+    "dev": "pnpm --filter @agk/kiosk dev",
+    "build:app": "pnpm --filter @agk/kiosk build"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
+    "@types/node": "^26.4.0",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.5",
     "@vitejs/plugin-react": "^6.1.1",
     "dependency-cruiser": "^16.9.0",
+    "electron": "^44.1.0",
+    "electron-builder": "^26.15.3",
+    "electron-vite": "^5.0.0",
     "eslint": "^9.17.0",
     "globals": "^17.11.0",
     "typescript": "^5.7.2",
@@ -35,7 +41,9 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild",
-      "better-sqlite3"
+      "better-sqlite3",
+      "electron",
+      "electron-winstaller"
     ]
   }
 }

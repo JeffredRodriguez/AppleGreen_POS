@@ -19,7 +19,10 @@ const OKLCH_LITERAL = /\bokl(?:ch|ab)\s*\(([^)]*)\)/g;
 
 function archivos(dir, ext, acc = []) {
   for (const e of readdirSync(dir)) {
-    if (e === 'node_modules' || e === 'dist' || e === '.git') continue;
+    // 'out' es lo que arma electron-vite: el mismo CSS de siempre, ya
+    // empaquetado. Escanearlo marca cada oklch de primitivos como si fuera
+    // una violacion, y ademas no es codigo que nadie edite.
+    if (e === 'node_modules' || e === 'dist' || e === 'out' || e === '.git') continue;
     const p = join(dir, e);
     if (statSync(p).isDirectory()) archivos(p, ext, acc);
     else if (ext.some(x => e.endsWith(x))) acc.push(p);

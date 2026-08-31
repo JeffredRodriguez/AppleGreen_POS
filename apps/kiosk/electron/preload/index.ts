@@ -1,0 +1,19 @@
+import { contextBridge, ipcRenderer } from 'electron';
+
+/**
+ * El puente, del lado del main.
+ *
+ * Superficie minima a proposito: cada cosa que se expone aca es una cosa mas
+ * que el JavaScript del renderer puede llamar, y el renderer es lo unico que
+ * carga codigo de la red (las fuentes, hoy). Se agrega cuando hace falta, no
+ * por si acaso.
+ *
+ * Corre con `sandbox: true`, asi que aca NO hay Node: ni `fs`, ni `path`, ni
+ * `process`. Solo `ipcRenderer` y `contextBridge`, que es todo lo que un puente
+ * necesita. El demo usa `sandbox: false` porque su preload lee del disco; este
+ * no tiene por que heredar esa concesion.
+ */
+contextBridge.exposeInMainWorld('agk', {
+  /** La version que se publica en GitHub Releases. Nunca se escribe en la UI. */
+  version: (): Promise<unknown> => ipcRenderer.invoke('app:version')
+});

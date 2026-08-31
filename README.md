@@ -129,9 +129,10 @@ Ese es el único criterio de promoción, y es observable — no opinable.
 codeKiosk/
 ├─ apps/
 │  └─ kiosk/
-│     ├─ electron/                # proceso principal
-│     │  ├─ index.ts              # ventana, ciclo de vida
-│     │  ├─ preload.ts            # puente IPC (contextBridge)
+│     ├─ electron.vite.config.ts  # arma los tres procesos
+│     ├─ electron/
+│     │  ├─ main/index.ts         # ventana, ciclo de vida, CSP
+│     │  ├─ preload/index.ts      # puente IPC (contextBridge), sandbox: true
 │     │  ├─ auth/
 │     │  │  ├─ sessionStore.ts    # refresh token en safeStorage
 │     │  │  └─ offlineAuth.ts     # login por PIN sin red (portado del demo)
@@ -1218,7 +1219,9 @@ estorba, se discute y se cambia el documento — no se ignora en un PR.
 
 ```bash
 pnpm install                # instalar todo el workspace
-pnpm app                    # la app en el navegador (hasta que exista Electron)
+pnpm dev                    # la app de escritorio (Electron)
+pnpm build:app              # arma los tres procesos en apps/kiosk/out/
+pnpm app                    # solo el renderer, en un navegador: iterar sin Electron
 pnpm verificar              # lo que corre el CI: el CI ejecuta ESTA línea, no una copia
 pnpm typecheck              # TS en todos los paquetes
 pnpm test                   # Vitest en todos los paquetes
@@ -1299,7 +1302,8 @@ toda una clase de errores de punto flotante.
 | RPC obligatorio para tablas de dinero (§5.11) | **Probado:** el INSERT directo da 403 por RLS | A, hecho en F0 |
 | Sesión offline con token vencido | Mitigación diseñada, sin implementar | A, F2 |
 | Firma de código (certificado OV, ~$200–400/año) | **Decisión del cliente, pendiente** | Preguntar antes de F6 |
-| Rendimiento del glass en la PC real | Sin medir | Todos, F0 |
+| Rendimiento del glass en la PC real | Sin medir. Ya hay app de escritorio con la que medirlo | Todos, F0 |
+| Fuentes desde la red en una app offline | **Sin resolver.** `index.html` las trae de Google Fonts; en el local caen a Segoe UI y `tabular-nums` desaparece. Traerlas al bundle es agregar dependencias (§2) | Decidir antes de F6 |
 | Respaldo con una sola PC | Ver abajo | A, F6 |
 | Impresora: modelo y ancho de papel | Sin comprar | Cliente |
 

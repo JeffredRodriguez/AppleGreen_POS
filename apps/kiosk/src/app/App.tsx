@@ -5,6 +5,7 @@ import { Login } from './Login.js';
 import { VistaPendiente } from './VistaPendiente.js';
 import { ITEMS_NAVEGACION } from './itemsNavegacion.js';
 import { ShellSidebar } from './shells/index.js';
+import { versionDeLaApp } from './puente.js';
 import { entrarConPin } from './sesion.js';
 import type { Sesion } from './sesion.js';
 import type { ViewId } from './navigation.js';
@@ -34,6 +35,19 @@ export function App() {
   const [ocupado, setOcupado] = useState(false);
   const [aceptado, setAceptado] = useState(false);
   const [hayRed, setHayRed] = useState(() => navigator.onLine);
+  const [version, setVersion] = useState<string | undefined>(undefined);
+
+  // La version la sabe el proceso principal, no la UI. Corriendo en el
+  // navegador (`pnpm app`) no hay ninguno y el pie del login la omite.
+  useEffect(() => {
+    let vivo = true;
+    void versionDeLaApp().then((v) => {
+      if (vivo) setVersion(v);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, []);
 
   /**
    * `navigator.onLine` solo sabe si hay red LOCAL: con el wifi pegado al router
@@ -90,6 +104,7 @@ export function App() {
           ocupado={ocupado}
           aceptado={aceptado}
           hayRed={hayRed}
+          {...(version === undefined ? {} : { version })}
         />
       ) : (
         <SHELL

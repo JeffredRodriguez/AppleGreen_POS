@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // No emite NADA. Al main y al preload los empaqueta electron-vite; lo unico
+    // que hace falta de tsc aca es que los tipos cierren. Emitir dejaba un
+    // dist-electron/ que despues habia que enseñarle a ignorar a eslint, a
+    // check-tokens y a check-shells — tres lugares para no producir un archivo
+    // que nadie usa.
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    // Sin DOM a proposito: el proceso principal no tiene `document` ni
+    // `window`, y sin esta separacion el compilador deja pasar codigo de
+    // navegador que explota recien al arrancar la app.
+    "lib": ["ES2022"],
+    "types": ["node"]
+  },
+  "include": ["electron/**/*.ts", "electron.vite.config.ts"]
+}
