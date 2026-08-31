@@ -147,9 +147,12 @@ codeKiosk/
 │        │  │  ├─ TipoShell.ts    # la interfaz que cumplen los dos
 │        │  │  ├─ ShellSidebar.tsx
 │        │  │  └─ ShellNotch.tsx  # el shell del kiosko futuro
+│        │  ├─ App.tsx            # la puerta y lo que hay detrás: 40 líneas
+│        │  ├─ sesion.ts          # el costurón donde entra auth-pin en F1
 │        │  ├─ Login.tsx          # entrada por PIN: el PIN es la identidad
 │        │  ├─ pin.ts             # el teclado, sin React y con tests
 │        │  ├─ Fondo.tsx          # las capas del fondo, animadas
+│        │  ├─ VistaPendiente.tsx # relleno de las 7 vistas, con su fase
 │        │  ├─ navigation.ts      # las 6 vistas + gating por rol
 │        │  ├─ providers.tsx      # PowerSync, tema, error boundary
 │        │  └─ uploadHandlers.ts  # quién sube cada tipo de escritura
@@ -1215,8 +1218,8 @@ estorba, se discute y se cambia el documento — no se ignora en un PR.
 
 ```bash
 pnpm install                # instalar todo el workspace
-pnpm dev                    # levantar la app en desarrollo
-pnpm verificar              # todo lo que corre el CI, de una
+pnpm app                    # la app en el navegador (hasta que exista Electron)
+pnpm verificar              # lo que corre el CI: el CI ejecuta ESTA línea, no una copia
 pnpm typecheck              # TS en todos los paquetes
 pnpm test                   # Vitest en todos los paquetes
 pnpm lint

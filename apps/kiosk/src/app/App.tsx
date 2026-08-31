@@ -1,0 +1,116 @@
+import { useEffect, useState } from 'react';
+import { Boton, Estado } from '@agk/ui-glass';
+import { Fondo } from './Fondo.js';
+import { Login } from './Login.js';
+import { VistaPendiente } from './VistaPendiente.js';
+import { ITEMS_NAVEGACION } from './itemsNavegacion.js';
+import { ShellSidebar } from './shells/index.js';
+import { entrarConPin } from './sesion.js';
+import type { Sesion } from './sesion.js';
+import type { ViewId } from './navigation.js';
+
+/**
+ * La aplicacion: el fondo, la puerta y lo que hay detras.
+ *
+ * Es corta porque tiene que serlo. Todo lo que decide algo vive en otro lado —
+ * el tema en la cascada, la estructura en el shell, la identidad en sesion.ts—
+ * y aca solo se juntan.
+ */
+
+/**
+ * Cual de los dos shells. El selector va en Ajustes (F5); hasta entonces es el
+ * del mostrador, que es el que gana para alguien tomando ordenes ocho horas
+ * (DESIGN_RULES -> Shells).
+ */
+const SHELL = ShellSidebar;
+
+/** Con que vista abre. Tomar orden es lo que se hace todo el dia. */
+const VISTA_INICIAL: ViewId = 'take-order';
+
+export function App() {
+  const [sesion, setSesion] = useState<Sesion | null>(null);
+  const [vista, setVista] = useState<ViewId>(VISTA_INICIAL);
+  const [error, setError] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const [aceptado, setAceptado] = useState(false);
+  const [hayRed, setHayRed] = useState(() => navigator.onLine);
+
+  /**
+   * `navigator.onLine` solo sabe si hay red LOCAL: con el wifi pegado al router
+   * y el internet caido mas adelante dice `true` todo el tiempo. Alcanza para
+   * avisar antes de teclear, no para decidir por donde entra el login — eso lo
+   * decide el timeout del lado de auth, en F1.
+   */
+  useEffect(() => {
+    const mirar = () => setHayRed(navigator.onLine);
+    window.addEventListener('online', mirar);
+    window.addEventListener('offline', mirar);
+    return () => {
+      window.removeEventListener('online', mirar);
+      window.removeEventListener('offline', mirar);
+    };
+  }, []);
+
+  const alEntrar = (pin: string) => {
+    setOcupado(true);
+    entrarConPin(pin)
+      .then((quien) => {
+        setError('');
+        // Primero el verde y despues la app: el acierto se confirma antes de
+        // que cambie la pantalla.
+        setAceptado(true);
+        window.setTimeout(() => setSesion(quien), 500);
+      })
+      .catch((causa: unknown) => {
+        // Al empleado se le dice que hacer; aca queda QUE paso. Sin esto, un
+        // login que falla por una razon nueva se ve igual que uno con el PIN
+        // equivocado, y no hay por donde empezar a mirar.
+        console.error('[auth] el login falló', causa);
+        setError('PIN incorrecto. Probá de nuevo.');
+      })
+      .finally(() => setOcupado(false));
+  };
+
+  const salir = () => {
+    setSesion(null);
+    setAceptado(false);
+    setVista(VISTA_INICIAL);
+  };
+
+  const etiqueta = ITEMS_NAVEGACION.find((i) => i.id === vista)?.etiqueta ?? vista;
+
+  return (
+    <>
+      <Fondo />
+
+      {sesion === null ? (
+        <Login
+          alEntrar={alEntrar}
+          error={error}
+          ocupado={ocupado}
+          aceptado={aceptado}
+          hayRed={hayRed}
+        />
+      ) : (
+        <SHELL
+          items={ITEMS_NAVEGACION}
+          activo={vista}
+          alNavegar={setVista}
+          marca={<span>Apple Green</span>}
+          acciones={
+            <>
+              <Estado forma="punto" tono={hayRed ? 'ok' : 'aviso'} hueco={!hayRed}>
+                {sesion.nombre}
+              </Estado>
+              <Boton variante="fantasma" ancho="completo" onClick={salir}>
+                Salir
+              </Boton>
+            </>
+          }
+        >
+          <VistaPendiente id={vista} etiqueta={etiqueta} />
+        </SHELL>
+      )}
+    </>
+  );
+}

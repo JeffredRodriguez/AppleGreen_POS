@@ -1,0 +1,41 @@
+/* ============================================================================
+   BASE DEL DOCUMENTO.
+   Lo que vale para la ventana entera y para nada mas. Los componentes estan en
+   ui-glass, el cromo en shells.css y login.css, el fondo en fondo.css.
+   ============================================================================ */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--fuente-texto);
+  font-size: var(--d-texto);
+  line-height: 1.5;
+  color: var(--txt);
+  background: var(--sup-fondo);
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Un POS no se selecciona ni se arrastra con el dedo: eso solo produce
+   resaltados azules a mitad de un pedido. El texto que SI hace falta copiar
+   —un numero de orden, un monto— se marca donde exista. */
+body {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* --- El relleno de las siete vistas -------------------------------------- */
+.vista-pendiente {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  max-width: 640px;
+}
+.vista-pendiente h1 {
+  font-family: var(--fuente-titulo);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0;      /* regla 5: sin tracking apretado */
+  color: var(--txt-fuerte);
+}
+.vista-pendiente strong { color: var(--txt-fuerte); }

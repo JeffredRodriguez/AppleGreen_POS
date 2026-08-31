@@ -16,7 +16,8 @@
     "check-tokens": "node scripts/check-tokens.mjs",
     "check-ejes": "node scripts/check-ejes.mjs",
     "check-shells": "node scripts/check-shells.mjs",
-    "banco": "vite --config apps/kiosk/vite.config.ts"
+    "banco": "vite --config apps/kiosk/vite.banco.config.ts",
+    "app": "vite --config apps/kiosk/vite.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
