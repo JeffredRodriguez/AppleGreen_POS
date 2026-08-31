@@ -365,6 +365,20 @@ feature.
 Las dos elegidas son OFL vía Google Fonts, así que **se empaquetan con la app** sin depender de
 red ni de un término de licencia que haya que interpretar.
 
+Esa última frase estuvo escrita acá un buen rato mientras el HTML las traía de
+`fonts.googleapis.com`. No fallaba: en el local, sin internet, habrían caído a Segoe UI en
+silencio y `tabular-nums` —el requisito que decidió toda esta sección— habría dejado de existir.
+Los archivos viven ahora en `packages/ui-glass/src/tokens/fuentes.css`, que va **primero** en la
+cadena de CSS. Las fuentes son del kit, no del HTML de quien lo use.
+
+Dos cosas que se comprobaron midiendo, no leyendo:
+
+- Los `@font-face` declaran `Instrument Sans Variable` y `Bricolage Grotesque Variable`, **con
+  el sufijo**. `'Instrument Sans'` a secas no falla: cae al siguiente de la lista sin decir nada,
+  que es exactamente el modo de fallar que esto vino a evitar.
+- `tabular-nums` sigue vivo en los archivos variables: sobre el build real, `111111` y `000000`
+  miden lo mismo con la feature (144 px) y muy distinto sin ella (91 px contra 163).
+
 ### 2. Rampa de neutros — CERRADA
 
 Se deriva de `--marca-hue` con OKLCH. Ver *Multitemas*, arriba. Queda por elegir cuantos pasos

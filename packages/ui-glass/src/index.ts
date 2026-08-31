@@ -2,8 +2,12 @@
 // No sabe que es una orden (README 3).
 //
 // Los CSS se enlazan una vez, en este orden:
-//   tokens/primitivos.css -> tokens/semanticos.css -> tokens/ejes.css
-//   -> componentes.css
+//   tokens/fuentes.css -> tokens/primitivos.css -> tokens/semanticos.css
+//   -> tokens/ejes.css -> componentes.css
+//
+// fuentes.css va primero y trae los archivos: las fuentes son del kit, no del
+// HTML de quien lo use. Sin el, los primitivos nombran dos familias que no
+// existen y todo cae a Segoe UI sin un solo error.
 
 export { Cristal } from './componentes/Cristal.js';
 export type { CristalProps } from './componentes/Cristal.js';

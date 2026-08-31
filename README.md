@@ -72,6 +72,7 @@ Pocas y con motivo. Cada una resuelve algo que escribir a mano sale mal.
 | `electron-log` | Log rotativo a archivo | Rotación, niveles y rutas ya resueltos |
 | `@tanstack/react-virtual` | Listas de catálogo y órdenes | Sin virtualizar, 300 productos con cristal dan tirones |
 | `zod` | Validación en toda frontera | — |
+| `@fontsource-variable/*` | Las dos caras, dentro del bundle | **No es una librería:** cero JavaScript, dos `woff2` y un `@font-face`. Está acá porque la app corre sin internet y un `<link>` a Google Fonts cae a Segoe UI en silencio |
 | `electron-updater` | Actualizaciones | — |
 
 **Deliberadamente ausentes:** ninguna librería de decimales (el dinero es entero, §5.15),
@@ -1221,6 +1222,7 @@ estorba, se discute y se cambia el documento — no se ignora en un PR.
 pnpm install                # instalar todo el workspace
 pnpm dev                    # la app de escritorio (Electron)
 pnpm build:app              # arma los tres procesos en apps/kiosk/out/
+pnpm preview:app            # abre lo que armó build:app, cargando desde file://
 pnpm app                    # solo el renderer, en un navegador: iterar sin Electron
 pnpm verificar              # lo que corre el CI: el CI ejecuta ESTA línea, no una copia
 pnpm typecheck              # TS en todos los paquetes
@@ -1303,7 +1305,6 @@ toda una clase de errores de punto flotante.
 | Sesión offline con token vencido | Mitigación diseñada, sin implementar | A, F2 |
 | Firma de código (certificado OV, ~$200–400/año) | **Decisión del cliente, pendiente** | Preguntar antes de F6 |
 | Rendimiento del glass en la PC real | Sin medir. Ya hay app de escritorio con la que medirlo | Todos, F0 |
-| Fuentes desde la red en una app offline | **Sin resolver.** `index.html` las trae de Google Fonts; en el local caen a Segoe UI y `tabular-nums` desaparece. Traerlas al bundle es agregar dependencias (§2) | Decidir antes de F6 |
 | Respaldo con una sola PC | Ver abajo | A, F6 |
 | Impresora: modelo y ancho de papel | Sin comprar | Cliente |
 

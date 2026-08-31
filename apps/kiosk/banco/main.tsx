@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 // El orden importa: primitivos -> semanticos -> ejes -> componentes -> cromo.
+import '../../../packages/ui-glass/src/tokens/fuentes.css';
 import '../../../packages/ui-glass/src/tokens/primitivos.css';
 import '../../../packages/ui-glass/src/tokens/semanticos.css';
 import '../../../packages/ui-glass/src/tokens/ejes.css';

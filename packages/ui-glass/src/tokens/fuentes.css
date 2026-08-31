@@ -1,0 +1,20 @@
+/* ============================================================================
+   NIVEL 0 — LOS ARCHIVOS DE LAS FUENTES.
+   Va PRIMERO en la cadena, antes que los primitivos que las nombran.
+
+   Estan aca y no en el HTML de la app por una razon: esta app corre sin
+   internet la mitad del tiempo. Un <link> a Google Fonts en un POS no falla —
+   cae en Segoe UI en silencio, y `tabular-nums` deja de existir. La columna de
+   totales empieza a bailar con cada actualizacion, que es exactamente el
+   requisito que decidio la tipografia (DESIGN_RULES, decision 1).
+
+   Los paquetes de @fontsource NO son una libreria: no aportan una linea de
+   JavaScript al bundle. Son dos woff2 y un @font-face. Por eso no contradicen
+   la lista de dependencias deliberadas del README 2.
+
+   `wght` y no `index`: es el unico eje que este proyecto varia (400 y 600).
+   Cada archivo trae latin y latin-ext, con `unicode-range`, asi que el
+   navegador solo usa el que hace falta.
+   ============================================================================ */
+@import '@fontsource-variable/instrument-sans/wght.css';
+@import '@fontsource-variable/bricolage-grotesque/wght.css';

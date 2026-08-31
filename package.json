@@ -19,7 +19,8 @@
     "banco": "vite --config apps/kiosk/vite.banco.config.ts",
     "app": "vite --config apps/kiosk/vite.config.ts",
     "dev": "pnpm --filter @agk/kiosk dev",
-    "build:app": "pnpm --filter @agk/kiosk build"
+    "build:app": "pnpm --filter @agk/kiosk build",
+    "preview:app": "pnpm --filter @agk/kiosk preview"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

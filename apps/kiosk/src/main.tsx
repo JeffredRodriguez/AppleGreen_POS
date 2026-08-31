@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 // El orden importa: primitivos -> semanticos -> ejes -> componentes -> cromo.
 // Es el mismo orden que documenta ui-glass/src/index.ts, y el motivo por el que
 // los defaults llevan :where() — para no depender de el.
+import '../../../packages/ui-glass/src/tokens/fuentes.css';
 import '../../../packages/ui-glass/src/tokens/primitivos.css';
 import '../../../packages/ui-glass/src/tokens/semanticos.css';
 import '../../../packages/ui-glass/src/tokens/ejes.css';

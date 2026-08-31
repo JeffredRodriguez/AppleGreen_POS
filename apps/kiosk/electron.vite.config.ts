@@ -1,8 +1,45 @@
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
+import type { Plugin } from 'vite';
 
 const aqui = (r: string) => fileURLToPath(new URL(r, import.meta.url));
+
+/**
+ * La politica de contenido del HTML empaquetado.
+ *
+ * El main pone una por cabecera, y para la ventana empaquetada **no sirve**:
+ * `webRequest.onHeadersReceived` no se dispara para `file://`, que es como se
+ * carga el renderer cuando la app esta instalada. O sea que la unica pantalla
+ * que importa endurecer era la unica que se quedaba sin politica. Se comprobo
+ * mirando el index.html del build: no traia ninguna.
+ *
+ * Va solo en el build. El HTML de desarrollo lo sirve Vite, que ahi si pasa por
+ * la cabecera del main —donde la politica se afloja para el script inline del
+ * preambulo de React—; una meta en el HTML de desarrollo no se podria aflojar y
+ * dejaria la ventana en blanco.
+ */
+const politicaEnElHtml = (): Plugin => ({
+  name: 'agk-csp',
+  apply: 'build',
+  transformIndexHtml(html) {
+    const politica = [
+      "default-src 'self'",
+      "script-src 'self'",
+      // React escribe estilos en el atributo `style` (el sacudon del login pasa
+      // su duracion por ahi), y eso lo bloquea style-src sin la excepcion.
+      "style-src 'self' 'unsafe-inline'",
+      "font-src 'self' data:",
+      "img-src 'self' data:",
+      "connect-src 'self'"
+    ].join('; ');
+    return html.replace(
+      '<meta charset="utf-8">',
+      `<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${politica}">`
+    );
+  }
+});
 
 /**
  * El build de verdad: arma los tres procesos y los deja en `out/`.
@@ -32,7 +69,7 @@ export default defineConfig({
   },
   renderer: {
     root: aqui('.'),
-    plugins: [react()],
+    plugins: [react(), politicaEnElHtml()],
     resolve: {
       alias: { '@agk/ui-glass': aqui('../../packages/ui-glass/src/index.ts') }
     },

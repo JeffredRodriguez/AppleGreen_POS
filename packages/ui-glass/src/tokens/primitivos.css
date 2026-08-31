@@ -63,9 +63,14 @@
   --r-pastilla: 999px;   /* solo lo que de verdad es una pastilla */
 
   /* --- Tipografia ----------------------------------------------------------
-     DESIGN_RULES decision 1, cerrada por evidencia: las dos traen tnum. */
-  --fuente-titulo: 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif;
-  --fuente-texto:  'Instrument Sans', 'Segoe UI', system-ui, sans-serif;
+     DESIGN_RULES decision 1, cerrada por evidencia: las dos traen tnum.
+
+     El sufijo 'Variable' NO es decorativo: es el nombre que declaran los
+     @font-face de tokens/fuentes.css. Escribir 'Instrument Sans' a secas no
+     falla — cae al siguiente de la lista sin decir nada, que es justo el modo
+     de fallar que estas dos lineas existen para evitar. */
+  --fuente-titulo: 'Bricolage Grotesque Variable', 'Segoe UI', system-ui, sans-serif;
+  --fuente-texto:  'Instrument Sans Variable', 'Segoe UI', system-ui, sans-serif;
 
   /* --- Movimiento ---------------------------------------------------------- */
   --t-rapido: 120ms;

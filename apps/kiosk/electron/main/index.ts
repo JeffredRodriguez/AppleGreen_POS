@@ -89,6 +89,11 @@ app.whenReady().then(() => {
    * La politica de contenido, decidida aca y no en un <meta> del HTML: una
    * cabecera no se puede desactivar desde el documento.
    *
+   * `default-src 'self'` y nada mas: la app no habla con ningun host. Aca
+   * habia dos excepciones para Google Fonts; se fueron cuando las fuentes
+   * entraron al bundle, que es el unico final aceptable para una app que corre
+   * sin internet la mitad del tiempo.
+   *
    * En desarrollo se afloja para los scripts, y hay que decir por que: Vite
    * inyecta el preambulo de React Fast Refresh como script INLINE, y con
    * `script-src 'self'` la ventana arranca en blanco con un
@@ -98,17 +103,15 @@ app.whenReady().then(() => {
    * `style-src 'unsafe-inline'` va en los dos: React escribe estilos en el
    * atributo `style` (el sacudon del login pasa su duracion por ahi), y eso lo
    * bloquea `style-src` sin la excepcion.
-   *
-   * Los dos hosts de fuentes son la deuda hecha visible: el dia que las fuentes
-   * entren al bundle se borran esas dos lineas y la app deja de poder hablar
-   * con nadie.
    */
   const enDesarrollo = !app.isPackaged;
   const politica = [
     "default-src 'self'",
     `script-src 'self'${enDesarrollo ? " 'unsafe-inline'" : ''}`,
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    'font-src https://fonts.gstatic.com',
+    "style-src 'self' 'unsafe-inline'",
+    // Las dos woff2 salen del bundle, asi que 'self' alcanza. `data:` esta
+    // porque Vite puede incrustar un archivo chico en el CSS.
+    "font-src 'self' data:",
     "img-src 'self' data:",
     `connect-src 'self'${enDesarrollo ? ' ws://localhost:* http://localhost:*' : ''}`
   ].join('; ');
