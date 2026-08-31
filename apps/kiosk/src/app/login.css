@@ -1,0 +1,160 @@
+/* ============================================================================
+   LA PANTALLA DE ENTRADA.
+   Cromo de la aplicacion, como el fondo y los shells: se aduena de la ventana
+   porque ES la ventana. Ninguna vista tiene permitido hacer esto.
+
+   La forma es la del demo —logo, titulo, puntos, estado, teclado, pie—, con
+   los tokens de este proyecto. Lo que NO se porto: framer-motion, que traia
+   una libreria entera de animacion por una cascada de entrada (README 2).
+
+   Igual que en componentes.css, cada bloque declara sus perillas primero y
+   despues solo las consume. Ni un color literal: lo verifica check-tokens.
+   ============================================================================ */
+
+.login {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+/* El ancho vive aca y no en la tarjeta: .login centra con place-items, y un
+   hijo sin ancho propio se encoge a su contenido minimo. */
+.login-sacudon { width: min(384px, 100%); }
+/* La duracion la pone Login.tsx, que es quien tiene que apagar la bandera. */
+.login-sacudon[data-sacudir='si'] { animation: login-sacudir var(--login-sacudon) var(--curva); }
+@keyframes login-sacudir {
+  0%   { transform: translateX(0); }
+  20%  { transform: translateX(-10px); }
+  40%  { transform: translateX(9px); }
+  60%  { transform: translateX(-6px); }
+  80%  { transform: translateX(3px); }
+  100% { transform: translateX(0); }
+}
+/* Solo transform: es una de las dos propiedades que el compositor resuelve sin
+   volver a maquetar. Y quien no quiera movimiento no lo tiene. */
+@media (prefers-reduced-motion: reduce) {
+  .login-sacudon[data-sacudir='si'] { animation: none; }
+}
+
+.login-tarjeta {
+  /* La tecla no baja de 64px aunque la densidad de mostrador diga 38: 38 es el
+     minimo para un control de lista, no para un teclado que se usa a ciegas.
+     En kiosko manda --d-toque, que es mas grande todavia. */
+  --login-tecla: max(var(--d-toque), 64px);
+
+  border-radius: var(--r-flotante);
+  padding: 34px 30px 20px;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+}
+
+.login-logo {
+  width: 88px;
+  height: 88px;
+  user-select: none;
+}
+
+.login-titulo {
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: 0;      /* regla 5: sin tracking apretado */
+  color: var(--txt-fuerte);
+}
+
+/* --- Los puntos ----------------------------------------------------------
+   Circulos y no cuadrados: es la unica cosa de la pantalla que de verdad es un
+   punto, y asi se distingue de las casillas y badges, que llevan --r-ajustado. */
+.login-puntos {
+  display: flex;
+  gap: 13px;
+  margin: 4px 0;
+}
+.login-punto {
+  --punto-fondo: transparent;
+  --punto-borde: var(--bor-encuentro);
+
+  width: 15px;
+  height: 15px;
+  border-radius: var(--r-pastilla);
+  border: 1.5px solid var(--punto-borde);
+  background: var(--punto-fondo);
+  transition: background var(--t-rapido) var(--curva),
+              border-color var(--t-rapido) var(--curva);
+}
+.login-punto[data-lleno='si'] { --punto-fondo: var(--acc); --punto-borde: var(--acc); }
+/* Donde cae el proximo digito. Reemplaza al cursor que no hay, y no parpadea:
+   nada tiene que estar moviendose al lado de la caja. */
+.login-punto[data-activo='si'] { --punto-borde: var(--bor-foco); }
+
+/* El estado tine los puntos enteros: cuando el PIN falla o entra, el ojo ya
+   esta mirando ahi y no hay que buscar donde paso algo. */
+.login-puntos[data-estado='error'] .login-punto { --punto-borde: var(--err); }
+.login-puntos[data-estado='error'] .login-punto[data-lleno='si'] { --punto-fondo: var(--err); }
+.login-puntos[data-estado='ok'] .login-punto { --punto-borde: var(--ok); }
+.login-puntos[data-estado='ok'] .login-punto[data-lleno='si'] { --punto-fondo: var(--ok); }
+
+/* Alto fijo, y por eso el line-height tambien: si creciera con el texto, el
+   error empujaria el teclado y el dedo caeria en la tecla equivocada. */
+.login-estado {
+  margin: 0;
+  min-height: 32px;
+  line-height: 32px;
+  font-size: 14px;
+  text-align: center;
+  color: var(--txt-tenue);
+}
+.login-estado[data-estado='error'] { color: var(--err); }
+.login-estado[data-estado='ok']    { color: var(--ok); }
+
+/* --- El teclado ----------------------------------------------------------- */
+.login-teclado {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px;
+  width: 100%;
+}
+.login-tecla {
+  --tecla-fondo: var(--sup-panel);
+  --tecla-texto: var(--txt-fuerte);
+  --tecla-borde: var(--bor-sutil);
+
+  font-family: var(--fuente-titulo);
+  font-size: 23px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  height: var(--login-tecla);
+  border: 1px solid var(--tecla-borde);
+  border-radius: var(--r-control);
+  background: var(--tecla-fondo);
+  color: var(--tecla-texto);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background var(--t-rapido) var(--curva),
+              border-color var(--t-rapido) var(--curva);
+}
+.login-tecla:hover:not(:disabled) { --tecla-fondo: var(--sup-elevada); --tecla-borde: var(--bor-encuentro); }
+/* La respuesta al toque va en :active: es lo unico que confirma la pulsacion
+   cuando lo que aparece es un punto de 15px. */
+.login-tecla:active:not(:disabled) { --tecla-fondo: var(--acc-apagado); --tecla-borde: var(--acc); }
+.login-tecla:focus-visible { outline: 2px solid var(--bor-foco); outline-offset: 2px; }
+.login-tecla:disabled { opacity: 0.42; cursor: not-allowed; }
+/* Borrar no es un numero: sin caja, para que no compita con los digitos. */
+.login-tecla[data-forma='borrar'] {
+  --tecla-fondo: transparent;
+  --tecla-borde: transparent;
+  --tecla-texto: var(--txt-tenue);
+}
+.login-icono { display: inline-flex; width: 22px; height: 22px; }
+.login-icono svg { width: 100%; height: 100%; }
+
+.login-pie {
+  margin-top: 8px;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  color: var(--txt-tenue);
+}

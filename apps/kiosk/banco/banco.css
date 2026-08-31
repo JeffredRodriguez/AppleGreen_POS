@@ -32,6 +32,9 @@ body {
 .mando-grupo { display: grid; gap: 5px; }
 .mando-grupo > span { font-size: 12px; color: var(--txt-tenue); }
 .mando-opciones { display: flex; gap: 5px; flex-wrap: wrap; }
+/* El segundo mando, el del login, no es pegajoso: los dos estan en top: 0
+   y se apilarian uno encima del otro. */
+.mando-abajo { position: static; }
 
 /* --- Tipografia de la pagina ---------------------------------------------- */
 h1 {

@@ -147,6 +147,9 @@ codeKiosk/
 │        │  │  ├─ TipoShell.ts    # la interfaz que cumplen los dos
 │        │  │  ├─ ShellSidebar.tsx
 │        │  │  └─ ShellNotch.tsx  # el shell del kiosko futuro
+│        │  ├─ Login.tsx          # entrada por PIN: el PIN es la identidad
+│        │  ├─ pin.ts             # el teclado, sin React y con tests
+│        │  ├─ Fondo.tsx          # las capas del fondo, animadas
 │        │  ├─ navigation.ts      # las 6 vistas + gating por rol
 │        │  ├─ providers.tsx      # PowerSync, tema, error boundary
 │        │  └─ uploadHandlers.ts  # quién sube cada tipo de escritura
@@ -473,6 +476,16 @@ La misma matriz alimenta el gating de `navigation.ts` y las políticas RLS de Po
 tiene una sola celda en `—`; se conserva igual porque es la pieza que absorbe lo que viene:
 un tercer rol, o las sucursales, entran agregando filas y columnas, no cambiando código
 desparramado.
+
+**La pantalla de entrada no pregunta quién sos.** No hay lista de usuarios ni campo de
+nombre: se teclean **seis dígitos** —el mismo largo que el demo, la migración y la edge
+function— y `auth-pin` devuelve la persona y su rol. Un toque menos por turno y, de paso, la
+pantalla de login no publica quién trabaja en el local.
+
+Eso convierte una cosa en obligatoria: **los PIN son únicos entre empleados**, y Ajustes lo
+tiene que hacer cumplir al darlos de alta. Si dos personas comparten PIN, `applied_by` y
+`cancelled_by` apuntan a la persona equivocada — y ese rastro es todo el control que tiene el
+negocio. La pantalla vive en `app/Login.tsx`; en F0 es solo lo visual, sin auth.
 
 **Punto crítico de la sesión offline:** el motor de sync necesita un JWT válido, y estando
 sin red el token no se puede refrescar. Si vence durante el corte, al volver la red no

@@ -13,6 +13,7 @@ import { ShellNotch, ShellSidebar } from '../src/app/shells';
 import type { TipoShell } from '../src/app/shells';
 import type { ViewId } from '../src/app/navigation';
 import { Catalogo } from './Catalogo';
+import { LoginEjemplo } from './LoginEjemplo';
 import { VistaEjemplo } from './VistaEjemplo';
 
 // En ambito de modulo, no en un efecto: React corre los efectos de los HIJOS
@@ -31,7 +32,7 @@ const EJES: { eje: Eje; titulo: string; valores: string[] }[] = [
 ];
 
 export function Banco() {
-  const [modo, setModo] = useState<'catalogo' | 'shell'>('catalogo');
+  const [modo, setModo] = useState<'catalogo' | 'shell' | 'login'>('catalogo');
   const [shell, setShell] = useState<TipoShell>('sidebar');
   const [vista, setVista] = useState<ViewId>('take-order');
   const [exceso, setExceso] = useState<string | null>(null);
@@ -104,6 +105,9 @@ export function Banco() {
             <Boton variante={modo === 'shell' ? 'acento' : 'normal'} onClick={() => setModo('shell')}>
               shell
             </Boton>
+            <Boton variante={modo === 'login' ? 'acento' : 'normal'} onClick={() => setModo('login')}>
+              login
+            </Boton>
           </div>
         </div>
       </div>
@@ -116,6 +120,8 @@ export function Banco() {
 
       {modo === 'catalogo' ? (
         <Catalogo />
+      ) : modo === 'login' ? (
+        <LoginEjemplo />
       ) : (
         <Shell
           items={ITEMS_NAVEGACION}

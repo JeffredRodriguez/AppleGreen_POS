@@ -67,3 +67,12 @@ export const IconoAjustes = () => (
     <circle cx="16" cy="17" r="2.3" />
   </svg>
 );
+
+/* El octavo, y no es de navegacion: la tecla de borrar del teclado de PIN.
+   Es la forma que ya conoce cualquiera que haya usado un cajero. */
+export const IconoBorrar = () => (
+  <svg {...base}>
+    <path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9L3 12z" />
+    <path d="M12 9.5l5 5M17 9.5l-5 5" />
+  </svg>
+);
