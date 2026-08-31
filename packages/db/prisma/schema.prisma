@@ -1,0 +1,444 @@
+// ============================================================================
+// EL SCHEMA DE POSTGRES.
+//
+// Prisma vive SOLO en tiempo de desarrollo y solo para generar las migraciones
+// de Supabase (README 5.4). NO hay Prisma Client en runtime: empaquetar sus
+// binarios en Electron es un problema que no necesitamos tener. La app habla
+// con Postgres por PostgREST y por los RPC, y con la replica local por el motor
+// de sync.
+//
+// TODOS LOS MONTOS SON `Int` DE COLONES ENTEROS (README 5.15). Ni Decimal, ni
+// Float, ni numeric. El motor de sync solo ofrece text, integer y real como
+// tipos locales, y `real` es donde 0.1 + 0.2 !== 0.3: guardar dinero ahi
+// convierte `Σ pagos == total` en una comparacion aproximada y el arqueo falla
+// por un centimo que nadie puede explicar.
+//
+// LO QUE PRISMA NO SABE EXPRESAR y va a mano en la migracion:
+//   - el CHECK del signo de CashMovement.amount segun su kind
+//   - la columna generada CashShift.difference
+//   - el espejo SQL de businessDayOf() y su test de paridad
+// Estan marcados abajo con NOTA-SQL para que no se pierdan al regenerar.
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// --- Vocabulario cerrado (README 7) ----------------------------------------
+// Cerrado a proposito: un valor nuevo no es un dato curioso, es otra version
+// escribiendo en la misma base. El espejo en TypeScript esta en
+// @agk/core/schemas/vocabulary.ts.
+
+enum OrderSource {
+  kiosk
+  admin
+  web
+  app
+}
+
+enum OrderType {
+  dine_in
+  pickup
+  delivery
+}
+
+enum OrderStatus {
+  pending
+  preparing
+  ready
+  cancelled
+}
+
+enum PaymentMethod {
+  cash
+  sinpe
+  card
+}
+
+enum CashMovementKind {
+  add
+  drop
+  payout
+}
+
+enum DiscountKind {
+  amount
+  percent
+}
+
+enum DiscountReason {
+  // Los cuatro motivos tipificados. Texto libre no es contable.
+  x2x1     @map("2x1")
+  promo
+  cortesia
+  ajuste
+}
+
+enum Role {
+  owner
+  employee
+}
+
+// --- Catalogo ---------------------------------------------------------------
+// El catalogo NO es un agregado: cada producto se sincroniza suelto, y las
+// ediciones no se difieren offline (README 5.1).
+
+model Category {
+  id        String    @id @db.Uuid
+  name      String
+  sortOrder Int       @map("sort_order")
+  isActive  Boolean   @default(true) @map("is_active")
+  // Soft delete para que el borrado se PROPAGUE a la replica. Un DELETE duro
+  // nunca llega a un cliente que estaba desconectado (README 7).
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  products Product[]
+
+  @@index([sortOrder])
+  @@map("categories")
+}
+
+model Product {
+  id          String    @id @db.Uuid
+  categoryId  String    @map("category_id") @db.Uuid
+  name        String
+  /// Colones enteros.
+  price       Int
+  imageUrl    String?   @map("image_url")
+  isAvailable Boolean   @default(true) @map("is_available")
+  isActive    Boolean   @default(true) @map("is_active")
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  category      Category       @relation(fields: [categoryId], references: [id])
+  variantGroups VariantGroup[]
+  orderItems    OrderItem[]
+
+  @@index([categoryId])
+  @@map("products")
+}
+
+model VariantGroup {
+  id        String @id @db.Uuid
+  productId String @map("product_id") @db.Uuid
+  name      String
+  /// Cuantas se pueden elegir. min 1 = obligatorio.
+  min       Int
+  max       Int
+
+  product  Product   @relation(fields: [productId], references: [id])
+  variants Variant[]
+
+  @@index([productId])
+  @@map("variant_groups")
+}
+
+model Variant {
+  id         String @id @db.Uuid
+  groupId    String @map("group_id") @db.Uuid
+  name       String
+  /// Puede ser negativo: una variante "sin nada" que baja el precio.
+  priceDelta Int    @map("price_delta")
+
+  group VariantGroup @relation(fields: [groupId], references: [id])
+
+  @@index([groupId])
+  @@map("variants")
+}
+
+// --- Empleados --------------------------------------------------------------
+
+model Employee {
+  id       String  @id @db.Uuid
+  name     String
+  role     Role
+  /// Nunca el PIN. Y los PIN son UNICOS entre empleados (README 5.8): la
+  /// pantalla de entrada no pregunta quien sos, asi que dos personas con el
+  /// mismo PIN hacen que applied_by apunte a la equivocada. Lo hace cumplir
+  /// Ajustes al darlos de alta.
+  pinHash  String  @map("pin_hash")
+  isActive Boolean @default(true) @map("is_active")
+  // Un empleado no se borra, se desactiva: sus ordenes, turnos y descuentos
+  // siguen apuntando a el. Borrarlo dejaria meses de historial sin autor.
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  orders           Order[]              @relation("orderEmployee")
+  cancelledOrders  Order[]              @relation("orderCancelledBy")
+  discounts        OrderDiscount[]
+  openedShifts     CashShift[]          @relation("shiftOpenedBy")
+  closedShifts     CashShift[]          @relation("shiftClosedBy")
+  statusChanges    OrderStatusHistory[]
+
+  @@map("employees")
+}
+
+// --- Ordenes ----------------------------------------------------------------
+
+model Order {
+  /// UUID v7 generado por el CLIENTE antes de guardar. Es la clave de
+  /// idempotencia de todo INSERT: no cambia entre reintentos, asi que reenviar
+  /// no duplica la orden (README 5.17).
+  id String @id @db.Uuid
+
+  // No existe una columna `number`. El numero visible (K1-042) se arma con
+  // device_id + seq. Guardar ademas la cadena formateada seria un tercer dato
+  // que puede desincronizarse de los otros dos (README 7).
+  deviceId String @map("device_id")
+  seq      Int
+
+  orderSource  OrderSource @map("order_source")
+  orderType    OrderType   @map("order_type")
+  status       OrderStatus @default(pending)
+  customerName String?     @map("customer_name")
+
+  /// Colones enteros, los cuatro.
+  subtotal      Int
+  discountTotal Int @map("discount_total")
+  // Existe desde la primera migracion aunque hoy vaya en cero: el IVA ya viene
+  // dentro del precio. Agregarla despues es migrar todas las ordenes historicas.
+  taxTotal      Int @default(0) @map("tax_total")
+  total         Int
+
+  /// Columna MATERIALIZADA, no calculada al vuelo: los reportes agrupan por
+  /// ella con indice, y recalcular la zona horaria por fila hace que dos
+  /// consultas discrepen (README 7). NOTA-SQL: el trigger que la escribe usa el
+  /// espejo de businessDayOf().
+  /// `date` de verdad y no texto: los reportes ordenan y filtran por rango
+  /// sobre esta columna. En la replica local es texto 'YYYY-MM-DD', porque el
+  /// motor de sync solo tiene text/integer/real — esa diferencia la declara
+  /// check-parity, no se descubre en produccion.
+  businessDay DateTime @map("business_day") @db.Date
+
+  employeeId String  @map("employee_id") @db.Uuid
+  shiftId    String? @map("shift_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  /// El offset conocido del reloj al crear la orden. Nulo si la PC nunca se
+  /// conecto. Una PC con la pila del CMOS muerta arranca con el reloj horas
+  /// corrido y business_day queda mal escrito para siempre; con esto sellado,
+  /// esas ordenes se identifican y se recalculan (README 5.5).
+  clockOffsetMs Int? @map("clock_offset_ms")
+
+  /// El ticket serializado. Reimprimir una orden de hace un mes no puede
+  /// recalcular precios con el catalogo de hoy (README 5.7).
+  ticketDocument Json @map("ticket_document")
+
+  // Anulacion, no borrado (README 5.12).
+  cancelledBy  String? @map("cancelled_by") @db.Uuid
+  cancelReason String? @map("cancel_reason")
+
+  employee    Employee             @relation("orderEmployee", fields: [employeeId], references: [id])
+  cancelledByEmployee Employee?    @relation("orderCancelledBy", fields: [cancelledBy], references: [id])
+  shift       CashShift?           @relation(fields: [shiftId], references: [id])
+  items       OrderItem[]
+  payments    OrderPayment[]
+  discounts   OrderDiscount[]
+  history     OrderStatusHistory[]
+  movements   CashMovement[]
+
+  /// La unicidad global la da el prefijo de dispositivo, que se decide al
+  /// instalar y no cambia. Dos PC nunca colisionan porque nunca comparten
+  /// prefijo, no porque un candado las coordine (README 5.17).
+  @@unique([deviceId, businessDay, seq])
+  @@index([businessDay])
+  @@index([status])
+  @@index([shiftId])
+  @@map("orders")
+}
+
+model OrderItem {
+  id        String @id @db.Uuid
+  orderId   String @map("order_id") @db.Uuid
+  productId String @map("product_id") @db.Uuid
+  qty       Int
+  /// Colones enteros. El precio del MOMENTO de la venta, no el de hoy.
+  unitPrice Int    @map("unit_price")
+  /// Las variantes elegidas, con su nombre y delta congelados.
+  variantSelection Json   @map("variant_selection")
+  notes            String?
+  lineTotal        Int     @map("line_total")
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+/// Obligatoria, no opcional: una orden puede pagarse dividida entre efectivo y
+/// SINPE. Sin esta tabla el arqueo no se puede calcular, porque
+/// `expected_amount` necesita saber cuanto del total entro en efectivo. El RPC
+/// valida `Σ pagos == total` y rechaza con errcode 23514 si no cuadra
+/// (README 7 y 5.11).
+model OrderPayment {
+  id              String        @id @db.Uuid
+  orderId         String        @map("order_id") @db.Uuid
+  method          PaymentMethod
+  amount          Int
+  referenceNumber String?       @map("reference_number")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("order_payments")
+}
+
+model OrderDiscount {
+  id          String         @id @db.Uuid
+  orderId     String         @map("order_id") @db.Uuid
+  /// Nulo si el descuento es de la orden entera y no de una linea.
+  orderItemId String?        @map("order_item_id") @db.Uuid
+  kind        DiscountKind
+  /// El monto o el porcentaje tal como lo escribio el cajero, para explicarlo.
+  value       Int
+  reason      DiscountReason
+  /// El dato de verdad, ya redondeado. Nunca se guarda el porcentaje para
+  /// recalcularlo: recalcular es como dos consultas terminan discrepando.
+  amount      Int
+  /// El rastro. El control no es el permiso, es esto (README 5.8).
+  appliedBy   String         @map("applied_by") @db.Uuid
+  promotionId String?        @map("promotion_id") @db.Uuid
+
+  order     Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  appliedByEmployee Employee @relation(fields: [appliedBy], references: [id])
+  promotion Promotion? @relation(fields: [promotionId], references: [id])
+
+  @@index([orderId])
+  @@map("order_discounts")
+}
+
+/// Auditoria, no lujo: cuando el dueño pregunte por que una orden quedo en
+/// preparing cuarenta minutos, es la unica forma de responder (README 7).
+model OrderStatusHistory {
+  id        String      @id @db.Uuid
+  orderId   String      @map("order_id") @db.Uuid
+  status    OrderStatus
+  changedBy String      @map("changed_by") @db.Uuid
+  changedAt DateTime    @default(now()) @map("changed_at") @db.Timestamptz(6)
+
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [changedBy], references: [id])
+
+  @@index([orderId])
+  @@map("order_status_history")
+}
+
+// --- Promociones ------------------------------------------------------------
+
+model Promotion {
+  id        String    @id @db.Uuid
+  name      String
+  active    Boolean   @default(true)
+  startsAt  DateTime? @map("starts_at") @db.Timestamptz(6)
+  endsAt    DateTime? @map("ends_at") @db.Timestamptz(6)
+  /// 0 = domingo. "Solo martes" es [2].
+  daysOfWeek Int[]    @map("days_of_week")
+  /// 'HH:MM' en hora local del negocio.
+  startTime String?   @map("start_time")
+  endTime   String?   @map("end_time")
+  /// La evaluacion ordena por priority y desempata por id: el mismo carrito
+  /// produce siempre el mismo resultado, o dos cajeros ven totales distintos
+  /// por el mismo pedido (README 5.16).
+  priority  Int       @default(0)
+  stackable Boolean   @default(false)
+  /// PromotionRule, la union cerrada de @agk/core/promotions/types.ts.
+  rule      Json
+
+  discounts OrderDiscount[]
+
+  @@index([active, priority])
+  @@map("promotions")
+}
+
+// --- Caja -------------------------------------------------------------------
+
+model CashShift {
+  id               String    @id @db.Uuid
+  openedAt         DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
+  openedBy         String    @map("opened_by") @db.Uuid
+  openingAmount    Int       @map("opening_amount")
+  /// El desglose por denominacion con el que se abrio.
+  openingBreakdown Json      @map("opening_breakdown")
+
+  closedAt         DateTime? @map("closed_at") @db.Timestamptz(6)
+  closedBy         String?   @map("closed_by") @db.Uuid
+  countedAmount    Int?      @map("counted_amount")
+  expectedAmount   Int?      @map("expected_amount")
+  closingBreakdown Json?     @map("closing_breakdown")
+  cashSales        Int?      @map("cash_sales")
+  movementsTotal   Int?      @map("movements_total")
+
+  /// NOTA-SQL: columna GENERADA (`counted_amount - expected_amount`), no se
+  /// calcula en el cliente. Una sola definicion, imposible de desincronizar
+  /// (README 7). Prisma no sabe declararla: va a mano en la migracion.
+  difference Int?
+
+  openedByEmployee Employee  @relation("shiftOpenedBy", fields: [openedBy], references: [id])
+  closedByEmployee Employee? @relation("shiftClosedBy", fields: [closedBy], references: [id])
+  orders           Order[]
+  movements        CashMovement[]
+
+  @@index([openedAt])
+  @@map("cash_shifts")
+}
+
+model CashMovement {
+  id      String           @id @db.Uuid
+  shiftId String           @map("shift_id") @db.Uuid
+  kind    CashMovementKind
+  /// NOTA-SQL: el signo lo lleva el monto, garantizado por un CHECK: `add` es
+  /// positivo, `drop` y `payout` son negativos. Asi el total del turno es
+  /// sum(amount) y no un `case` por tipo repetido en cada consulta (README 7).
+  amount  Int
+  reason  String
+  /// La anulacion de una orden ya cobrada genera un payout con el monto
+  /// devuelto: el dinero que sale de la caja siempre deja rastro (README 5.12).
+  orderId String?          @map("order_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  shift CashShift @relation(fields: [shiftId], references: [id])
+  order Order?    @relation(fields: [orderId], references: [id])
+
+  @@index([shiftId])
+  @@map("cash_movements")
+}
+
+// --- La cola y el buzon -----------------------------------------------------
+
+/// LAS CLAVES DE IDEMPOTENCIA DE LOS UPDATE, y el buzon de rechazos.
+///
+/// En todo INSERT el `id` UUID v7 del cliente YA es la clave y no cambia entre
+/// reintentos; agregar un idempotency_key al lado seria un segundo
+/// identificador para lo mismo. Los UPDATE si necesitan clave propia porque no
+/// traen id nuevo: el cierre de turno y la adopcion de ordenes huerfanas
+/// (README 7 y 5.6).
+///
+/// VA DESDE LA PRIMERA MIGRACION: agregarla despues obliga a inventar claves
+/// para el historico.
+model SyncOperation {
+  id       String @id @db.Uuid
+  kind     String
+  targetId String @map("target_id") @db.Uuid
+  payload  Json
+  attempts Int    @default(0)
+
+  appliedAt  DateTime? @map("applied_at") @db.Timestamptz(6)
+  /// Tras N intentos con error PERMANENTE —no de red— el elemento sale de la
+  /// cola y queda aca entero, con su motivo. Descartar es perder una venta sin
+  /// que nadie se entere; reintentar para siempre es una cola que nunca vacia
+  /// (README 5.11).
+  rejectedAt DateTime? @map("rejected_at") @db.Timestamptz(6)
+  rejection  Json?
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([kind, targetId])
+  @@index([rejectedAt])
+  @@map("sync_operations")
+}
