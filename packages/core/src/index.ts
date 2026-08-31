@@ -19,5 +19,67 @@ export type { Colones, LineaCobrable, TotalesDeOrden } from './money.js';
 
 export { BUSINESS_DAY_CUTOFF_HOUR, BUSINESS_TZ, businessDayOf } from './time.js';
 
-export { AREAS, CAPABILITIES, ROLES, areasFor, can, canSee } from './roles.js';
+export { AREAS, CAPABILITIES, ROLES, areasFor, can, canSee, isRole } from './roles.js';
 export type { Area, Capability, Role } from './roles.js';
+
+export { ORDER_STATUSES, canTransition, nextStatuses } from './transitions.js';
+export type { OrderStatus } from './transitions.js';
+
+// --- Contratos que se congelan en F1 aunque se usen despues ----------------
+// El puerto de impresion (5.7) y el tipo de promocion (9): sin ellos, B y C
+// esperan a que A termine para escribir sus pantallas.
+export { PAPER_WIDTHS } from './printing/TicketDocument.js';
+export type {
+  PaperWidth,
+  TicketDiscount,
+  TicketDocument,
+  TicketLine,
+  TicketPayment
+} from './printing/TicketDocument.js';
+export type { PrintResult, PrinterPort } from './printing/PrinterPort.js';
+
+export type {
+  ApplyPromotions,
+  Promotion,
+  PromotionCartLine,
+  PromotionRule,
+  ResolvedDiscount,
+  Scope
+} from './promotions/types.js';
+
+// --- Zod en toda frontera (README 11) --------------------------------------
+export {
+  CASH_MOVEMENT_KINDS,
+  DISCOUNT_KINDS,
+  DISCOUNT_REASONS,
+  ORDER_SOURCES,
+  ORDER_TYPES,
+  PAYMENT_METHODS,
+  businessDaySchema,
+  cashMovementKindSchema,
+  colonesPositivosSchema,
+  colonesSchema,
+  discountKindSchema,
+  discountReasonSchema,
+  idSchema,
+  instanteSchema,
+  orderSourceSchema,
+  orderStatusSchema,
+  orderTypeSchema,
+  paymentMethodSchema,
+  roleSchema
+} from './schemas/vocabulary.js';
+
+export {
+  createOrderPayloadSchema,
+  orderDiscountSchema,
+  orderItemSchema,
+  orderPaymentSchema,
+  variantSelectionSchema
+} from './schemas/order.js';
+export type {
+  CreateOrderPayload,
+  OrderDiscountPayload,
+  OrderItemPayload,
+  OrderPaymentPayload
+} from './schemas/order.js';

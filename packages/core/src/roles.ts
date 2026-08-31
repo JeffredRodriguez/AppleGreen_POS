@@ -72,19 +72,19 @@ const SOLO_DEL_DUENO: readonly Capability[] = ['manage-employees', 'change-any-p
  * ya lo impide en TypeScript; esta funcion existe para el rol que llega de la
  * base de datos o de un JWT, donde el tipo no garantiza nada.
  */
-function esRolConocido(role: string): role is Role {
+export function isRole(role: string): role is Role {
   return (ROLES as readonly string[]).includes(role);
 }
 
 /** Si el rol puede entrar a un area. Hoy los dos entran a todas. */
 export function canSee(role: string, area: string): boolean {
-  if (!esRolConocido(role)) return false;
+  if (!isRole(role)) return false;
   return (AREAS as readonly string[]).includes(area);
 }
 
 /** Si el rol puede ejecutar una accion. */
 export function can(role: string, capability: string): boolean {
-  if (!esRolConocido(role)) return false;
+  if (!isRole(role)) return false;
   if (!(CAPABILITIES as readonly string[]).includes(capability)) return false;
   if ((SOLO_DEL_DUENO as readonly string[]).includes(capability)) return role === 'owner';
   return true;

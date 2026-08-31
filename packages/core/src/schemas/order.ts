@@ -1,0 +1,152 @@
+/**
+ * LA ORDEN, COMO CONTRATO.
+ *
+ * Una orden es `Order + OrderItems + pagos + descuentos`, y se escribe COMPLETA
+ * O NO SE ESCRIBE (README 5.1): una transaccion en SQLite, un solo RPC
+ * `create_order(payload jsonb)` en el servidor. Nunca una cabecera insertada y
+ * despues N lineas — un corte de red a la mitad deja una orden fantasma sin
+ * lineas, y no hay forma limpia de detectarla ni de repararla despues.
+ *
+ * Este schema ES ese payload. El mismo archivo valida los dos lados.
+ *
+ * LOS INVARIANTES VIVEN ACA ABAJO, no solo en el RPC. Una orden que el servidor
+ * va a rechazar se encola igual, se reintenta para siempre y nunca llega: es
+ * una venta cobrada que solo existe en esa PC (README 5.11). Validando antes de
+ * encolar, la orden invalida no se crea y el error aparece en el mostrador, en
+ * el momento, cuando todavia se puede corregir.
+ */
+import { z } from 'zod';
+import { paymentsBalance } from '../money.js';
+import {
+  businessDaySchema,
+  colonesPositivosSchema,
+  colonesSchema,
+  discountKindSchema,
+  discountReasonSchema,
+  idSchema,
+  instanteSchema,
+  orderSourceSchema,
+  orderStatusSchema,
+  orderTypeSchema,
+  paymentMethodSchema
+} from './vocabulary.js';
+
+/** Lo que el cajero eligio en los grupos de variantes de un producto. */
+export const variantSelectionSchema = z.array(
+  z.object({
+    groupId: idSchema,
+    variantId: idSchema,
+    /** El nombre tal como se vendio: el catalogo puede renombrarse despues. */
+    name: z.string().min(1),
+    priceDelta: colonesSchema
+  })
+);
+
+export const orderItemSchema = z.object({
+  id: idSchema,
+  productId: idSchema,
+  qty: z.int().positive(),
+  unitPrice: colonesPositivosSchema,
+  variantSelection: variantSelectionSchema,
+  notes: z.string().optional(),
+  lineTotal: colonesPositivosSchema
+});
+
+export const orderPaymentSchema = z.object({
+  id: idSchema,
+  method: paymentMethodSchema,
+  amount: colonesPositivosSchema,
+  referenceNumber: z.string().optional()
+});
+
+export const orderDiscountSchema = z.object({
+  id: idSchema,
+  /** Nulo si el descuento es de la orden entera y no de una linea. */
+  orderItemId: idSchema.optional(),
+  kind: discountKindSchema,
+  /** El monto o el porcentaje tal como lo escribio el cajero, para explicarlo. */
+  value: z.number(),
+  reason: discountReasonSchema,
+  /** El dato de verdad, ya redondeado a colones enteros (README 5.15). */
+  amount: colonesPositivosSchema,
+  /** El rastro. Es todo el control que tiene el negocio (README 5.8). */
+  appliedBy: idSchema,
+  promotionId: idSchema.optional()
+});
+
+const ordenBase = z.object({
+  /** UUID v7 generado por el cliente: ES la clave de idempotencia (README 5.17). */
+  id: idSchema,
+  /**
+   * El numero visible se arma con device_id + seq; no existe una columna
+   * `number` (README 7). El consecutivo lo asigna el cliente en local, porque
+   * un numero que llega cuando responde el servidor no sirve para llamar a
+   * alguien que espera en el mostrador.
+   */
+  deviceId: z.string().min(1),
+  seq: z.int().positive(),
+
+  orderSource: orderSourceSchema,
+  orderType: orderTypeSchema,
+  status: orderStatusSchema,
+  customerName: z.string().optional(),
+
+  subtotal: colonesPositivosSchema,
+  discountTotal: colonesPositivosSchema,
+  taxTotal: z.literal(0),
+  total: colonesPositivosSchema,
+
+  businessDay: businessDaySchema,
+  employeeId: idSchema,
+  shiftId: idSchema.optional(),
+  createdAt: instanteSchema,
+  /**
+   * El offset conocido del reloj, sellado en la orden. Nulo si la PC nunca se
+   * conecto. Cuesta una columna y resuelve el caso que duele: una PC con la
+   * pila del CMOS muerta arranca con el reloj horas corrido y `business_day`
+   * queda mal escrito para siempre. Con el offset sellado, esas ordenes se
+   * identifican y se recalculan; sin el, no hay forma de saber cuales estaban
+   * mal (README 5.5).
+   */
+  clockOffsetMs: z.int().nullable().optional(),
+
+  items: z.array(orderItemSchema).min(1),
+  payments: z.array(orderPaymentSchema),
+  discounts: z.array(orderDiscountSchema)
+});
+
+/**
+ * Los invariantes que se comprueban de los dos lados.
+ *
+ * Son los numeros 1 y 2 de la lista corta de TESTING: lo que no se recorta ni
+ * aunque haya que recortar.
+ */
+export const createOrderPayloadSchema = ordenBase
+  .refine((o) => o.items.reduce((s, i) => s + i.lineTotal, 0) === o.subtotal, {
+    message: 'subtotal no es la suma de los line_total',
+    path: ['subtotal']
+  })
+  .refine((o) => o.discounts.reduce((s, d) => s + d.amount, 0) === o.discountTotal, {
+    message: 'discount_total no es la suma de los OrderDiscount.amount',
+    path: ['discountTotal']
+  })
+  .refine((o) => o.subtotal - o.discountTotal === o.total, {
+    message: 'total no es subtotal menos discount_total',
+    path: ['total']
+  })
+  .refine(
+    (o) =>
+      // Una orden anulada pudo no llegar a cobrarse; el resto tiene que cuadrar
+      // EXACTO, que es todo el punto de guardar el dinero como entero.
+      o.status === 'cancelled' ||
+      paymentsBalance(
+        o.payments.map((p) => p.amount),
+        o.total
+      ),
+    { message: 'la suma de los pagos no da el total', path: ['payments'] }
+  );
+
+export type CreateOrderPayload = z.infer<typeof createOrderPayloadSchema>;
+export type OrderItemPayload = z.infer<typeof orderItemSchema>;
+export type OrderPaymentPayload = z.infer<typeof orderPaymentSchema>;
+export type OrderDiscountPayload = z.infer<typeof orderDiscountSchema>;
