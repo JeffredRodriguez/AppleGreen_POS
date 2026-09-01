@@ -38,13 +38,49 @@ interface Empleado {
   pinHash: string;
 }
 
-const json = (cuerpo: unknown, status: number) =>
-  new Response(JSON.stringify(cuerpo), {
-    status,
-    headers: { 'Content-Type': 'application/json' }
-  });
+/**
+ * CORS, con lista blanca y no con `*`.
+ *
+ * Hace falta porque quien llama es un navegador: el renderer de Electron. En
+ * desarrollo su origen es localhost; empaquetado, la pagina se sirve por
+ * file:// y el navegador manda `Origin: null`.
+ *
+ * No se abre a todo el mundo. Con `*`, una pagina cualquiera podria probar PIN
+ * desde el navegador de un visitante — usando SU direccion IP, que es
+ * justamente contra lo que cuenta el freno. Nadie mas que la app tiene motivo
+ * para llamar aca.
+ */
+function origenPermitido(origen: string | null): string | null {
+  if (origen === null || origen === 'null') return 'null';
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origen)) return origen;
+  return null;
+}
+
+const cabecerasCors = (origen: string | null): Record<string, string> => {
+  const permitido = origenPermitido(origen);
+  if (permitido === null) return {};
+  return {
+    'Access-Control-Allow-Origin': permitido,
+    'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin'
+  };
+};
 
 Deno.serve(async (req: Request) => {
+  const cors = cabecerasCors(req.headers.get('Origin'));
+
+  const json = (cuerpo: unknown, status: number) =>
+    new Response(JSON.stringify(cuerpo), {
+      status,
+      headers: { 'Content-Type': 'application/json', ...cors }
+    });
+
+  // El preflight va ANTES del chequeo de metodo: un OPTIONS que devuelve 405 es
+  // exactamente lo que hacia que el navegador ni intentara el POST.
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+
   if (req.method !== 'POST') return json({ error: 'metodo' }, 405);
 
   const url = Deno.env.get('SUPABASE_URL');
