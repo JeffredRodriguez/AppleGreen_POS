@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { BrowserWindow, app, crashReporter, ipcMain, session, shell } from 'electron';
+import { entrar, salir } from '../auth/entrar.js';
 
 /**
  * El proceso principal.
@@ -31,6 +32,17 @@ if (!app.requestSingleInstanceLock()) {
 /** La version sale de package.json, que es lo que se publica. Nunca de una
     constante en la UI, que se olvida de actualizar. */
 ipcMain.handle('app:version', () => app.getVersion());
+
+// El login vive en el main y no en el renderer por tres razones: la sesion se
+// guarda con safeStorage, que solo existe aca; el fetch no pasa por CORS ni por
+// el sandbox; y el PIN no queda dando vueltas en el proceso que carga codigo de
+// la red. El renderer manda seis digitos y recibe un nombre y un rol.
+ipcMain.handle('auth:entrar', (_evento, pin: unknown) =>
+  typeof pin === 'string' ? entrar(pin) : { ok: false, error: 'pin-incorrecto' }
+);
+ipcMain.handle('auth:salir', () => {
+  salir();
+});
 
 function crearVentana(): void {
   const ventana = new BrowserWindow({

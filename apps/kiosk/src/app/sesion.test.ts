@@ -1,30 +1,95 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { entrarConPin } from './sesion.js';
+import { ErrorDeLogin, entrarConPin } from './sesion.js';
 
 /**
- * Que el placeholder de verdad se niegue a correr empaquetado.
- *
- * Sin este test, el `if (import.meta.env.PROD)` es una linea que nadie ejecuto
- * nunca — y una proteccion que nadie probo es una que no existe. Es el mismo
- * criterio que los guardias de CI, que se prueban contra violaciones a
- * proposito.
+ * El lado de la PANTALLA del login. Lo que verifica el PIN vive en el proceso
+ * principal; aca se prueba que el renderer no se invente una sesion, que valide
+ * lo que cruza el IPC, y que traduzca cada clase de error a algo que se pueda
+ * leer en un mostrador.
  */
-describe('la puerta de entrada', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
+const conPuente = (respuesta: unknown): void => {
+  (globalThis as { agk?: unknown }).agk = {
+    entrar: () => Promise.resolve(respuesta),
+    salir: () => Promise.resolve()
+  };
+};
+
+afterEach(() => {
+  delete (globalThis as { agk?: unknown }).agk;
+  vi.restoreAllMocks();
+});
+
+describe('sin proceso principal detras', () => {
+  it('NO inventa una sesion', async () => {
+    // Antes devolvia "Sesion sin verificar" y dejaba entrar con cualquier cosa.
+    // Eso era correcto en F0, cuando no habia con que verificar; ahora que
+    // auth-pin existe, dejar pasar seria un agujero.
+    await expect(entrarConPin('483920')).rejects.toBeInstanceOf(ErrorDeLogin);
   });
 
-  it('en desarrollo deja pasar: es lo visual de F0', async () => {
-    await expect(entrarConPin('123456')).resolves.toMatchObject({ rol: 'employee' });
+  it('dice que hace falta la aplicacion de escritorio', async () => {
+    await expect(entrarConPin('483920')).rejects.toThrow(/escritorio/i);
+  });
+});
+
+describe('cuando el main contesta', () => {
+  it('devuelve el nombre y el rol', async () => {
+    conPuente({ ok: true, via: 'red', nombre: 'Jafet Duarte', rol: 'owner' });
+
+    await expect(entrarConPin('483920')).resolves.toEqual({
+      nombre: 'Jafet Duarte',
+      rol: 'owner',
+      sinRed: false
+    });
   });
 
-  it('el nombre dice en la cara que no se verifico nada', async () => {
-    const sesion = await entrarConPin('123456');
-    expect(sesion.nombre).toMatch(/sin verificar/i);
+  it('marca cuando se entro sin internet', async () => {
+    conPuente({ ok: true, via: 'local', nombre: 'Jafet Duarte', rol: 'owner' });
+
+    await expect(entrarConPin('483920')).resolves.toMatchObject({ sinRed: true });
+  });
+});
+
+describe('cada error dice que hacer', () => {
+  it('PIN incorrecto invita a reintentar', async () => {
+    conPuente({ ok: false, error: 'pin-incorrecto' });
+
+    await expect(entrarConPin('000000')).rejects.toThrow(/probá de nuevo/i);
   });
 
-  it('empaquetada, se niega a existir', async () => {
-    vi.stubEnv('PROD', true);
-    await expect(entrarConPin('123456')).rejects.toThrow(/auth-pin/);
+  it('demasiados intentos NO dice que el PIN este mal', async () => {
+    conPuente({ ok: false, error: 'demasiados-intentos' });
+
+    // Decirle "PIN incorrecto" a alguien frenado lo manda a probar otros PIN
+    // suyos que tampoco van a entrar.
+    await expect(entrarConPin('483920')).rejects.toThrow(/esperá/i);
+  });
+
+  it('una PC que nunca se conecto lo dice, en vez de culpar al PIN', async () => {
+    conPuente({ ok: false, error: 'sin-datos-locales' });
+
+    await expect(entrarConPin('483920')).rejects.toThrow(/internet la primera vez/i);
+  });
+});
+
+describe('lo que cruza el IPC se valida', () => {
+  it('rechaza una respuesta con forma inesperada', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    conPuente({ entro: 'si' });
+
+    await expect(entrarConPin('483920')).rejects.toBeInstanceOf(ErrorDeLogin);
+  });
+
+  it('rechaza un ok:true sin nombre, en vez de mostrar undefined', async () => {
+    conPuente({ ok: true, via: 'red' });
+
+    await expect(entrarConPin('483920')).rejects.toBeInstanceOf(ErrorDeLogin);
+  });
+
+  it('rechaza un rol que no esta en la matriz', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    conPuente({ ok: true, via: 'red', nombre: 'X', rol: 'supervisor' });
+
+    await expect(entrarConPin('483920')).rejects.toBeInstanceOf(ErrorDeLogin);
   });
 });

@@ -35,7 +35,7 @@ const EJES: { eje: Eje; titulo: string; valores: string[] }[] = [
 
 /* Largo a proposito: lo que revienta una barra no es 'Ana', es el nombre
    completo de alguien que se dio de alta escribiendolo entero. */
-const SESION_DE_MUESTRA: Sesion = { nombre: 'María Fernanda Rojas', rol: 'owner' };
+const SESION_DE_MUESTRA: Sesion = { nombre: 'María Fernanda Rojas', rol: 'owner', sinRed: false };
 
 export function Banco() {
   const [modo, setModo] = useState<'catalogo' | 'shell' | 'login'>('catalogo');

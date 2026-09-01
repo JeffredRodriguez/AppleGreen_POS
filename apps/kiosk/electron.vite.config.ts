@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
+import { loadEnv } from 'vite';
 import type { Plugin } from 'vite';
 
 const aqui = (r: string) => fileURLToPath(new URL(r, import.meta.url));
@@ -58,9 +59,35 @@ const politicaEnElHtml = (): Plugin => ({
  * El alias del kit apunta al CODIGO FUENTE y no a un dist, igual que en las
  * otras dos configs: lo que se ejecuta es lo que hay en el archivo.
  */
+/**
+ * La URL y la anon key entran al proceso principal en tiempo de build.
+ *
+ * No es un descuido de seguridad: la anon key NO es un secreto y esta pensada
+ * para viajar dentro del instalador — lo dice el .env.example y lo sostiene el
+ * README 5.11. Lo que protege los datos es RLS, no que la llave sea dificil de
+ * ver; con ella en la mano igual no se puede insertar un pago suelto.
+ *
+ * El prefijo vacio en loadEnv es a proposito: el .env del proyecto ya usa
+ * SUPABASE_URL a secas, compartido con los scripts del spike y con el CLI.
+ * Renombrarlas a MAIN_VITE_* solo para complacer al bundler seria cambiar tres
+ * lugares para no tocar uno.
+ */
+const entorno = loadEnv(process.env['NODE_ENV'] ?? 'development', aqui('../..'), '');
+
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    // @agk/core queda EXCLUIDO del externalize: es codigo fuente del workspace,
+    // no un paquete de node_modules con su dist. Externalizado, el main
+    // empaquetado intentaria resolver un import que no existe y reventaria al
+    // arrancar — con el login adentro, que es lo peor que puede fallar.
+    plugins: [externalizeDepsPlugin({ exclude: ['@agk/core'] })],
+    resolve: {
+      alias: { '@agk/core': aqui('../../packages/core/src/index.ts') }
+    },
+    define: {
+      'process.env.SUPABASE_URL': JSON.stringify(entorno['SUPABASE_URL'] ?? ''),
+      'process.env.SUPABASE_ANON_KEY': JSON.stringify(entorno['SUPABASE_ANON_KEY'] ?? '')
+    },
     build: { lib: { entry: aqui('./electron/main/index.ts') } }
   },
   preload: {

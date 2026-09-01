@@ -1,38 +1,84 @@
 /**
- * El costuron donde entra la autenticacion de verdad.
+ * LA SESION, DEL LADO DE LA PANTALLA.
  *
- * Hoy NO verifica nada. La pantalla de entrada es lo visual de F0; quien
- * decide si un PIN sirve es la edge function `auth-pin`, con `offlineAuth.ts`
- * detras para el caso sin red, y las dos llegan en F1 (README 5.8).
+ * Ya no hay costuron: el login verifica de verdad. Los seis digitos cruzan el
+ * IPC, el proceso principal decide contra `auth-pin` o —si no hay red— contra
+ * la foto local, y de vuelta llegan un nombre y un rol.
  *
- * Que esto sea un archivo aparte y no tres lineas dentro de App.tsx es
- * deliberado: cuando llegue F1, lo que cambia es este archivo y nada mas.
+ * EL TOKEN NUNCA LLEGA HASTA ACA. Se queda en el main, cifrado con safeStorage
+ * (README 5.8). El renderer es lo unico que carga codigo de la red, y un
+ * refresh token de larga vida no tiene nada que hacer en ese proceso.
+ *
+ * Los textos que ve el empleado se deciden aca y no en el main, que emite
+ * clases de error (README 11).
  */
+import { z } from 'zod';
 
 export interface Sesion {
   nombre: string;
   rol: 'owner' | 'employee';
+  /** Si se entro sin internet. La pantalla lo dice; no cambia lo que se puede hacer. */
+  sinRed: boolean;
 }
 
-/**
- * El nombre dice lo que es. Se muestra en el shell a proposito: mientras
- * aparezca en pantalla, nadie puede creer que el login ya funciona.
- */
-const SESION_SIN_VERIFICAR: Sesion = { nombre: 'Sesión sin verificar', rol: 'employee' };
+const Resultado = z.object({
+  ok: z.boolean(),
+  via: z.enum(['red', 'local']).optional(),
+  nombre: z.string().optional(),
+  rol: z.enum(['owner', 'employee']).optional(),
+  error: z
+    .enum(['pin-incorrecto', 'demasiados-intentos', 'sin-datos-locales', 'configuracion'])
+    .optional()
+});
 
-/**
- * Acepta cualquier PIN, y **se niega a existir en una build de produccion**.
- *
- * Un placeholder que solo esta documentado se olvida; uno que rompe el arranque
- * si alguien empaqueta la app, no. Es la misma idea que los guardias de CI: la
- * regla que depende de que alguien se acuerde se viola en la tercera semana.
- */
+/** El texto para el mostrador. Corto, y dice que hacer. */
+const MENSAJE: Record<string, string> = {
+  'pin-incorrecto': 'PIN incorrecto. Probá de nuevo.',
+  'demasiados-intentos': 'Demasiados intentos. Esperá un momento.',
+  'sin-datos-locales': 'Esta PC nunca se conectó. Necesita internet la primera vez.',
+  configuracion: 'Falta configurar el servidor. Avisá a soporte.'
+};
+
+interface PuenteAuth {
+  entrar: (pin: string) => Promise<unknown>;
+  salir: () => Promise<unknown>;
+}
+
+function puenteAuth(): PuenteAuth | undefined {
+  const enGlobal = (globalThis as { agk?: unknown }).agk;
+  if (typeof enGlobal !== 'object' || enGlobal === null) return undefined;
+  if (typeof (enGlobal as PuenteAuth).entrar !== 'function') return undefined;
+  return enGlobal as PuenteAuth;
+}
+
+export class ErrorDeLogin extends Error {}
+
 export async function entrarConPin(pin: string): Promise<Sesion> {
-  if (import.meta.env.PROD) {
-    throw new Error(
-      'El login todavia no verifica nada. auth-pin y offlineAuth llegan en F1 (README 5.8).'
-    );
+  const puente = puenteAuth();
+
+  if (puente === undefined) {
+    // `pnpm app` corre el renderer en un navegador, sin proceso principal
+    // detras. No hay donde guardar una sesion ni con que verificar un PIN, asi
+    // que NO se inventa una: antes esto devolvia "Sesion sin verificar" y
+    // dejaba entrar con cualquier cosa, que es justo lo que hay que evitar
+    // ahora que el login existe de verdad.
+    throw new ErrorDeLogin('El login necesita la aplicación de escritorio. Usá pnpm dev.');
   }
-  if (pin.length === 0) throw new Error('PIN vacio');
-  return SESION_SIN_VERIFICAR;
+
+  const leido = Resultado.safeParse(await puente.entrar(pin));
+  if (!leido.success) {
+    console.error('[auth] el proceso principal devolvió algo inesperado', leido.error);
+    throw new ErrorDeLogin('No se pudo verificar el PIN.');
+  }
+
+  const r = leido.data;
+  if (!r.ok || r.nombre === undefined || r.rol === undefined) {
+    throw new ErrorDeLogin(MENSAJE[r.error ?? ''] ?? 'No se pudo verificar el PIN.');
+  }
+
+  return { nombre: r.nombre, rol: r.rol, sinRed: r.via === 'local' };
+}
+
+export async function salirDeLaSesion(): Promise<void> {
+  await puenteAuth()?.salir();
 }

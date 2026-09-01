@@ -8,7 +8,7 @@ import { VistaPendiente } from './VistaPendiente.js';
 import { ITEMS_NAVEGACION } from './itemsNavegacion.js';
 import { ShellSidebar } from './shells/index.js';
 import { versionDeLaApp } from './puente.js';
-import { entrarConPin } from './sesion.js';
+import { ErrorDeLogin, entrarConPin, salirDeLaSesion } from './sesion.js';
 import type { Sesion } from './sesion.js';
 import type { ViewId } from './navigation.js';
 
@@ -82,15 +82,24 @@ export function App() {
         // login que falla por una razon nueva se ve igual que uno con el PIN
         // equivocado, y no hay por donde empezar a mirar.
         console.error('[auth] el login falló', causa);
-        setError('PIN incorrecto. Probá de nuevo.');
+        // El texto lo trae sesion.ts, que es quien conoce las clases de error
+        // que emite el main. Poner "PIN incorrecto" fijo aca haria que una PC
+        // sin conexion o una IP frenada dijeran que el PIN esta mal.
+        setError(
+          causa instanceof ErrorDeLogin ? causa.message : 'No se pudo verificar el PIN.'
+        );
       })
       .finally(() => setOcupado(false));
   };
 
   const salir = () => {
+    // Primero la pantalla y despues el borrado: que el archivo de sesion tarde
+    // en irse no puede dejar a alguien mirando la caja de otro.
     setSesion(null);
     setAceptado(false);
+    setError('');
     setVista(VISTA_INICIAL);
+    void salirDeLaSesion();
   };
 
   const etiqueta = ITEMS_NAVEGACION.find((i) => i.id === vista)?.etiqueta ?? vista;

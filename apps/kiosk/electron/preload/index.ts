@@ -15,5 +15,12 @@ import { contextBridge, ipcRenderer } from 'electron';
  */
 contextBridge.exposeInMainWorld('agk', {
   /** La version que se publica en GitHub Releases. Nunca se escribe en la UI. */
-  version: (): Promise<unknown> => ipcRenderer.invoke('app:version')
+  version: (): Promise<unknown> => ipcRenderer.invoke('app:version'),
+
+  /**
+   * Seis digitos entran, un nombre y un rol salen. El PIN no se guarda de este
+   * lado, y el token de sesion NUNCA cruza: se queda en el main, cifrado.
+   */
+  entrar: (pin: string): Promise<unknown> => ipcRenderer.invoke('auth:entrar', pin),
+  salir: (): Promise<unknown> => ipcRenderer.invoke('auth:salir')
 });
