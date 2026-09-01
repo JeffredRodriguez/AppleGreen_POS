@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { COLUMNAS, TABLAS_SOLO_DEL_SERVIDOR } from './appSchema.js';
+import { AppSchema, COLUMNAS, TABLAS_SOLO_DEL_SERVIDOR } from './appSchema.js';
 import { leerSchemaPrisma } from './prismaSchema.js';
 import type { ColumnaPostgres } from './prismaSchema.js';
 
@@ -70,6 +70,33 @@ const COLUMNAS_DE_DINERO = new Set([
   'movements_total',
   'difference'
 ]);
+
+describe('el AppSchema se construye de verdad', () => {
+  // Los chequeos de abajo leen COLUMNAS, que es un objeto plano y siempre se
+  // deja leer. Construir el Schema del motor es otra cosa: un nombre de columna
+  // que el SDK rechace, o un cambio de su API, revienta ACA — y sin este test
+  // reventaria al arrancar la app en el mostrador, que es el peor lugar.
+  it('el SDK acepta las catorce tablas', () => {
+    expect(AppSchema).toBeDefined();
+    expect(Object.keys(COLUMNAS)).toHaveLength(14);
+  });
+
+  it('ninguna tabla declara `id`: el motor lo da por sentado', () => {
+    const conId = Object.entries(COLUMNAS)
+      .filter(([, cols]) => 'id' in cols)
+      .map(([t]) => t);
+
+    expect(conId).toEqual([]);
+  });
+
+  it('ninguna tabla queda sin columnas', () => {
+    const vacias = Object.entries(COLUMNAS)
+      .filter(([, cols]) => Object.keys(cols).length === 0)
+      .map(([t]) => t);
+
+    expect(vacias).toEqual([]);
+  });
+});
 
 describe('toda tabla de Postgres existe en la replica', () => {
   it('no falta ninguna, salvo las declaradas como solo del servidor', () => {
