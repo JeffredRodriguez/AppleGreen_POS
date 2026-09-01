@@ -149,7 +149,11 @@ export class ConectorDeSync implements PowerSyncBackendConnector {
           // vienen detras (README 5.11).
           rechazos.push({
             operacion: { op: 'PUT', table: trabajo.tabla, id: trabajo.id },
-            motivo: `el servidor la rechazo con ${respuesta.status}: ${cuerpo.slice(0, 300)}`
+            motivo: `el servidor la rechazo con ${respuesta.status}: ${cuerpo.slice(0, 300)}`,
+            // CON LA CARGA. La orden salio de la cola rearmada en un agregado;
+            // si aca solo fuera el id, no quedaria en ninguna parte y el buzon
+            // no podria hacer lo unico que existe para hacer.
+            rpc: { funcion: trabajo.funcion, payload: trabajo.payload }
           });
           continue;
         }

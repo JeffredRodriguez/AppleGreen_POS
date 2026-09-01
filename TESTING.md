@@ -432,7 +432,15 @@ El buzón de rechazos (§5.11):
 ✓ un rechazo se puede reintentar a mano y llega
 ✓ la reconciliación reporta el buzón no vacío
 ✓ nada se descarta jamás en silencio
+✓ un rechazo irrecuperable se puede descartar A MANO, con el motivo escrito
 ```
+
+El último se agregó al construir el día simulado, y por una razón dura: sin él el buzón es una
+**puerta de una sola dirección**. Un rechazo que no se puede reenviar —una orden cuya carga no
+quedó guardada, un dato que ya no tiene arreglo— deja la reconciliación en "no cuadra" para
+siempre, y a la semana nadie mira el informe. Es la misma "cola que nunca vacía" del §5.11,
+movida de lugar. Descartar **con ruido** —una persona, a propósito, con el motivo guardado junto
+al rechazo original— es otra cosa que descartar en silencio.
 
 Y la validación local, que es lo que hace que el buzón casi nunca se use:
 
@@ -524,6 +532,16 @@ físicas.
 
 **El del apagón no es opcional.** Es un negocio de comida con una sola PC; va a pasar.
 
+**Y ya no es solo manual.** `diaSimulado.test.ts` lo hace de verdad: lanza un proceso aparte
+que abre la réplica, empieza una transacción y **se mata con SIGKILL**. No es una metáfora — el
+proceso muere sin cerrar el archivo. Después la app reabre la base, comprueba que abre, que la
+transacción sin confirmar se deshizo entera y que **la cola sobrevivió**, que es lo único que
+importa: son ventas cobradas que solo existen en ese disco.
+
+Lo que el guion automático **no** cubre y por eso la tabla sigue arriba: cortar la corriente de
+verdad —con el disco a medio escribir a nivel de hardware—, el wifi intermitente, el disco lleno
+y la actualización sobre una cola pendiente.
+
 **De las dos filas del reloj, la primera ya está medio automatizada.** La cuenta del desfase,
 el umbral de dos minutos, la pluralización del aviso y la compuerta que decide si el aviso se
 dibuja corren en `clockOffset.test.ts`, `desfase.test.ts` y `avisoDelReloj.test.ts`; con `E2E=1`
@@ -573,7 +591,7 @@ Ninguna fase cierra sin sus tests. No es una fase de testing al final: es parte 
 |---|---|
 | **F0** | CI en verde; `dependency-cruiser` configurado y fallando ante una violación de prueba |
 | **F1** | Capa 1 completa (`money`, `time`, `roles`) + paridad de schema |
-| **F2** | Capa 6 completa, incluidos el cierre diferido y el token vencido |
+| **F2** | Capa 6 completa, incluidos el cierre diferido y el token vencido, **y el día simulado de `diaSimulado.test.ts` cerrando en cero** |
 | **F3** | Lógica de catálogo (sin E2E: todavía no hay carrito que probar) |
 | **F4** | `cart`, `discounts`, `boardMerge`, `priority`; E2E n.º 1, 2 y 5 |
 | **F5** | `expected`, adopción de huérfanas, `promotions/apply`, `dateRange`, `grouping`, `series`; E2E n.º 3 y 4 |

@@ -85,6 +85,11 @@ export function baseLocal(): PowerSyncDatabase | null {
  * Enciende la sincronizacion. Idempotente: llamarla dos veces no abre dos
  * bases.
  *
+ * Devuelve si la REPLICA QUEDO ABIERTA, no si quedo conectada. Es la
+ * distincion que importa: la interfaz siempre lee de la replica local
+ * (README 6), asi que con la base abierta se puede vender aunque la nube no
+ * responda. Que la conexion falle se anota en el log y nada mas.
+ *
  * No lanza si falla: la app tiene que poder vender sin sync. Ese es el punto
  * entero de la arquitectura offline — si esto tumbara el login, un problema de
  * la nube cerraria la caja.
@@ -98,6 +103,7 @@ export async function encenderSync(): Promise<boolean> {
     return false;
   }
 
+  // --- 1. ABRIR. Es lo unico que la app necesita para poder vender. --------
   try {
     replica = new PowerSyncDatabase({
       schema: AppSchema,
@@ -106,32 +112,45 @@ export async function encenderSync(): Promise<boolean> {
         initializeConnection: PRAGMAS_DE_DURABILIDAD
       }
     });
-
-    const conector = new ConectorDeSync(entorno, async (rechazos) => {
-      // El buzon necesita un token propio: se pide aca y no se guarda, para
-      // que sea siempre el vigente.
-      const sesion = await sesionUtilizable(entorno.supabaseUrl, entorno.anonKey);
-      if (sesion === null) return;
-      await guardarEnBuzon(
-        { supabaseUrl: entorno.supabaseUrl, anonKey: entorno.anonKey },
-        sesion.accessToken,
-        rechazos
-      );
-    });
-
-    await replica.connect(conector);
-    console.log('[sync] replica conectada');
-
-    // El respaldo y la reconciliacion arrancan con la sesion, no con el
-    // proceso: los dos necesitan la replica abierta, y la reconciliacion ademas
-    // un token. Se apagan al salir, junto con todo lo demas.
-    arrancarElRelojDiario(trabajoDeCadaDia);
-    return true;
   } catch (causa) {
-    console.error('[sync] no se pudo encender la replica', causa);
+    // Esto si es grave: sin base local no hay catalogo, no hay hashes de PIN y
+    // no hay donde escribir una orden.
+    console.error('[sync] no se pudo ABRIR la replica local', causa);
     replica = null;
     return false;
   }
+
+  // El reloj diario arranca con la base ABIERTA y no con la conexion, y esa
+  // distincion importa: es justo cuando la nube no responde que un respaldo
+  // local vale mas. Se para al cerrar la app, no al salir de la sesion — el
+  // respaldo es de la maquina, no del turno.
+  arrancarElRelojDiario(trabajoDeCadaDia);
+
+  // --- 2. CONECTAR. Si falla, se vende igual. -----------------------------
+  const conector = new ConectorDeSync(entorno, async (rechazos) => {
+    // El buzon necesita un token propio: se pide aca y no se guarda, para que
+    // sea siempre el vigente.
+    const sesion = await sesionUtilizable(entorno.supabaseUrl, entorno.anonKey);
+    if (sesion === null) return;
+    await guardarEnBuzon(
+      { supabaseUrl: entorno.supabaseUrl, anonKey: entorno.anonKey },
+      sesion.accessToken,
+      rechazos
+    );
+  });
+
+  try {
+    await replica.connect(conector);
+    console.log('[sync] replica conectada');
+  } catch (causa) {
+    // La replica QUEDA ABIERTA. Antes esto la ponia en null, o sea que un
+    // problema de la nube dejaba a la app sin base local — exactamente lo
+    // contrario de lo que dice el comentario de arriba, y lo contrario de la
+    // arquitectura offline entera.
+    console.error('[sync] la replica quedo abierta pero sin conectar', causa);
+  }
+
+  return true;
 }
 
 /**
@@ -143,7 +162,9 @@ export async function encenderSync(): Promise<boolean> {
  * no de quien estaba en el turno.
  */
 export async function apagarSync(): Promise<void> {
-  pararElRelojDiario();
+  // El reloj diario NO se para aca. El respaldo es de la maquina y no del
+  // turno: una PC que queda toda la noche en la pantalla del PIN tiene que
+  // respaldar igual cuando cambie el dia de negocio.
   if (replica === null) return;
   try {
     await replica.disconnect();

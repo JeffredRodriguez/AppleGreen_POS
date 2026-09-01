@@ -1141,6 +1141,11 @@ Las demás secciones se agregan con su feature: impresora en F4, actualizaciones
 > apagón a media escritura— y al reconectar la reconciliación cierra en cero: mismas órdenes,
 > mismos totales, cola vacía.
 
+Ese día es un test, no un libreto a mano: `electron/sync/diaSimulado.test.ts`, con `E2E=1`. Abre
+caja, corta la red, vende cuatro veces, le corre la fecha a la sesión para que el token venza,
+mata un proceso con la base abierta a media transacción, vuelve, refresca el token solo, cierra
+caja y reconcilia. Contra el Supabase de desarrollo, de punta a punta.
+
 ### F3 — Productos
 
 CRUD de categorías y productos, precios, subida y recorte de imágenes, disponibilidad.

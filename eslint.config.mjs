@@ -8,7 +8,9 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     // Scripts de build y configuracion: corren en Node, no en el renderer.
-    files: ['scripts/**/*.mjs', '*.config.mjs', '*.cjs'],
+    // `apps/**/*.mjs` entra por apagon.mjs, que es un proceso hijo de un test:
+    // corre con `node`, no con vitest, y por eso no lo alcanza la config de TS.
+    files: ['scripts/**/*.mjs', 'apps/**/*.mjs', '*.config.mjs', '*.cjs'],
     languageOptions: { globals: { ...globals.node } }
   },
   {

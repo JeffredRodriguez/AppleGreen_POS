@@ -76,6 +76,49 @@ describe('lo que se escribe', () => {
     expect(filas[0]?.id).not.toBe(filas[1]?.id);
   });
 
+  it('CON LA CARGA DEL RPC, o el buzon no puede reenviar nada', async () => {
+    // El buzon dice de si mismo "se conserva entero, con la carga", y para el
+    // caso que mas importa —una orden que el servidor rechazo— guardaba solo el
+    // id. Esa orden llego a la cola partida en seis filas, el conector la
+    // rearmo para mandarla, y esas seis filas ya salieron de la cola: si el
+    // agregado no queda aca, no queda en ninguna parte.
+    const llamado = vi.fn().mockResolvedValue(new Response('[]', { status: 201 }));
+    vi.stubGlobal('fetch', llamado);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await guardarEnBuzon(DESTINO, 'token', [
+      {
+        ...rechazo('el producto no existe'),
+        rpc: { funcion: 'create_order', payload: { id: 'x', total: 9900 } }
+      }
+    ]);
+
+    const filas = JSON.parse(
+      (llamado.mock.calls[0] as [string, RequestInit])[1].body as string
+    ) as { payload: { rpc?: { funcion: string; payload: unknown } } }[];
+
+    expect(filas[0]?.payload.rpc).toEqual({
+      funcion: 'create_order',
+      payload: { id: 'x', total: 9900 }
+    });
+  });
+
+  it('y lo que no la trae se guarda igual, sin inventar una vacia', async () => {
+    // Un rechazo que nace en `agrupar` no paso por ningun RPC. Guardar un `rpc`
+    // vacio haria creer que se puede reenviar cuando no.
+    const llamado = vi.fn().mockResolvedValue(new Response('[]', { status: 201 }));
+    vi.stubGlobal('fetch', llamado);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await guardarEnBuzon(DESTINO, 'token', [rechazo('los pagos no suman')]);
+
+    const filas = JSON.parse(
+      (llamado.mock.calls[0] as [string, RequestInit])[1].body as string
+    ) as { payload: Record<string, unknown> }[];
+
+    expect(filas[0]?.payload).not.toHaveProperty('rpc');
+  });
+
   it('sin rechazos no toca la red', async () => {
     const llamado = vi.fn();
     vi.stubGlobal('fetch', llamado);

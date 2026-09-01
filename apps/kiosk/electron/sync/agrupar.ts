@@ -114,6 +114,17 @@ export interface Rechazo {
   operacion: OperacionCruda;
   /** Por que no se puede subir. Va al buzon con esto escrito (README 5.11). */
   motivo: string;
+  /**
+   * EL AGREGADO QUE SE IBA A MANDAR, cuando el rechazo lo produjo el servidor.
+   *
+   * Sin esto el buzon no sirve para lo unico que existe: reenviar a mano. Una
+   * orden rechazada llega a la cola partida en seis filas, y el conector la
+   * rearma antes de tocar la red; si al buzon solo va el id, esas seis filas ya
+   * salieron de la cola y el agregado no esta en ninguna parte.
+   *
+   * Fue exactamente el estado del buzon hasta que alguien intento reenviar.
+   */
+  rpc?: { funcion: FuncionRpc; payload: unknown };
 }
 
 export interface Agrupado {
