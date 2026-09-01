@@ -27,3 +27,9 @@ supabase/functions/auth-pin/hash.ts
 *-e2e.db
 *-e2e.db-shm
 *-e2e.db-wal
+
+# Sesiones guardadas por cualquier arnes local. Son tokens: nunca al repo.
+# Uno se colo al borrar el spike —vivia oculto por el .gitignore de esa
+# carpeta, y al irse el .gitignore quedo visible para `git add -A`—.
+*.sesion-guardada
+.sesion-guardada
