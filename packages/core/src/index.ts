@@ -84,6 +84,19 @@ export type {
   OrderPaymentPayload
 } from './schemas/order.js';
 
+export {
+  cashMovementPayloadSchema,
+  closeShiftPayloadSchema,
+  denominacionSchema,
+  openShiftPayloadSchema
+} from './schemas/caja.js';
+export type {
+  CashMovementPayload,
+  CloseShiftPayload,
+  Denominacion,
+  OpenShiftPayload
+} from './schemas/caja.js';
+
 // --- Auth por PIN (README 5.8) ---------------------------------------------
 export { LARGO_PIN, esPinCompleto, revisarPin } from './auth/pin.js';
 export type { MotivoPinInvalido } from './auth/pin.js';

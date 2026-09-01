@@ -156,8 +156,7 @@ codeKiosk/
 │        │  ├─ Fondo.tsx          # las capas del fondo, animadas
 │        │  ├─ VistaPendiente.tsx # relleno de las 7 vistas, con su fase
 │        │  ├─ navigation.ts      # las 7 vistas + gating por rol
-│        │  ├─ providers.tsx      # PowerSync, tema, error boundary
-│        │  └─ uploadHandlers.ts  # quién sube cada tipo de escritura
+│        │  └─ providers.tsx      # PowerSync, tema, error boundary
 │        ├─ features/
 │        │  ├─ auth/
 │        │  ├─ dashboard/
@@ -300,9 +299,15 @@ reactivas.
 
 **Qué seguimos escribiendo nosotros:**
 - `uploadData()` — la subida. El SDK administra la cola; qué hacer con cada operación lo
-  decidimos nosotros, en `app/uploadHandlers.ts`.
+  decidimos nosotros, en `electron/sync/`.
 - El mapeo de la orden al RPC transaccional (§5.1).
 - La dependencia del cierre de caja (§5.6).
+
+> **Sobre `uploadHandlers.ts`:** en el demo ese archivo vivía en el renderer y hacía las tres
+> cosas. Acá quedó partido y del lado del proceso principal, que es donde el §5.2 pone la
+> réplica: `sync/agrupar.ts` decide qué es cada escritura —es puro, se prueba con un `expect`—,
+> `sync/conector.ts` habla con la red, y `sync/cierreDiferido.ts` es la dependencia del cierre.
+> El nombre viejo aparece en el demo, no en este repo.
 
 **Qué cuesta:** el schema local deja de ser nuestro. Solo hay tres tipos de columna —
 `text`, `integer`, `real` — y no hay `NOT NULL`, ni claves foráneas, ni `ON DELETE CASCADE`.
@@ -409,8 +414,12 @@ hayan llegado al servidor. La cola se vacía por antigüedad, no por tipo. El de
 con un `DeferredError` en el sender del cierre — si llega el cierre y quedan órdenes del
 turno pendientes, se reencola.
 
-**Hay que reimplementarlo en `uploadHandlers.ts`.** Ningún motor de sync conoce esta
-dependencia de negocio.
+**Ningún motor de sync conoce esta dependencia de negocio**, así que la implementamos: vive en
+`electron/sync/cierreDiferido.ts` y la aplica el conector antes de llamar a `close_shift`.
+
+Y no compara cantidades sino **conjuntos de ids**, porque `open_shift` adopta las huérfanas del
+día del lado del servidor (más abajo): con `servidor = {A adoptada, B}` y `local = {B, C sin
+subir}` los números empatan y la caja cerraría dejando afuera una venta cobrada.
 
 **El turno de caja no es el día de negocio.** Caja agrupa por turno; ventas agrupan por
 `business_day`. Mezclarlos es lo que produce el clásico "la caja no cuadra con el reporte".
@@ -559,7 +568,7 @@ más o de menos, y ninguna restricción de la base lo impediría.
 
 > **Esto convierte §5.1 en obligatorio, no en preferencia.** El motor de sync **no puede**
 > subir estas tablas por CRUD normal — su cola tiene que mapearlas al RPC. Va explícito en
-> `app/uploadHandlers.ts` y es criterio de salida del spike.
+> `electron/sync/agrupar.ts` y es criterio de salida del spike.
 
 #### Los mismos invariantes se validan en local, antes de encolar
 
@@ -1157,7 +1166,7 @@ Desde F2 en adelante (F0 y F1 son conjuntas):
 
 | | Responsable de | Por qué |
 |---|---|---|
-| **A** | `packages/db`, `packages/core`, sync + `uploadHandlers`, proceso main, auth/PIN, zona horaria, puerto de impresión, updater, **Ajustes** (incluida la gestión de empleados), **evaluador de promociones** | El riesgo alto y lo que más contexto exige. Ajustes va acá porque es la cara de sus propios motores: diagnóstico, reconciliación, impresora, updates. El evaluador es dominio puro: misma casa que `money.ts` |
+| **A** | `packages/db`, `packages/core`, sync (`agrupar`, `conector`, `cierreDiferido`), proceso main, auth/PIN, zona horaria, puerto de impresión, updater, **Ajustes** (incluida la gestión de empleados), **evaluador de promociones** | El riesgo alto y lo que más contexto exige. Ajustes va acá porque es la cara de sus propios motores: diagnóstico, reconciliación, impresora, updates. El evaluador es dominio puro: misma casa que `money.ts` |
 | **B** | `@agk/ui-glass` (dueño del kit), **Productos**, **Tomar Orden**, **admin de promociones** | Catálogo → carrito: la parte con más superficie de componentes |
 | **C** | **Órdenes**, **Caja**, **Dashboard**, **Reportes** | Tablero, tiempos, arqueo y agregaciones — todo lo que cuenta y muestra |
 
@@ -1166,10 +1175,17 @@ El motor de promociones se parte en dos a propósito: **A escribe el evaluador**
 integración con el carrito. La frontera entre ambos es el tipo `PromotionRule`, que se congela
 en F1 aunque el motor llegue en F5.
 
-**Caja se parte por la misma costura.** C escribe las pantallas y `cash/expected.ts`; **A
-escribe el diferido del cierre en `uploadHandlers.ts`** (§5.6), porque esa dependencia con la
-cola es infraestructura, no una feature. Es el principio del §3 aplicado: una rebanada no es
-dueña de la cola.
+**Caja se parte por la misma costura.** C escribe las pantallas; **A escribe el diferido del
+cierre en `electron/sync/cierreDiferido.ts`** (§5.6), porque esa dependencia con la cola es
+infraestructura, no una feature. Es el principio del §3 aplicado: una rebanada no es dueña de
+la cola.
+
+`cash/expected.ts` sigue existiendo, pero **solo para mostrar**: mientras el turno está
+abierto, la pantalla necesita decir cuánto debería haber en el cajón, y eso se calcula en local
+con la réplica. **El número que se GUARDA lo calcula el servidor**, dentro de `close_shift`,
+con las órdenes que llegaron. Guardar el del cliente cerraría un arqueo que cuadra en la PC y
+no en los reportes cuando una venta se quedó en el buzón — el mismo "la caja no cuadra con el
+reporte" que el §5.6 quiere evitar.
 
 ### Por qué el reparto queda parejo aunque las listas no lo parezcan
 
@@ -1180,7 +1196,7 @@ largo de la lista.
 
 Funciona porque las rebanadas no se importan entre sí: tres ramas, casi cero conflictos.
 
-**Los únicos archivos compartidos son `app/navigation.ts` y `app/uploadHandlers.ts`** — un
+**Los únicos archivos compartidos son `app/navigation.ts` y `electron/sync/agrupar.ts`** — un
 renglón por feature en cada uno. Se acuerdan por PR, nunca se editan sin avisar.
 
 ---

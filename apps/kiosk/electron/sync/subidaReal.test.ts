@@ -91,7 +91,9 @@ describe.skipIf(process.env['E2E'] !== '1')('de la cola local al RPC, contra dev
     expect(rechazos).toEqual([]);
     expect(trabajos).toHaveLength(1);
     const trabajo = trabajos[0];
-    if (trabajo?.tipo !== 'orden') throw new Error('no se rearmo');
+    if (trabajo?.tipo !== 'rpc' || trabajo.funcion !== 'create_order') {
+      throw new Error('no se rearmo');
+    }
 
     // 5. Al RPC de verdad
     const rpc = await fetch(`${env['SUPABASE_URL']}/rest/v1/rpc/create_order`, {

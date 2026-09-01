@@ -21,8 +21,19 @@
  * red esta en otro archivo, para que la regla de arriba se pueda probar con un
  * expect (TESTING capa 6).
  */
-import { createOrderPayloadSchema } from '@agk/core';
-import type { CreateOrderPayload } from '@agk/core';
+import type { ZodType } from 'zod';
+import {
+  cashMovementPayloadSchema,
+  closeShiftPayloadSchema,
+  createOrderPayloadSchema,
+  openShiftPayloadSchema
+} from '@agk/core';
+import type {
+  CashMovementPayload,
+  CloseShiftPayload,
+  CreateOrderPayload,
+  OpenShiftPayload
+} from '@agk/core';
 
 export interface OperacionCruda {
   op: 'PUT' | 'PATCH' | 'DELETE';
@@ -50,9 +61,52 @@ export const TABLAS_DE_DINERO = [
 const esDeDinero = (tabla: string): boolean =>
   (TABLAS_DE_DINERO as readonly string[]).includes(tabla);
 
+/**
+ * LAS CUATRO PUERTAS A LAS TABLAS DE DINERO.
+ *
+ * Una por operacion y no una generica, porque cada una tiene su invariante y
+ * su idempotencia. Todas devuelven `alreadyExisted` ante un reenvio, que el
+ * cliente trata como exito (lista corta n.o 9).
+ */
+export type FuncionRpc = 'create_order' | 'open_shift' | 'close_shift' | 'add_cash_movement';
+
+/**
+ * Lo que sale de agrupar: llamadas listas para hacer.
+ *
+ * `rpc` y `crudo` y nada mas. Antes habia un `tipo: 'orden'` con su propio
+ * campo `ordenId`, y agregarle uno por cada operacion de caja habria dejado el
+ * conector con cuatro ramas casi iguales — que es como un archivo que dice ser
+ * "corto a proposito" deja de serlo.
+ */
 export type Trabajo =
-  /** Una orden entera, lista para `create_order`. */
-  | { tipo: 'orden'; ordenId: string; payload: CreateOrderPayload }
+  | {
+      tipo: 'rpc';
+      funcion: 'create_order';
+      tabla: 'orders';
+      id: string;
+      payload: CreateOrderPayload;
+    }
+  | {
+      tipo: 'rpc';
+      funcion: 'open_shift';
+      tabla: 'cash_shifts';
+      id: string;
+      payload: OpenShiftPayload;
+    }
+  | {
+      tipo: 'rpc';
+      funcion: 'close_shift';
+      tabla: 'cash_shifts';
+      id: string;
+      payload: CloseShiftPayload;
+    }
+  | {
+      tipo: 'rpc';
+      funcion: 'add_cash_movement';
+      tabla: 'cash_movements';
+      id: string;
+      payload: CashMovementPayload;
+    }
   /** Catalogo y demas: van por CRUD normal, como cualquier tabla. */
   | { tipo: 'crudo'; operacion: OperacionCruda };
 
@@ -74,6 +128,30 @@ const leer = (d: Record<string, unknown> | null | undefined, campo: string): unk
 
 const texto = (v: unknown): string => (typeof v === 'string' ? v : '');
 const entero = (v: unknown): number => (typeof v === 'number' ? v : Number(v ?? 0));
+
+/**
+ * Valida contra el MISMO schema que corre en el RPC, y si no cuadra lo manda al
+ * buzon con el motivo escrito.
+ *
+ * Que el rechazo pase por aca y no llegue del servidor no es cosmetico: una
+ * operacion que el servidor va a rechazar se reintentaria para siempre y nunca
+ * llegaria — una venta cobrada que solo existe en esa PC (README 5.11).
+ */
+function leerPayload<T>(
+  schema: ZodType<T>,
+  crudo: unknown,
+  operacion: OperacionCruda,
+  que: string,
+  rechazos: Rechazo[]
+): T | null {
+  const leido = schema.safeParse(crudo);
+  if (leido.success) return leido.data;
+  rechazos.push({
+    operacion,
+    motivo: que + ': ' + leido.error.issues.map((i) => i.message).join('; ')
+  });
+  return null;
+}
 
 /**
  * Rearma las ordenes y separa lo que va por CRUD.
@@ -112,6 +190,111 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
       continue;
     }
 
+    const d = opData ?? {};
+
+    // --- La caja: cada operacion es UNA llamada, no se agrupa nada ---------
+    // Una orden llega partida en seis filas y hay que rearmarla; un turno es
+    // una fila y ya. Lo unico que hay que decidir es cual de las tres puertas.
+    if (table === 'cash_shifts') {
+      // PUT es la apertura —la fila nace— y PATCH con closed_at es el cierre.
+      // La distincion la da el motor de sync sin que nadie se la pida: el
+      // cierre es un UPDATE sobre la fila que ya existe.
+      if (op === 'PUT') {
+        const apertura = leerPayload(
+          openShiftPayloadSchema,
+          {
+            id,
+            openedAt: texto(leer(d, 'opened_at')),
+            openingAmount: entero(leer(d, 'opening_amount')),
+            openingBreakdown: leerJson(leer(d, 'opening_breakdown'))
+          },
+          operacion,
+          'la apertura de caja no cumple su contrato',
+          rechazos
+        );
+        if (apertura !== null) {
+          trabajos.push({
+            tipo: 'rpc',
+            funcion: 'open_shift',
+            tabla: 'cash_shifts',
+            id,
+            payload: apertura
+          });
+        }
+      } else if (op === 'PATCH' && leer(d, 'closed_at') != null) {
+        // expected_amount, cash_sales y movements_total pueden venir en el
+        // parche si la pantalla los calculo para mostrarlos. NO se mandan: los
+        // calcula el servidor con las ordenes que existen alla, y el schema
+        // los descarta. Ver el comentario de close_shift en la migracion.
+        const cierre = leerPayload(
+          closeShiftPayloadSchema,
+          {
+            id,
+            closedAt: texto(leer(d, 'closed_at')),
+            countedAmount: entero(leer(d, 'counted_amount')),
+            closingBreakdown: leerJson(leer(d, 'closing_breakdown'))
+          },
+          operacion,
+          'el cierre de caja no cumple su contrato',
+          rechazos
+        );
+        if (cierre !== null) {
+          trabajos.push({
+            tipo: 'rpc',
+            funcion: 'close_shift',
+            tabla: 'cash_shifts',
+            id,
+            payload: cierre
+          });
+        }
+      } else {
+        // Un PATCH que no cierra nada, o un DELETE. Un turno no se borra ni se
+        // retoca: su expected_amount ya es un numero que el dueno leyo
+        // (README 5.6, regla 3).
+        rechazos.push({
+          operacion,
+          motivo: op + ' sobre cash_shifts: solo abrir (PUT) y cerrar (PATCH con closed_at)'
+        });
+      }
+      continue;
+    }
+
+    if (table === 'cash_movements') {
+      if (op !== 'PUT') {
+        rechazos.push({
+          operacion,
+          motivo: op + ' sobre cash_movements: un movimiento no se edita, se compensa con otro'
+        });
+        continue;
+      }
+      const movimiento = leerPayload(
+        cashMovementPayloadSchema,
+        {
+          id,
+          shiftId: texto(leer(d, 'shift_id')),
+          kind: leer(d, 'kind'),
+          amount: entero(leer(d, 'amount')),
+          reason: texto(leer(d, 'reason')),
+          ...(leer(d, 'order_id') == null ? {} : { orderId: texto(leer(d, 'order_id')) }),
+          createdAt: texto(leer(d, 'created_at'))
+        },
+        operacion,
+        'el movimiento de caja no cumple su contrato',
+        rechazos
+      );
+      if (movimiento !== null) {
+        trabajos.push({
+          tipo: 'rpc',
+          funcion: 'add_cash_movement',
+          tabla: 'cash_movements',
+          id,
+          payload: movimiento
+        });
+      }
+      continue;
+    }
+
+    // --- Y las ordenes, que si se agrupan ---------------------------------
     // Una orden no se borra ni se parchea desde la cola: se anula, y eso es
     // otra operacion con su propia clave de idempotencia (README 5.12 y 5.17).
     if (op !== 'PUT') {
@@ -122,7 +305,6 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
       continue;
     }
 
-    const d = opData ?? {};
     switch (table) {
       case 'orders':
         cabeceras.set(id, { ...d, id });
@@ -137,9 +319,15 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
         agregar(descuentos, texto(leer(d, 'order_id')), { ...d, id });
         break;
       default:
-        // order_status_history, cash_shifts, cash_movements: cada una tiene su
-        // propio RPC y llegan en F2/F5. Hasta entonces se rechazan en vez de
-        // subirse mal, porque subirlas mal es dinero escrito a medias.
+        // Solo queda order_status_history. Avanzar y anular son operaciones
+        // aparte, cada una con su clave de idempotencia (README 5.17), y
+        // llegan con el tablero de ordenes en F4. Hasta entonces se rechaza en
+        // vez de subirse mal, porque subirla mal es dinero escrito a medias.
+        //
+        // OJO PARA F4: la orden escrita en local NO tiene que incluir su fila
+        // de order_status_history — create_order la escribe del lado del
+        // servidor. Una local se rechazaria aca y ademas llegaria duplicada al
+        // bajar.
         rechazos.push({
           operacion,
           motivo: `${table} todavia no tiene su RPC: no se sube por CRUD`
@@ -254,7 +442,13 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
       continue;
     }
 
-    trabajos.push({ tipo: 'orden', ordenId, payload: leido.data });
+    trabajos.push({
+      tipo: 'rpc',
+      funcion: 'create_order',
+      tabla: 'orders',
+      id: ordenId,
+      payload: leido.data
+    });
   }
 
   return { trabajos, rechazos };

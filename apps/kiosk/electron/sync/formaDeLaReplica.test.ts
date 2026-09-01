@@ -62,7 +62,7 @@ describe('el JSON viaja como texto y se reconstruye', () => {
     if (rechazos.length) console.log('RECHAZO:', rechazos[0]?.motivo);
     expect(rechazos).toEqual([]);
     const t = trabajos[0];
-    if (t?.tipo !== 'orden') throw new Error('no se rearmo');
+    if (t?.tipo !== 'rpc' || t.funcion !== 'create_order') throw new Error('no se rearmo');
     expect(t.payload.items[0]?.variantSelection).toHaveLength(1);
     expect(t.payload.ticketDocument).toEqual({ number: 'K1-1' });
   });

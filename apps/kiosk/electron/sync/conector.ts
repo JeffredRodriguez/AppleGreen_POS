@@ -14,6 +14,14 @@ import type { AbstractPowerSyncDatabase, PowerSyncBackendConnector } from '@powe
 import { sesionUtilizable } from '../auth/refrescar.js';
 import { agrupar } from './agrupar.js';
 import type { OperacionCruda, Rechazo } from './agrupar.js';
+import {
+  anotarEspera,
+  borrarEspera,
+  loQueFalta,
+  ordenesEnElServidor,
+  ordenesLocalesDelTurno,
+  sePuedeCerrar
+} from './cierreDiferido.js';
 
 export interface ConfiguracionSync {
   supabaseUrl: string;
@@ -48,6 +56,13 @@ export class ConectorDeSync implements PowerSyncBackendConnector {
   /**
    * UNA TRANSACCION POR VEZ, y se completa solo si TODO salio bien.
    *
+   * Tres salidas y ninguna se parece a las otras:
+   *
+   *   - todo bien           -> se escribe el buzon y se completa;
+   *   - fallo transitorio   -> se vuelve SIN completar, y se reintenta entera;
+   *   - cierre sin sus ventas -> igual que el transitorio, pero por una razon
+   *     de negocio y no de red (README 5.6).
+   *
    * Si algo falla a la mitad no se llama a `complete()`: la transaccion queda
    * en la cola y se reintenta entera. Es lo que hace que un corte de red no
    * parta una orden — y es la razon por la que `agrupar` rearma el agregado
@@ -74,8 +89,48 @@ export class ConectorDeSync implements PowerSyncBackendConnector {
     }
 
     for (const trabajo of trabajos) {
-      if (trabajo.tipo === 'orden') {
-        const respuesta = await fetch(`${this.config.supabaseUrl}/rest/v1/rpc/create_order`, {
+      if (trabajo.tipo === 'crudo') {
+        const ok = await this.subirCrudo(trabajo.operacion, sesion.accessToken, rechazos);
+        // Sin buzon: la transaccion vuelve entera, y con ella sus rechazos.
+        if (!ok) return;
+        continue;
+      }
+
+      // --- EL CIERRE DE CAJA ESPERA A SUS VENTAS (README 5.6) --------------
+      // La unica dependencia de negocio que ningun motor de sync conoce. Va
+      // aca y no en agrupar porque necesita preguntarle al servidor, y agrupar
+      // es pura a proposito.
+      if (trabajo.funcion === 'close_shift') {
+        const faltan = loQueFalta(
+          await ordenesLocalesDelTurno(db, trabajo.id),
+          await ordenesEnElServidor(this.config, sesion.accessToken, trabajo.id)
+        );
+
+        if (!sePuedeCerrar(faltan)) {
+          anotarEspera(trabajo.id, faltan ?? []);
+          console.error(
+            '[caja] el cierre del turno',
+            trabajo.id,
+            'espera a',
+            faltan === null ? 'que se pueda comprobar' : `${faltan.length} venta(s): ${faltan.join(', ')}`
+          );
+          // SE DIFIERE: ni se completa ni va al buzon. La transaccion vuelve
+          // entera a la cola y el motor la reintenta sola; cuando suba la
+          // ultima venta, este mismo camino la deja pasar.
+          //
+          // Lo que ya se subio de esta misma transaccion se reenvia con ella y
+          // NO duplica: los cuatro RPC son idempotentes por el id del cliente.
+          return;
+        }
+
+        // Deja de esperar pase lo que pase con la llamada: si el servidor la
+        // rechaza, el problema ya no es que falten ventas.
+        borrarEspera();
+      }
+
+      const respuesta = await fetch(
+        `${this.config.supabaseUrl}/rest/v1/rpc/${trabajo.funcion}`,
+        {
           method: 'POST',
           headers: {
             apikey: this.config.anonKey,
@@ -83,38 +138,34 @@ export class ConectorDeSync implements PowerSyncBackendConnector {
             'Content-Type': 'application/json'
           },
           body: JSON.stringify({ payload: trabajo.payload })
-        });
-
-        if (!respuesta.ok) {
-          const cuerpo = await respuesta.text();
-          if (esPermanente(respuesta.status)) {
-            // No se reintenta en un bucle: va al buzon y la transaccion se
-            // completa igual, para que una orden rota no bloquee a las que
-            // vienen detras (README 5.11).
-            rechazos.push({
-              operacion: { op: 'PUT', table: 'orders', id: trabajo.ordenId },
-              motivo: `el servidor la rechazo con ${respuesta.status}: ${cuerpo.slice(0, 300)}`
-            });
-            continue;
-          }
-          // Error transitorio: se corta SIN completar y se reintenta entera.
-          //
-          // Y SIN escribir el buzon. La transaccion sigue en la cola, asi que
-          // el proximo intento vuelve a derivar los mismos rechazos; escribirlos
-          // aca los duplicaria una vez por reintento, con un id nuevo cada vez.
-          // El buzon se escribe donde se completa, y en ningun otro lado.
-          console.error('[sync] fallo transitorio subiendo una orden', respuesta.status);
-          return;
         }
-        // `alreadyExisted: true` viene con 200 y es EXITO: es un reenvio, y
-        // tratarlo como error es lo que traba la cola para siempre (TESTING,
-        // lista corta n.o 9).
-        continue;
+      );
+
+      if (!respuesta.ok) {
+        const cuerpo = await respuesta.text();
+        if (esPermanente(respuesta.status)) {
+          // No se reintenta en un bucle: va al buzon y la transaccion se
+          // completa igual, para que una operacion rota no bloquee a las que
+          // vienen detras (README 5.11).
+          rechazos.push({
+            operacion: { op: 'PUT', table: trabajo.tabla, id: trabajo.id },
+            motivo: `el servidor la rechazo con ${respuesta.status}: ${cuerpo.slice(0, 300)}`
+          });
+          continue;
+        }
+        // Error transitorio: se corta SIN completar y se reintenta entera.
+        //
+        // Y SIN escribir el buzon. La transaccion sigue en la cola, asi que el
+        // proximo intento vuelve a derivar los mismos rechazos; escribirlos
+        // aca los duplicaria una vez por reintento, con un id nuevo cada vez.
+        // El buzon se escribe donde se completa, y en ningun otro lado.
+        console.error('[sync] fallo transitorio en', trabajo.funcion, respuesta.status);
+        return;
       }
 
-      const ok = await this.subirCrudo(trabajo.operacion, sesion.accessToken, rechazos);
-      // Sin buzon: la transaccion vuelve entera, y con ella sus rechazos.
-      if (!ok) return;
+      // `alreadyExisted: true` viene con 200 y es EXITO: es un reenvio, y
+      // tratarlo como error es lo que traba la cola para siempre (TESTING,
+      // lista corta n.o 9).
     }
 
     await this.alBuzon(rechazos);

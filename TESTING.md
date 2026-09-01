@@ -235,7 +235,7 @@ Todo `.ts` de feature que no sea React. Ejemplos concretos:
 | `orders/boardMerge.ts` | Mezcla del tablero: local pendiente + servidor, sin duplicar ni perder |
 | `orders/priority.ts` | Orden del tablero por antigüedad y estado |
 | `take-order/cart.ts` | Agregar, quitar, cambiar cantidad, variantes, misma línea vs. línea nueva |
-| `cash/expected.ts` | `expected = apertura + ventas_en_efectivo + Σ movimientos` |
+| `cash/expected.ts` | `expected = apertura + ventas_en_efectivo + Σ movimientos`, **para mostrar** mientras el turno está abierto; el que se guarda lo calcula `close_shift` |
 | `reports/dateRange.ts` | Rangos preestablecidos (hoy, ayer, semana, mes) sobre día de negocio |
 | `reports/grouping.ts` | Agrupación por producto, categoría, empleado |
 | `reports/series.ts` | Series temporales con días vacíos rellenados |
@@ -249,12 +249,18 @@ El de caja merece detalle, porque es donde el dinero se vuelve visible:
 ✓ un movimiento 'add' suma
 ✓ difference = counted − expected, puede ser negativa
 ✓ turno sin ventas ni movimientos → expected == apertura
-✓ una orden anulada no cuenta en expected
-✓ el reembolso de una orden anulada resta como 'payout'
+✓ una orden anulada ANTES de cobrarse no aporta nada: no tiene pagos
+✓ una orden anulada DESPUÉS de cobrarse aporta su efectivo, y el 'payout' lo saca
 ✓ una orden con descuento aporta su total, no su subtotal
 ```
 
 Los dos últimos son los que se olvidan siempre, y los dos descuadran el arqueo.
+
+**Las dos anuladas dicen cosas distintas a propósito.** La plata de una orden cobrada y después
+anulada *entró* al cajón; lo que la saca es el `payout` que genera la anulación (§5.12).
+Excluir la orden **y** restar el `payout` descontaría el mismo dinero dos veces, y el arqueo
+cerraría con una diferencia que nadie puede explicar. Por eso `close_shift` suma el efectivo de
+todas las órdenes del turno sin mirar su estado.
 
 Órdenes huérfanas — vender sin caja abierta (README §5.6):
 
@@ -314,8 +320,9 @@ regla que depende de que alguien la note en un PR se viola en la tercera semana.
 
 La regla del ciclo es la más valiosa. El demo documenta exactamente el ciclo que este
 proyecto evita: si `features/offline` importara `features/orders` para enviar un cambio de
-estado, y órdenes importara la cola para encolarlo, quedaría un ciclo. La solución es
-`app/uploadHandlers.ts`, y esta regla es lo que garantiza que siga siéndolo.
+estado, y órdenes importara la cola para encolarlo, quedaría un ciclo. La solución es que la
+cola viva fuera de las rebanadas —en `electron/sync/`, del lado del proceso principal— y esta
+regla es lo que garantiza que siga siéndolo.
 
 ---
 
@@ -416,6 +423,17 @@ El caso especial que ningún motor de sync conoce:
 ✓ el orden de la cola por antigüedad NO adelanta el cierre
 ✓ un cierre diferido sobrevive al reinicio
 ```
+
+Los cuatro corren de verdad en `cierreRealDiferido.test.ts` (capa 7, con `E2E=1`), y la espera
+se provoca por el camino real y no por uno inventado: una de las órdenes del turno apunta a un
+producto que no existe, el servidor la rechaza con una foránea y se va al buzón. La decisión
+suelta —qué falta, y si se puede cerrar— se prueba sin red en `cierreDiferido.test.ts`.
+
+**Se comparan conjuntos de ids, no cantidades**, y es una corrección con nombre propio: como
+`open_shift` adopta las órdenes huérfanas del día *del lado del servidor* (§5.6), el servidor
+puede tener órdenes que la réplica todavía no asocia al turno. Con `servidor = {A adoptada, B}`
+y `local = {B, C sin subir}` los números empatan, y contar habría cerrado la caja dejando a C
+—una venta cobrada— fuera del arqueo.
 
 ### La sesión
 

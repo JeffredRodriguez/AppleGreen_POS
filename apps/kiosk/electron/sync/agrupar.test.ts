@@ -73,14 +73,16 @@ describe('una orden se rearma entera', () => {
 
     expect(rechazos).toEqual([]);
     expect(trabajos).toHaveLength(1);
-    expect(trabajos[0]).toMatchObject({ tipo: 'orden', ordenId: ID.orden });
+    expect(trabajos[0]).toMatchObject({ tipo: 'rpc', funcion: 'create_order', id: ID.orden });
   });
 
   it('las lineas y los pagos quedan colgando de su orden', () => {
     const { trabajos } = agrupar(colaDeUnaOrden());
     const orden = trabajos[0];
 
-    if (orden?.tipo !== 'orden') throw new Error('no se rearmo la orden');
+    if (orden?.tipo !== 'rpc' || orden.funcion !== 'create_order') {
+      throw new Error('no se rearmo la orden');
+    }
     expect(orden.payload.items).toHaveLength(1);
     expect(orden.payload.payments).toHaveLength(1);
     expect(orden.payload.total).toBe(9900);
@@ -109,7 +111,9 @@ describe('una orden se rearma entera', () => {
     const { trabajos } = agrupar(cola);
     const orden = trabajos[0];
 
-    if (orden?.tipo !== 'orden') throw new Error('no se rearmo la orden');
+    if (orden?.tipo !== 'rpc' || orden.funcion !== 'create_order') {
+      throw new Error('no se rearmo la orden');
+    }
     expect(orden.payload.items[0]?.variantSelection).toHaveLength(1);
   });
 
@@ -130,7 +134,9 @@ describe('una orden se rearma entera', () => {
     const { trabajos, rechazos } = agrupar([...colaDeUnaOrden(), ...otra]);
 
     expect(rechazos).toEqual([]);
-    expect(trabajos.filter((t) => t.tipo === 'orden')).toHaveLength(2);
+    expect(
+      trabajos.filter((t) => t.tipo === 'rpc' && t.funcion === 'create_order')
+    ).toHaveLength(2);
   });
 });
 
@@ -238,15 +244,191 @@ describe('lo que NUNCA sube por CRUD', () => {
     expect(agrupar([parche]).rechazos).toHaveLength(1);
   });
 
-  it('caja todavia no tiene RPC, asi que no se sube mal', () => {
-    const turno: OperacionCruda = {
+  it('order_status_history sigue sin RPC: no se sube por CRUD', () => {
+    // create_order la escribe del lado del servidor. Avanzar y anular son
+    // operaciones aparte y llegan con el tablero en F4.
+    const rastro: OperacionCruda = {
       op: 'PUT',
-      table: 'cash_shifts',
+      table: 'order_status_history',
       id: ID.orden,
-      opData: { opening_amount: 50000 }
+      opData: { order_id: ID.orden, status: 'preparing' }
     };
 
-    expect(agrupar([turno]).rechazos[0]?.motivo).toMatch(/todavia no tiene su RPC/);
+    expect(agrupar([rastro]).rechazos[0]?.motivo).toMatch(/todavia no tiene su RPC/);
+  });
+});
+
+/**
+ * LA CAJA NO SE AGRUPA: cada fila es una llamada.
+ *
+ * Una orden llega partida en seis operaciones y hay que rearmarla; un turno es
+ * una fila. Lo unico que hay que decidir es cual de las tres puertas.
+ */
+describe('la caja', () => {
+  const TURNO = '01930000-4444-7000-8000-000000000001';
+  const MOV = '01930000-4444-7000-8000-000000000002';
+  // Como viaja de verdad en la replica: el jsonb es TEXTO en SQLite.
+  const DESGLOSE = JSON.stringify([{ valor: 10000, cantidad: 5 }]);
+
+  it('un PUT sobre cash_shifts es la apertura', () => {
+    const { trabajos, rechazos } = agrupar([
+      {
+        op: 'PUT',
+        table: 'cash_shifts',
+        id: TURNO,
+        opData: {
+          opened_at: '2026-09-01T17:00:00.000Z',
+          opening_amount: 50000,
+          opening_breakdown: DESGLOSE
+        }
+      }
+    ]);
+
+    expect(rechazos).toEqual([]);
+    expect(trabajos[0]).toMatchObject({
+      tipo: 'rpc',
+      funcion: 'open_shift',
+      tabla: 'cash_shifts',
+      id: TURNO
+    });
+    // Y el desglose volvio a ser un objeto: en la replica viajaba como texto.
+    const t = trabajos[0];
+    if (t?.tipo !== 'rpc' || t.funcion !== 'open_shift') throw new Error('no es la apertura');
+    expect(t.payload.openingBreakdown).toEqual([{ valor: 10000, cantidad: 5 }]);
+  });
+
+  it('un PATCH con closed_at es el cierre', () => {
+    const { trabajos, rechazos } = agrupar([
+      {
+        op: 'PATCH',
+        table: 'cash_shifts',
+        id: TURNO,
+        opData: {
+          closed_at: '2026-09-02T01:00:00.000Z',
+          counted_amount: 50000,
+          closing_breakdown: DESGLOSE
+        }
+      }
+    ]);
+
+    expect(rechazos).toEqual([]);
+    expect(trabajos[0]).toMatchObject({ tipo: 'rpc', funcion: 'close_shift', id: TURNO });
+  });
+
+  it('lo ESPERADO no viaja, aunque la pantalla lo haya calculado', () => {
+    // La pantalla puede tener su propio expected_amount para mostrarlo. El que
+    // cuenta lo calcula close_shift con las ordenes que existen en el servidor;
+    // si viajara el del cliente, una venta que quedo en el buzon daria un
+    // arqueo que cuadra en la PC y no en los reportes (README 5.6).
+    const { trabajos } = agrupar([
+      {
+        op: 'PATCH',
+        table: 'cash_shifts',
+        id: TURNO,
+        opData: {
+          closed_at: '2026-09-02T01:00:00.000Z',
+          counted_amount: 50000,
+          closing_breakdown: DESGLOSE,
+          expected_amount: 999999,
+          cash_sales: 999999,
+          movements_total: 0
+        }
+      }
+    ]);
+
+    const t = trabajos[0];
+    if (t?.tipo !== 'rpc' || t.funcion !== 'close_shift') throw new Error('no es el cierre');
+    expect(t.payload).not.toHaveProperty('expectedAmount');
+    expect(t.payload).not.toHaveProperty('cashSales');
+  });
+
+  it('un PATCH que no cierra nada se rechaza', () => {
+    // Un turno no se retoca: su expected_amount ya es un numero que el dueno
+    // leyo (README 5.6, regla 3).
+    const { trabajos, rechazos } = agrupar([
+      { op: 'PATCH', table: 'cash_shifts', id: TURNO, opData: { opening_amount: 1 } }
+    ]);
+
+    expect(trabajos).toEqual([]);
+    expect(rechazos[0]?.motivo).toMatch(/solo abrir \(PUT\) y cerrar/);
+  });
+
+  it('un DELETE sobre un turno se rechaza', () => {
+    const { rechazos } = agrupar([{ op: 'DELETE', table: 'cash_shifts', id: TURNO }]);
+    expect(rechazos[0]?.motivo).toMatch(/solo abrir \(PUT\) y cerrar/);
+  });
+
+  it('una apertura cuyo desglose no suma no sale a la red', () => {
+    const { trabajos, rechazos } = agrupar([
+      {
+        op: 'PUT',
+        table: 'cash_shifts',
+        id: TURNO,
+        opData: {
+          opened_at: '2026-09-01T17:00:00.000Z',
+          opening_amount: 50000,
+          opening_breakdown: JSON.stringify([{ valor: 1000, cantidad: 1 }])
+        }
+      }
+    ]);
+
+    expect(trabajos).toEqual([]);
+    expect(rechazos[0]?.motivo).toMatch(/desglose de apertura/);
+  });
+
+  it('un movimiento va por su RPC', () => {
+    const { trabajos, rechazos } = agrupar([
+      {
+        op: 'PUT',
+        table: 'cash_movements',
+        id: MOV,
+        opData: {
+          shift_id: TURNO,
+          kind: 'drop',
+          amount: -20000,
+          reason: 'deposito al banco',
+          created_at: '2026-09-01T20:00:00.000Z'
+        }
+      }
+    ]);
+
+    expect(rechazos).toEqual([]);
+    expect(trabajos[0]).toMatchObject({
+      tipo: 'rpc',
+      funcion: 'add_cash_movement',
+      tabla: 'cash_movements',
+      id: MOV
+    });
+  });
+
+  it('un movimiento con el signo al reves falla en el mostrador', () => {
+    // El mismo CHECK que tiene la tabla. Que falle aca y no en el servidor es
+    // la diferencia entre corregirlo con la plata en la mano y encontrarlo en
+    // el buzon a las once de la noche.
+    const { trabajos, rechazos } = agrupar([
+      {
+        op: 'PUT',
+        table: 'cash_movements',
+        id: MOV,
+        opData: {
+          shift_id: TURNO,
+          kind: 'drop',
+          amount: 20000,
+          reason: 'deposito al banco',
+          created_at: '2026-09-01T20:00:00.000Z'
+        }
+      }
+    ]);
+
+    expect(trabajos).toEqual([]);
+    expect(rechazos[0]?.motivo).toMatch(/negativos/);
+  });
+
+  it('un movimiento no se edita: se compensa con otro', () => {
+    const { rechazos } = agrupar([
+      { op: 'PATCH', table: 'cash_movements', id: MOV, opData: { amount: 1 } }
+    ]);
+    expect(rechazos[0]?.motivo).toMatch(/se compensa con otro/);
   });
 });
 
