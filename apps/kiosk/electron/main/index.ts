@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { BrowserWindow, app, crashReporter, ipcMain, session, shell } from 'electron';
 import { entrar, salir } from '../auth/entrar.js';
+import { estadoDelReloj } from '../clockOffset.js';
 import { apagarSync, cerrarReplica, encenderSync } from '../sync/replica.js';
 
 /**
@@ -53,6 +54,15 @@ ipcMain.handle('auth:entrar', async (_evento, pin: unknown) => {
 
   return resultado;
 });
+
+/**
+ * Si el reloj de esta PC esta corrido (README 5.5).
+ *
+ * Vive en el main porque mide contra la red y escribe en userData, dos cosas
+ * que el renderer no puede hacer. Lo que cruza es el numero y un booleano; el
+ * texto que ve el empleado lo decide la pantalla, como con el login.
+ */
+ipcMain.handle('reloj:estado', () => estadoDelReloj());
 
 ipcMain.handle('auth:salir', async () => {
   // Primero la sesion y despues la replica: el orden importa poco, pero dejar

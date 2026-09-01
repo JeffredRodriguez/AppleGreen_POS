@@ -150,13 +150,25 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
   // --- Las lineas sueltas -----------------------------------------------------
   // Una linea sin su cabecera en la MISMA transaccion es una orden partida, que
   // es justo lo que §5.1 no permite. No se sube a medias: va al buzon.
-  for (const [ordenId, sueltas] of [...lineas, ...pagos, ...descuentos]) {
-    if (cabeceras.has(ordenId)) continue;
-    for (const fila of sueltas) {
-      rechazos.push({
-        operacion: { op: 'PUT', table: 'order_items', id: texto(fila['id']), opData: fila },
-        motivo: `pertenece a la orden ${ordenId || '(sin id)'}, que no vino en esta transaccion`
-      });
+  // Y cada una vuelve con SU tabla. Iban todas como 'order_items' porque los
+  // tres mapas se recorrian juntos: un pago huerfano quedaba anotado en el
+  // buzon como si fuera una linea de la orden. El buzon existe para reenviar a
+  // mano (README 5.11), y no se puede reenviar lo que esta mal nombrado.
+  const HUERFANAS = [
+    ['order_items', lineas],
+    ['order_payments', pagos],
+    ['order_discounts', descuentos]
+  ] as const;
+
+  for (const [tabla, donde] of HUERFANAS) {
+    for (const [ordenId, sueltas] of donde) {
+      if (cabeceras.has(ordenId)) continue;
+      for (const fila of sueltas) {
+        rechazos.push({
+          operacion: { op: 'PUT', table: tabla, id: texto(fila['id']), opData: fila },
+          motivo: `pertenece a la orden ${ordenId || '(sin id)'}, que no vino en esta transaccion`
+        });
+      }
     }
   }
 
@@ -182,6 +194,11 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
         ? {}
         : { shiftId: texto(leer(cabecera, 'shift_id')) }),
       createdAt: texto(leer(cabecera, 'created_at')),
+      // PARA F4: la pantalla que escriba la orden tiene que sellar esta
+      // columna con `offsetConocido()` de electron/clockOffset.ts. Aca solo se
+      // copia lo que traiga la fila; si la pantalla no lo escribe, sube null y
+      // esas ordenes quedan sin forma de saber si su hora era buena — que es
+      // justo el caso que el README 5.5 pide poder identificar y recalcular.
       clockOffsetMs:
         leer(cabecera, 'clock_offset_ms') == null
           ? null

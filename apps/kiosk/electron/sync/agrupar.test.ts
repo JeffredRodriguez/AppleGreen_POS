@@ -177,6 +177,45 @@ describe('lo que NUNCA sube por CRUD', () => {
     expect(trabajos).toEqual([]);
     expect(rechazos).toHaveLength(1);
     expect(rechazos[0]?.motivo).toMatch(/no vino en esta transaccion/);
+    // Y anotado como PAGO. Iba como 'order_items' —los tres mapas se recorrian
+    // juntos con la tabla escrita a mano—, y el buzon existe para reenviar a
+    // mano: un pago archivado como linea de orden no se puede reenviar.
+    expect(rechazos[0]?.operacion.table).toBe('order_payments');
+  });
+
+  it('cada huerfana queda anotada con SU tabla, no con la del vecino', () => {
+    const sueltas: OperacionCruda[] = [
+      {
+        op: 'PUT',
+        table: 'order_items',
+        id: ID.linea,
+        opData: { order_id: ID.orden, product_id: ID.producto, qty: 1 }
+      },
+      {
+        op: 'PUT',
+        table: 'order_payments',
+        id: ID.pago,
+        opData: { order_id: ID.orden, method: 'cash', amount: 9900 }
+      },
+      {
+        op: 'PUT',
+        table: 'order_discounts',
+        id: ID.dcto,
+        opData: { order_id: ID.orden, kind: 'amount', value: 100, amount: 100 }
+      }
+    ];
+
+    const { rechazos } = agrupar(sueltas);
+
+    expect(rechazos.map((r) => r.operacion.table).sort()).toEqual([
+      'order_discounts',
+      'order_items',
+      'order_payments'
+    ]);
+    // Y cada una con su propio id, o el buzon no dice cual reenviar.
+    expect(rechazos.map((r) => r.operacion.id).sort()).toEqual(
+      [ID.linea, ID.pago, ID.dcto].sort()
+    );
   });
 
   it('un DELETE sobre una orden se rechaza: se anula, no se borra', () => {

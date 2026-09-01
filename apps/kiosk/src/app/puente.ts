@@ -15,8 +15,22 @@ import { z } from 'zod';
 
 const Version = z.string().min(1);
 
+/**
+ * Lo que el main sabe del reloj. `corrido` es una decision suya y no una cuenta
+ * que se rehaga aca: el umbral vive en un solo lugar (README 5.5), y dos copias
+ * de un umbral se desincronizan.
+ */
+const Reloj = z.object({
+  offsetMs: z.number().int(),
+  medidoEn: z.string().min(1),
+  corrido: z.boolean()
+});
+
+export type EstadoDelReloj = z.infer<typeof Reloj>;
+
 interface Puente {
   version: () => Promise<unknown>;
+  reloj: () => Promise<unknown>;
 }
 
 function puente(): Puente | undefined {
@@ -33,6 +47,27 @@ export async function versionDeLaApp(): Promise<string | undefined> {
   const leido = Version.safeParse(await p.version());
   if (!leido.success) {
     console.error('[puente] app:version devolvió algo que no es una versión', leido.error);
+    return undefined;
+  }
+  return leido.data;
+}
+
+/**
+ * Si la hora de esta PC esta corrida, o `undefined` si no se puede saber.
+ *
+ * `undefined` cubre dos casos que para la pantalla son el mismo: no hay proceso
+ * principal detras (`pnpm app`), o esta PC nunca se conecto y por lo tanto
+ * nunca se pudo medir. En los dos, lo correcto es no decir nada — un aviso que
+ * no se puede sostener es peor que ninguno.
+ */
+export async function estadoDelReloj(): Promise<EstadoDelReloj | undefined> {
+  const p = puente();
+  if (p === undefined || typeof p.reloj !== 'function') return undefined;
+  const crudo = await p.reloj();
+  if (crudo === null) return undefined;
+  const leido = Reloj.safeParse(crudo);
+  if (!leido.success) {
+    console.error('[reloj] el proceso principal devolvió algo inesperado', leido.error);
     return undefined;
   }
   return leido.data;

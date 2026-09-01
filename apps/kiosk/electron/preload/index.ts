@@ -22,5 +22,8 @@ contextBridge.exposeInMainWorld('agk', {
    * lado, y el token de sesion NUNCA cruza: se queda en el main, cifrado.
    */
   entrar: (pin: string): Promise<unknown> => ipcRenderer.invoke('auth:entrar', pin),
-  salir: (): Promise<unknown> => ipcRenderer.invoke('auth:salir')
+  salir: (): Promise<unknown> => ipcRenderer.invoke('auth:salir'),
+
+  /** Si la hora de esta PC esta corrida contra la del servidor (README 5.5). */
+  reloj: (): Promise<unknown> => ipcRenderer.invoke('reloj:estado')
 });

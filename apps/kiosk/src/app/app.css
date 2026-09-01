@@ -24,6 +24,16 @@ body {
   -webkit-user-select: none;
 }
 
+/* --- El aviso de reloj corrido ------------------------------------------
+   Va arriba de la vista y no dentro de ella: es de la MAQUINA, no de lo que
+   se este haciendo. Por eso vive en app.css —cromo— y sigue ahi al cambiar de
+   pantalla. Ancho de lectura y no de pantalla: una linea de 120 caracteres se
+   lee peor que dos de 60. */
+.aviso-del-reloj {
+  margin-bottom: 16px;
+  max-width: 62ch;
+}
+
 /* --- El relleno de las siete vistas -------------------------------------- */
 .vista-pendiente {
   display: grid;

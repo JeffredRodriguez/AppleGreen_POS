@@ -478,6 +478,14 @@ físicas.
 
 **El del apagón no es opcional.** Es un negocio de comida con una sola PC; va a pasar.
 
+**De las dos filas del reloj, la primera ya está medio automatizada.** La cuenta del desfase,
+el umbral de dos minutos, la pluralización del aviso y la compuerta que decide si el aviso se
+dibuja corren en `clockOffset.test.ts`, `desfase.test.ts` y `avisoDelReloj.test.ts`; con `E2E=1`
+se mide además contra el Supabase de verdad, que es lo único que prueba que la cabecera `Date`
+existe y que la contesta GoTrue y no un portal cautivo. Lo que **no** se puede simular —y por
+eso sigue en esta tabla— es mover el reloj del sistema operativo y ver qué hace la app entera
+con él.
+
 ---
 
 ## 11. Qué corre cuándo

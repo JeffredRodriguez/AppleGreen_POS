@@ -4,10 +4,12 @@ import { Conexion } from './Conexion.js';
 import { Fondo } from './Fondo.js';
 import { Identidad } from './Identidad.js';
 import { Login } from './Login.js';
+import { Reloj } from './Reloj.js';
 import { VistaPendiente } from './VistaPendiente.js';
 import { ITEMS_NAVEGACION } from './itemsNavegacion.js';
 import { ShellSidebar } from './shells/index.js';
-import { versionDeLaApp } from './puente.js';
+import { estadoDelReloj, versionDeLaApp } from './puente.js';
+import type { EstadoDelReloj } from './puente.js';
 import { ErrorDeLogin, entrarConPin, salirDeLaSesion } from './sesion.js';
 import type { Sesion } from './sesion.js';
 import type { ViewId } from './navigation.js';
@@ -38,6 +40,7 @@ export function App() {
   const [aceptado, setAceptado] = useState(false);
   const [hayRed, setHayRed] = useState(() => navigator.onLine);
   const [version, setVersion] = useState<string | undefined>(undefined);
+  const [reloj, setReloj] = useState<EstadoDelReloj | undefined>(undefined);
 
   // La version la sabe el proceso principal, no la UI. Corriendo en el
   // navegador (`pnpm app`) no hay ninguno y el pie del login la omite.
@@ -50,6 +53,25 @@ export function App() {
       vivo = false;
     };
   }, []);
+
+  /**
+   * El reloj se consulta al ENTRAR y no al arrancar: antes del login no hay
+   * nada que avisar, y la medicion cuesta una peticion de red que en la
+   * pantalla del PIN no sirve para nada.
+   *
+   * El main mide una sola vez por arranque y despues responde de memoria, asi
+   * que entrar y salir varias veces no vuelve a preguntar (README 5.5).
+   */
+  useEffect(() => {
+    if (sesion === null) return undefined;
+    let vivo = true;
+    void estadoDelReloj().then((r) => {
+      if (vivo) setReloj(r);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [sesion]);
 
   /**
    * `navigator.onLine` solo sabe si hay red LOCAL: con el wifi pegado al router
@@ -135,6 +157,9 @@ export function App() {
             </>
           }
         >
+          {/* Arriba de la vista, no dentro: el reloj es de la maquina y sigue
+              corrido en las siete pantallas. */}
+          <Reloj estado={reloj} />
           <VistaPendiente id={vista} etiqueta={etiqueta} />
         </SHELL>
       )}
