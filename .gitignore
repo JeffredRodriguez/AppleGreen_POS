@@ -24,3 +24,4 @@ backups/
 # Artefactos del spike
 .spike-token
 .spike-refresh
+supabase/functions/auth-pin/hash.ts

@@ -83,3 +83,15 @@ export type {
   OrderItemPayload,
   OrderPaymentPayload
 } from './schemas/order.js';
+
+// --- Auth por PIN (README 5.8) ---------------------------------------------
+export { LARGO_PIN, esPinCompleto, revisarPin } from './auth/pin.js';
+export type { MotivoPinInvalido } from './auth/pin.js';
+
+export {
+  ITERACIONES_PBKDF2,
+  hashDePin,
+  pinCoincide,
+  pinYaEstaEnUso,
+  quienTienePin
+} from './auth/hash.js';

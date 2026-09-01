@@ -11,9 +11,12 @@
  * `auth-pin` y llega en F1: esta pantalla es solo lo visual.
  */
 
-/** Seis, como en el demo. Tiene que coincidir con el regex de la migracion y
-    con el de `auth-pin`, que son los que lo hacen cumplir de verdad. */
-export const LARGO_PIN = 6;
+// El seis NO se escribe aca. Es la misma cifra que usan la regla de negocio, la
+// migracion y la edge function (README 5.8): cuatro seises sueltos son cuatro
+// lugares donde cambiar uno y olvidar los otros tres.
+import { LARGO_PIN } from '@agk/core';
+
+export { LARGO_PIN };
 
 const ES_DIGITO = /^[0-9]$/;
 /** 'Digit4' del teclado de arriba, 'Numpad4' del bloque numerico. */
