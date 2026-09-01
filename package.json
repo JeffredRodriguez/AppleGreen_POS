@@ -24,7 +24,8 @@
     "check-diseno": "node scripts/check-diseno.mjs",
     "db:new": "supabase migration new",
     "db:push": "supabase db push",
-    "db:types": "supabase gen types typescript --linked > packages/db/src/database.types.ts"
+    "db:types": "supabase gen types typescript --linked > packages/db/src/database.types.ts",
+    "db:check-parity": "vitest run packages/db/src/parity.test.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

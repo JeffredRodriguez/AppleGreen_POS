@@ -87,7 +87,11 @@ importers:
         specifier: ^4.5.4
         version: 4.5.4
 
-  packages/db: {}
+  packages/db:
+    dependencies:
+      '@powersync/common':
+        specifier: ^2.1.0
+        version: 2.1.0
 
   packages/supabase-client: {}
 

@@ -1190,8 +1190,13 @@ renglón por feature en cada uno. Se acuerdan por PR, nunca se editan sin avisar
 pnpm verificar
 ```
 
-Que hoy es `typecheck && lint && test && depcruise && depcruise:verify`, y suma
-`db:check-parity` en F1.
+Que hoy es `typecheck && lint && test && depcruise && depcruise:verify` mas los cuatro
+guardias de estilo (`check-tokens`, `check-ejes`, `check-shells`, `check-diseno`).
+
+La paridad Postgres ↔ réplica local **no se sumó como paso aparte**: vive en
+`packages/db/src/parity.test.ts` y ya corre dentro de `pnpm test`. Un paso más en esta línea
+sería una segunda lista que puede quedarse vieja, que es justo lo que el CI evita ejecutando
+esta línea y no una copia.
 
 `pnpm depcruise` verifica las reglas de dependencia del §3 con **dependency-cruiser**.
 `pnpm depcruise:verify` es el paso que casi nadie pone: escribe violaciones a proposito y
@@ -1241,8 +1246,7 @@ pnpm banco                  # banco de pruebas del kit y de los dos shells
 pnpm db:new <nombre>        # F1 — nueva migración de Supabase
 pnpm db:push                # F1 — aplicar migraciones
 pnpm db:types               # F1 — regenerar database.types.ts
-pnpm db:gen-sqlite          # F1 — regenerar el AppSchema local
-pnpm db:check-parity        # F1 — verificar paridad Postgres ↔ local
+pnpm db:check-parity        # verificar paridad Postgres ↔ local (también corre en pnpm test)
 pnpm release                # F6 — build + publicar en GitHub Releases
 ```
 
