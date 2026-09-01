@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -63,7 +63,7 @@ describe('guardar y volver a leer', () => {
 
     // Es la razon entera de usar safeStorage: un refresh token de larga vida en
     // un archivo legible es peor que no guardar nada.
-    const crudo = require('node:fs').readFileSync(archivo, 'utf8') as string;
+    const crudo = readFileSync(archivo, 'utf8');
     expect(crudo).not.toContain('refresh-de-larga-vida');
     expect(crudo).not.toContain('Jafet');
   });
