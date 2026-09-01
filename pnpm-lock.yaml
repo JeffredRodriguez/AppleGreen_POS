@@ -71,6 +71,9 @@ importers:
       '@agk/ui-glass':
         specifier: workspace:*
         version: link:../../packages/ui-glass
+      '@powersync/node':
+        specifier: ^0.21.0
+        version: 0.21.0(@powersync/common@2.1.0)
       react:
         specifier: ^19.2.8
         version: 19.2.8

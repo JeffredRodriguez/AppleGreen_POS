@@ -39,7 +39,28 @@ describe.skipIf(process.env['E2E'] !== '1')('de la cola local al RPC, contra dev
     expect(r.status).toBe(200);
     const { session } = (await r.json()) as { session: { access_token: string } };
 
-    // 2. La cola tal como la entregaria PowerSync: operaciones sueltas
+    // 2. El consecutivo, como lo saca el cliente de verdad: el ultimo de ESTE
+    //    dispositivo para ESTE dia de negocio, mas uno (README 5.17).
+    //
+    //    La primera version lo armaba con los minutos y los segundos del reloj,
+    //    y chocaba con corridas anteriores del mismo dia — el indice unico
+    //    (device_id, business_day, seq) devolvia 23505 y el test fallaba de
+    //    forma intermitente. Un test asi enseña a ignorar el rojo (TESTING 12).
+    const hoy = new Date().toISOString().slice(0, 10);
+    const ultimas = await fetch(
+      `${env['SUPABASE_URL']}/rest/v1/orders?device_id=eq.K1&business_day=eq.${hoy}` +
+        '&select=seq&order=seq.desc&limit=1',
+      {
+        headers: {
+          apikey: env['SUPABASE_ANON_KEY'] as string,
+          Authorization: `Bearer ${session.access_token}`
+        }
+      }
+    );
+    const previas = (await ultimas.json()) as { seq: number }[];
+    const seq = (previas[0]?.seq ?? 0) + 1;
+
+    // 3. La cola tal como la entregaria PowerSync: operaciones sueltas
     const cola: OperacionCruda[] = [
       {
         op: 'PUT', table: 'order_payments', id: uuid(3),
@@ -55,24 +76,24 @@ describe.skipIf(process.env['E2E'] !== '1')('de la cola local al RPC, contra dev
       {
         op: 'PUT', table: 'orders', id: uuid(1),
         opData: {
-          device_id: 'K1', seq: Number(`${new Date().getMinutes()}${new Date().getSeconds()}`),
+          device_id: 'K1', seq,
           order_source: 'admin', order_type: 'dine_in', status: 'pending',
           subtotal: 9900, discount_total: 0, tax_total: 0, total: 9900,
-          business_day: new Date().toISOString().slice(0, 10),
+          business_day: hoy,
           employee_id: EMPLEADO, created_at: new Date().toISOString(),
           ticket_document: '{"number":"K1-e2e"}'
         }
       }
     ];
 
-    // 3. Rearmar
+    // 4. Rearmar
     const { trabajos, rechazos } = agrupar(cola);
     expect(rechazos).toEqual([]);
     expect(trabajos).toHaveLength(1);
     const trabajo = trabajos[0];
     if (trabajo?.tipo !== 'orden') throw new Error('no se rearmo');
 
-    // 4. Al RPC de verdad
+    // 5. Al RPC de verdad
     const rpc = await fetch(`${env['SUPABASE_URL']}/rest/v1/rpc/create_order`, {
       method: 'POST',
       headers: {
@@ -87,7 +108,7 @@ describe.skipIf(process.env['E2E'] !== '1')('de la cola local al RPC, contra dev
     expect(rpc.status).toBe(200);
     expect(cuerpo).toMatchObject({ alreadyExisted: false });
 
-    // 5. Reenviar la MISMA cola: idempotencia
+    // 6. Reenviar la MISMA cola: idempotencia
     const otra = await fetch(`${env['SUPABASE_URL']}/rest/v1/rpc/create_order`, {
       method: 'POST',
       headers: {
