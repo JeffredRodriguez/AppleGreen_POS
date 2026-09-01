@@ -29,6 +29,7 @@ function ordenValida(): CreateOrderPayload {
     businessDay: '2026-08-31',
     employeeId: ID.empleado,
     createdAt: '2026-08-31T20:00:00.000Z',
+    ticketDocument: { number: 'K1-042' },
     items: [
       {
         id: ID.linea,

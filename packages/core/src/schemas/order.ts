@@ -119,6 +119,19 @@ const ordenBase = z.object({
    */
   clockOffsetMs: z.int().nullable().optional(),
 
+  /**
+   * EL TICKET YA SERIALIZADO. Obligatorio, porque la columna es NOT NULL — y lo
+   * es a proposito: reimprimir una orden de hace un mes no puede recalcular
+   * precios con el catalogo de hoy (README 5.7).
+   *
+   * Se valida como "un objeto y no vacio", no como un TicketDocument completo.
+   * Es deliberado: si el schema del ticket cambiara en F4, una validacion
+   * estricta aca dejaria sin poder sincronizar a las ordenes viejas que estan
+   * esperando en la cola. La forma del ticket la comprueba quien lo arma; esta
+   * frontera solo exige que ESTE.
+   */
+  ticketDocument: z.record(z.string(), z.unknown()),
+
   items: z.array(orderItemSchema).min(1),
   payments: z.array(orderPaymentSchema),
   discounts: z.array(orderDiscountSchema)
