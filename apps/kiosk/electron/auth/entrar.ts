@@ -37,11 +37,59 @@ interface RespuestaAuthPin {
   session: { access_token: string; refresh_token: string; expires_at: number };
 }
 
+/** Lo que contesto la nube, ya reducido a los tres casos que cambian la decision. */
+export type RespuestaRed =
+  | { tipo: 'ok'; datos: RespuestaAuthPin }
+  | { tipo: 'rechazo'; codigo: number }
+  | { tipo: 'sin-red' };
+
+/** Lo que la PC sabe. Se pide una sola vez y se pasa entero, para no consultar dos veces. */
+export interface LoQueSabeLaPC {
+  quien: { empleadoId: string; nombre: string; rol: 'owner' | 'employee' } | null;
+  hayFoto: boolean;
+}
+
+/**
+ * LA DECISION, SIN EFECTOS.
+ *
+ * Separada del resto a proposito: mientras vivio dentro de `entrar()` no se
+ * podia probar, porque ese archivo importa `electron` de forma transitiva. Y la
+ * regla mas delicada del login es justamente esta — que un rechazo de la nube
+ * NO caiga a local— , asi que dejarla sin test era dejar sin red lo unico que
+ * de verdad hay que sostener.
+ */
+export function decidir(red: RespuestaRed, local: LoQueSabeLaPC): ResultadoEntrada {
+  if (red.tipo === 'ok') {
+    const { empleado } = red.datos;
+    return { ok: true, via: 'red', nombre: empleado.nombre, rol: empleado.rol };
+  }
+
+  if (red.tipo === 'rechazo') {
+    // NO se cae a local. La nube contesto: caer a local seria decirle que si a
+    // un PIN que el servidor ya rechazo — por ejemplo el de alguien que acaban
+    // de desactivar en Ajustes, y cuya foto local todavia lo tiene activo.
+    return {
+      ok: false,
+      error: red.codigo === 429 ? 'demasiados-intentos' : 'pin-incorrecto'
+    };
+  }
+
+  if (local.quien !== null) {
+    return { ok: true, via: 'local', nombre: local.quien.nombre, rol: local.quien.rol };
+  }
+
+  // Se distinguen porque la pantalla SI puede hacer algo distinto: con "PIN
+  // incorrecto" se vuelve a intentar; con "esta PC nunca se conecto" no, y
+  // decirle a alguien que su PIN esta mal cuando el problema es otro lo manda a
+  // probar PIN que tampoco van a entrar.
+  return { ok: false, error: local.hayFoto ? 'pin-incorrecto' : 'sin-datos-locales' };
+}
+
 async function pedirSesion(
   url: string,
   anon: string,
   pin: string
-): Promise<{ tipo: 'ok'; datos: RespuestaAuthPin } | { tipo: 'rechazo'; codigo: number } | { tipo: 'sin-red' }> {
+): Promise<RespuestaRed> {
   const corte = AbortSignal.timeout(MS_ESPERA_RED);
   try {
     const respuesta = await fetch(`${url}/functions/v1/auth-pin`, {
@@ -101,10 +149,24 @@ export async function entrar(pin: string): Promise<ResultadoEntrada> {
   const anon = process.env['SUPABASE_ANON_KEY'] ?? '';
   if (url === '' || anon === '') return { ok: false, error: 'configuracion' };
 
-  const intento = await pedirSesion(url, anon, pin);
+  const red = await pedirSesion(url, anon, pin);
 
-  if (intento.tipo === 'ok') {
-    const { empleado, session } = intento.datos;
+  // Lo local solo se consulta si hizo falta: con la nube contestando, mirar la
+  // foto seria trabajo que no cambia ninguna respuesta.
+  const local: LoQueSabeLaPC =
+    red.tipo === 'sin-red'
+      ? {
+          quien: await entrarSinRed(pin, cacheDeEmpleados),
+          hayFoto: (await cacheDeEmpleados.activos()).length > 0
+        }
+      : { quien: null, hayFoto: false };
+
+  const resultado = decidir(red, local);
+
+  // Los efectos van DESPUES de decidir, y solo si la nube dijo que si: una
+  // entrada local no tiene sesion que guardar ni foto que refrescar.
+  if (resultado.ok && red.tipo === 'ok') {
+    const { empleado, session } = red.datos;
     guardarSesion({
       empleadoId: empleado.id,
       nombre: empleado.nombre,
@@ -115,28 +177,9 @@ export async function entrar(pin: string): Promise<ResultadoEntrada> {
       guardadaEn: new Date().toISOString()
     });
     await refrescarFoto(url, anon, session.access_token);
-    return { ok: true, via: 'red', nombre: empleado.nombre, rol: empleado.rol };
   }
 
-  if (intento.tipo === 'rechazo') {
-    return {
-      ok: false,
-      error: intento.codigo === 429 ? 'demasiados-intentos' : 'pin-incorrecto'
-    };
-  }
-
-  // --- Sin red: contra lo que la PC sabe ------------------------------------
-  const quien = await entrarSinRed(pin, cacheDeEmpleados);
-  if (quien === null) {
-    const hayFoto = (await cacheDeEmpleados.activos()).length > 0;
-    // Se distinguen porque la pantalla SI puede hacer algo distinto: con "PIN
-    // incorrecto" se vuelve a intentar; con "esta PC nunca se conecto" no, y
-    // decirle a alguien que su PIN esta mal cuando el problema es otro lo manda
-    // a probar PIN que tampoco van a entrar.
-    return { ok: false, error: hayFoto ? 'pin-incorrecto' : 'sin-datos-locales' };
-  }
-
-  return { ok: true, via: 'local', nombre: quien.nombre, rol: quien.rol };
+  return resultado;
 }
 
 export function salir(): void {
