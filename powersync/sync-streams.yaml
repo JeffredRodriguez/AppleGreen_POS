@@ -1,0 +1,136 @@
+# =============================================================================
+# SYNC STREAMS — QUE BAJA A LA PC DEL NEGOCIO.
+#
+# COMO SE APLICA (no se aplica solo):
+#   Dashboard de PowerSync -> el proyecto -> la instancia -> "Sync Streams"
+#   -> pegar esto -> "Deploy". Valida y redespliega en un par de minutos.
+#
+# Se llama Sync STREAMS y no Sync Rules: las Sync Rules son el sistema legado
+# (bucket_definitions). Esta instancia ya usa streams — se ve en el checkpoint,
+# que devuelve `1#catalogo|0[]`—, y por eso en el dashboard no aparece un menu
+# con el nombre viejo.
+#
+# Este archivo queda versionado aunque viva en el dashboard. Sin eso, las
+# reglas serian la unica pieza del sistema sin historia contra la cual
+# comparar — que es exactamente como quedaron apuntando a las tablas `spike_*`
+# durante toda F1 sin que nadie lo notara.
+#
+# -----------------------------------------------------------------------------
+# UNA SOLA PARTICION, A PROPOSITO.
+#
+# No hay filtro por usuario ni por dispositivo. El negocio es un local con una
+# PC (dos, con el kiosko de autoservicio), y todas necesitan lo mismo: el
+# catalogo entero, los empleados para poder entrar sin red, y la operacion del
+# periodo. Particionar por empleado complicaria las reglas sin cambiar un solo
+# byte de lo que baja.
+#
+# Lo que protege los datos es RLS del lado de Postgres y que la PC este en el
+# mostrador. La replica local no es una frontera de seguridad: quien tiene la
+# maquina tiene el archivo (ver packages/core/src/auth/hash.ts).
+#
+# Se agrupan varias consultas en UN stream con `queries` en vez de declarar uno
+# por tabla: asi el cliente administra una sola suscripcion y PowerSync junta
+# los datos, que es lo que la documentacion recomienda.
+# =============================================================================
+
+config:
+  edition: 3
+
+streams:
+  # ---------------------------------------------------------------------------
+  # CATALOGO — lo que se vende. Chico, estable, y lo primero que tiene que
+  # estar: sin catalogo no se puede tomar una orden. Por eso prioridad 1.
+  #
+  # Baja completo, incluidos los borrados: `deleted_at` viaja para que el
+  # borrado se PROPAGUE. Un DELETE duro nunca llega a una replica que estaba
+  # desconectada (README 7), asi que la fila llega marcada y el cliente la
+  # esconde.
+  # ---------------------------------------------------------------------------
+  catalogo:
+    auto_subscribe: true
+    priority: 1
+    queries:
+      - SELECT * FROM categories
+      - SELECT * FROM products
+      - SELECT * FROM variant_groups
+      - SELECT * FROM variants
+
+  # ---------------------------------------------------------------------------
+  # EMPLEADOS — y si, con el pin_hash.
+  #
+  # Sin los hashes en la PC no hay login sin red (README 5.8), y un POS que no
+  # deja entrar durante un corte no sirve para nada. Es una decision tomada con
+  # los ojos abiertos y escrita en hash.ts: el PIN protege del companero de
+  # turno, no de quien se roba la maquina.
+  #
+  # Prioridad 1 tambien: si esto no bajo, nadie puede entrar despues de un
+  # corte.
+  # ---------------------------------------------------------------------------
+  empleados:
+    auto_subscribe: true
+    priority: 1
+    query: SELECT * FROM employees
+
+  # ---------------------------------------------------------------------------
+  # PROMOCIONES — el evaluador corre offline como todo lo demas (README 5.16).
+  # ---------------------------------------------------------------------------
+  promociones:
+    auto_subscribe: true
+    priority: 2
+    query: SELECT * FROM promotions
+
+  # ---------------------------------------------------------------------------
+  # OPERACION — las ordenes y la caja. AQUI ESTA LA DECISION QUE IMPORTA.
+  #
+  # No baja el historico completo, y no es optimizacion prematura: un POS
+  # acumula ordenes para siempre. A tres anios, "todas las ordenes" es una
+  # primera sincronizacion de minutos en una PC de mostrador y un archivo que
+  # solo crece. El README 5.13 ya avisa que el primer arranque con 300 productos
+  # e imagenes "es otra cosa".
+  #
+  # Noventa dias cubre lo que la PC necesita PODER HACER SIN RED: el tablero de
+  # ordenes, el arqueo del turno, la reconciliacion diaria (5.19) y los reportes
+  # del mes y del anterior. Un reporte mas viejo se consulta con internet, que
+  # es una degradacion honesta y no una sorpresa.
+  #
+  # Si el numero queda corto se sube aca y se redespliega: no hay migracion de
+  # datos de por medio. Lo que NO se puede es descubrirlo cuando la PC se quede
+  # sin espacio.
+  #
+  # Prioridad 3: que el catalogo entre primero. Con la caja abierta y el
+  # historico todavia bajando, igual se puede vender.
+  # ---------------------------------------------------------------------------
+  operacion:
+    auto_subscribe: true
+    priority: 3
+    with:
+      recientes: SELECT id FROM orders WHERE business_day >= (CURRENT_DATE - INTERVAL '90 days')
+    queries:
+      - SELECT * FROM orders WHERE business_day >= (CURRENT_DATE - INTERVAL '90 days')
+      - SELECT order_items.* FROM order_items JOIN recientes ON recientes.id = order_items.order_id
+      - SELECT order_payments.* FROM order_payments JOIN recientes ON recientes.id = order_payments.order_id
+      - SELECT order_discounts.* FROM order_discounts JOIN recientes ON recientes.id = order_discounts.order_id
+      - SELECT order_status_history.* FROM order_status_history JOIN recientes ON recientes.id = order_status_history.order_id
+
+  # ---------------------------------------------------------------------------
+  # CAJA — los turnos y sus movimientos, con la misma ventana.
+  # ---------------------------------------------------------------------------
+  caja:
+    auto_subscribe: true
+    priority: 3
+    with:
+      turnos_recientes: SELECT id FROM cash_shifts WHERE opened_at >= (now() - INTERVAL '90 days')
+    queries:
+      - SELECT * FROM cash_shifts WHERE opened_at >= (now() - INTERVAL '90 days')
+      - SELECT cash_movements.* FROM cash_movements JOIN turnos_recientes ON turnos_recientes.id = cash_movements.shift_id
+
+  # ---------------------------------------------------------------------------
+  # EL BUZON DE RECHAZOS — para que Ajustes lo muestre sin red (README 5.11).
+  #
+  # Solo lo rechazado: la cola normal es del cliente y no hace falta traerla de
+  # vuelta. Lo que tiene que ser visible es lo que se quedo sin subir.
+  # ---------------------------------------------------------------------------
+  buzon:
+    auto_subscribe: true
+    priority: 3
+    query: SELECT * FROM sync_operations WHERE rejected_at IS NOT NULL
