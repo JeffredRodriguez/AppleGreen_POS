@@ -21,9 +21,6 @@ backups/
 # Artefactos de tsc --build
 *.tsbuildinfo
 
-# Artefactos del spike
-.spike-token
-.spike-refresh
 supabase/functions/auth-pin/hash.ts
 
 # Bases locales que dejan los tests de capa 7 al correr con E2E=1.

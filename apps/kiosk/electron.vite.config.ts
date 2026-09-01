@@ -68,8 +68,8 @@ const politicaEnElHtml = (): Plugin => ({
  * ver; con ella en la mano igual no se puede insertar un pago suelto.
  *
  * El prefijo vacio en loadEnv es a proposito: el .env del proyecto ya usa
- * SUPABASE_URL a secas, compartido con los scripts del spike y con el CLI.
- * Renombrarlas a MAIN_VITE_* solo para complacer al bundler seria cambiar tres
+ * SUPABASE_URL a secas, que es tambien como las lee el CLI de Supabase.
+ * Renombrarlas a MAIN_VITE_* solo para complacer al bundler seria cambiar dos
  * lugares para no tocar uno.
  */
 const entorno = loadEnv(process.env['NODE_ENV'] ?? 'development', aqui('../..'), '');

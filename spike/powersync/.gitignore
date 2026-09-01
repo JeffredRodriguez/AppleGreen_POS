@@ -1,5 +1,0 @@
-# Bases generadas por los scripts. Se recrean corriendolos.
-*.db
-*.db-wal
-*.db-shm
-.sesion-guardada

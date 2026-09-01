@@ -7,8 +7,8 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    // Scripts de build y arnes del spike: corren en Node, no en el renderer.
-    files: ['scripts/**/*.mjs', 'spike/**/*.mjs', '*.config.mjs', '*.cjs'],
+    // Scripts de build y configuracion: corren en Node, no en el renderer.
+    files: ['scripts/**/*.mjs', '*.config.mjs', '*.cjs'],
     languageOptions: { globals: { ...globals.node } }
   },
   {

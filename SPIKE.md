@@ -23,7 +23,14 @@ Todo lo que lleva prefijo `spike_` en la base es desechable y se tira antes de F
 | 4 | Las escrituras de dinero se mapean al RPC, no a CRUD de tabla | **cumplido** |
 | 5 | Muerte del proceso a media escritura → la base abre sana y la cola queda intacta | **cumplido** |
 
-Cada uno tiene su script en `spike/powersync/`, y cada script termina en CUMPLIDO o NO CUMPLIDO
+> **Los scripts ya no estan en el arbol.** Vivieron en `spike/powersync/` hasta F1 y se
+> quitaron con el resto del spike: un arnes desechable que sigue compilando y actualizandose
+> es deuda, no evidencia. Siguen en el historial, en el commit `f0121b2`, si algun dia hay que
+> reproducir un criterio — y el DDL de sus tablas tambien.
+>
+> Lo que queda es este documento, que es lo que de verdad importaba: el veredicto y el porque.
+
+Cada criterio tuvo su script, y cada script terminaba en CUMPLIDO o NO CUMPLIDO
 con codigo de salida. No hay veredicto de ojo.
 
 ### Criterio 1 — el catalogo baja, y las ordenes tambien
