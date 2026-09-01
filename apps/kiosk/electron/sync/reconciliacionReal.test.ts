@@ -25,6 +25,7 @@ import { businessDayOf } from '@agk/core';
  */
 
 const carpeta = mkdtempSync(join(tmpdir(), 'agk-reconc-'));
+const raiz = mkdtempSync(join(tmpdir(), 'agk-reconc-bk-'));
 
 vi.mock('electron', () => ({
   app: { getPath: () => carpeta },
@@ -36,6 +37,7 @@ vi.mock('electron', () => ({
 }));
 
 const { leerServidor, reconciliar } = await import('./reconciliacion.js');
+const { respaldar } = await import('./respaldo.js');
 
 const raw = readFileSync('.env', 'utf8');
 const env = Object.fromEntries(
@@ -68,6 +70,7 @@ afterAll(async () => {
   }
   limpiarArchivo();
   rmSync(carpeta, { recursive: true, force: true });
+  rmSync(raiz, { recursive: true, force: true });
 });
 
 describe.skipIf(process.env['E2E'] !== '1')('la reconciliacion contra dev', () => {
@@ -135,6 +138,38 @@ describe.skipIf(process.env['E2E'] !== '1')('la reconciliacion contra dev', () =
     // prueba: hoy en dev TODOS los pagos son de hoy, asi que un filtro por dia
     // roto daria el mismo numero. Lo que discrimina es el test de abajo.
     expect(informe.pagos.servidor).toBe(informe.pagos.local);
+
+    // --- Y el respaldo, SOBRE LA REPLICA CONECTADA (README 5.18) -----------
+    // Los tests de respaldo.test.ts corren contra una base ociosa. En la PC del
+    // negocio el respaldo pasa con el motor conectado y sincronizando, que es
+    // cuando SQLite tiene mas de una conexion viva y `VACUUM INTO` podria
+    // tropezar con un bloqueo. Aca se prueba en esa condicion.
+    const carpeta = join(raiz, 'backups');
+    const copia = await respaldar(base, carpeta, dia, null);
+    console.log('respaldo en caliente ->', JSON.stringify(copia));
+    expect(copia.ok).toBe(true);
+
+    // Y la copia se abre y tiene las mismas ordenes del dia que la original.
+    const respaldoAbierto = new PowerSyncDatabase({
+      schema: AppSchema,
+      database: { dbFilename: copia.archivo as string }
+    });
+    try {
+      const enLaCopia = await respaldoAbierto.getAll<{ n: number }>(
+        'SELECT count(*) AS n FROM orders WHERE business_day = ?',
+        [dia]
+      );
+      expect(enLaCopia[0]?.n).toBe(informe.ordenes.local);
+
+      // Y la COLA viaja con ella. Es lo unico que este respaldo puede salvar y
+      // ningun otro: lo que el servidor todavia no tiene.
+      const tieneCola = await respaldoAbierto.getAll(
+        "SELECT name FROM sqlite_master WHERE name = 'ps_crud'"
+      );
+      expect(tieneCola).toHaveLength(1);
+    } finally {
+      await respaldoAbierto.close();
+    }
   }, 180000);
 
   it('EL FILTRO POR DIA FILTRA DE VERDAD: un dia sin ventas da cero', async () => {

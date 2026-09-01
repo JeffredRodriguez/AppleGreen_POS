@@ -393,9 +393,24 @@ gasta la credibilidad del aviso, y a la semana nadie lo mira.
 ```
 ✓ la base abre tras un cierre abrupto a media transacción
 ✓ un agregado a medias no queda: o está entero, o no está
-✓ la copia de db.backup() abre y tiene los mismos datos
+✓ la copia del respaldo abre y tiene los mismos datos
 ✓ el instalador NO sobrescribe una base existente
 ```
+
+El tercero corre en `respaldo.test.ts` —se abre la copia como una base cualquiera y se le
+pregunta— y otra vez en `reconciliacionReal.test.ts` con el motor **conectado**, que es la
+condición real. El cuarto llega con el instalador, en F6.
+
+**Y los pragmas se leen de vuelta**, en `pragmas.test.ts`. Es la regla que SPIKE.md dejó escrita
+para F1 y que este proyecto incumplió durante toda F2: el comentario de `replica.ts` describía
+`initializeConnection` y el código abría la base pasando solo el nombre del archivo, así que
+corría con `synchronous = NORMAL`. Lo que lo hace peligroso es que **no falla**:
+
+> La consulta responde bien, el pragma se aplicó de verdad… en la conexión equivocada. Si nadie
+> lo verifica, el proyecto entero cree tener FULL y corre con NORMAL.
+
+El SDK abre un pool —una conexión de escritura y cinco de lectura— y los pragmas de SQLite son
+por conexión, así que el test comprueba **todas**, no una.
 
 ### La cola
 

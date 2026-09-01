@@ -878,9 +878,22 @@ Con la base en el proceso principal (§5.2), esto se puede decidir:
 - **Una transacción local por agregado.** Orden, líneas, pagos y descuentos entran juntos o no
   entra ninguno. La atomicidad de §5.1 aplica en local igual que en el servidor.
 
-**Respaldo automático:** `db.backup()` cada noche a `userData/backups/`, se conservan siete, y
-se copia una a la carpeta de OneDrive del negocio. Es una copia consistente en caliente, sin
+**Respaldo automático:** una copia cada noche a `userData/backups/`, se conservan siete, y se
+copia una a la carpeta de OneDrive del negocio. Es una copia consistente en caliente, sin
 detener la app.
+
+Se hace con **`VACUUM INTO` y no con `db.backup()`**: `backup()` es de better-sqlite3 y el SDK
+de PowerSync no lo expone, mientras que `VACUUM INTO` es una sola sentencia de SQLite que
+escribe una copia consistente sin detener la base — y además sale compactada. Verificado a
+través del SDK, y con el motor **conectado**, que es la condición real de la PC del negocio.
+
+**Y "cada noche" no es un temporizador a las 3 am.** A esa hora la máquina está apagada, y un
+`setTimeout` a un instante que nunca llega no falla: simplemente no pasa, y nadie se entera
+hasta que hace falta un respaldo que no existe. En vez del instante se vigila la **condición**
+—"el día de negocio de ahora no es el del último respaldo"—, que se cumple sola la primera vez
+que la PC se enciende en un día nuevo, sin importar cuántos días estuvo apagada. Vive en
+`electron/sync/trabajoDiario.ts`, y dispara también la reconciliación (§5.19) del día que
+acaba de cerrar.
 
 **Por qué la copia fuera de la máquina:** Supabase respalda el servidor, pero solo tiene lo que
 ya se sincronizó. Si el disco muere con la cola llena, esas ventas solo existen en ese disco.
@@ -892,7 +905,8 @@ ya se sincronizó. Si el disco muere con la cola llena, esas ventas solo existen
 Todas las decisiones anteriores buscan que no se pierda una venta. Ninguna *demuestra* que no
 se perdió. La reconciliación sí:
 
-Una vez al día, y a pedido desde Ajustes, se comparan local y servidor para el día de negocio:
+Una vez al día —la dispara el mismo reloj del respaldo (§5.18), sobre el día que acaba de
+cerrar— y a pedido desde Ajustes, se comparan local y servidor para el día de negocio:
 
 ```
 cantidad de órdenes    local == servidor

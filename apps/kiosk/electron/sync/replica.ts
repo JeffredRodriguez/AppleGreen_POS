@@ -13,8 +13,19 @@
  * `synchronous = FULL` es del criterio 5 del spike —el apagon a media
  * escritura— y el SPIKE.md documenta el tropiezo: el SDK abre un POOL, y los
  * pragmas de SQLite son POR CONEXION. Un `PRAGMA synchronous = FULL` suelto se
- * va a una conexion de lectura cualquiera y no cambia nada donde importa. Por
- * eso se pasa en la configuracion de apertura y no como una consulta.
+ * va a una conexion de lectura cualquiera y no cambia nada donde importa, y NO
+ * LANZA NINGUN ERROR: la consulta responde bien y el pragma se aplico de
+ * verdad… en la conexion equivocada.
+ *
+ * El lugar correcto es `initializeConnection`, que el SDK llama al abrir CADA
+ * conexion del pool. Este comentario existia desde F2 describiendo eso; el
+ * codigo pasaba solo el nombre del archivo y corria en NORMAL. Es exactamente
+ * el fallo que el spike habia dejado escrito con todas las letras:
+ *
+ * > Regla que sale de aca, y va a F1: ningun pragma se da por puesto. Se lee de
+ * > vuelta y se afirma en un test.
+ *
+ * Ese test es `pragmas.test.ts`, y lee los tres de vuelta.
  */
 import { join } from 'node:path';
 import { app } from 'electron';
@@ -24,11 +35,30 @@ import { ConectorDeSync } from './conector.js';
 import { guardarEnBuzon } from './buzon.js';
 import { reconciliar } from './reconciliacion.js';
 import type { Reconciliacion } from './reconciliacion.js';
+import { respaldar } from './respaldo.js';
+import { arrancarElRelojDiario, correrSiToca, pararElRelojDiario } from './trabajoDiario.js';
 import { sesionUtilizable } from '../auth/refrescar.js';
 import { offsetConocido } from '../clockOffset.js';
 import { businessDayOf } from '@agk/core';
 
 const ARCHIVO = 'replica.db';
+
+/**
+ * Los pragmas del README 5.18, aplicados en CADA conexion del pool.
+ *
+ * `journal_mode = wal` no esta aca: lo pone el SDK, es del ARCHIVO y no de la
+ * conexion, y se verifica igual en el test. Los otros dos si son por conexion.
+ *
+ * `foreign_keys = ON` puede sorprender —el schema local de PowerSync no tiene
+ * claves foraneas— y va igual: no cuesta nada, y el dia que alguien cree una
+ * tabla propia al lado de la replica va a estar puesto.
+ */
+export async function PRAGMAS_DE_DURABILIDAD(conexion: {
+  execute: (sql: string) => Promise<unknown>;
+}): Promise<void> {
+  await conexion.execute('PRAGMA synchronous = FULL');
+  await conexion.execute('PRAGMA foreign_keys = ON');
+}
 
 let replica: PowerSyncDatabase | null = null;
 
@@ -71,7 +101,10 @@ export async function encenderSync(): Promise<boolean> {
   try {
     replica = new PowerSyncDatabase({
       schema: AppSchema,
-      database: { dbFilename: join(app.getPath('userData'), ARCHIVO) }
+      database: {
+        dbFilename: join(app.getPath('userData'), ARCHIVO),
+        initializeConnection: PRAGMAS_DE_DURABILIDAD
+      }
     });
 
     const conector = new ConectorDeSync(entorno, async (rechazos) => {
@@ -88,6 +121,11 @@ export async function encenderSync(): Promise<boolean> {
 
     await replica.connect(conector);
     console.log('[sync] replica conectada');
+
+    // El respaldo y la reconciliacion arrancan con la sesion, no con el
+    // proceso: los dos necesitan la replica abierta, y la reconciliacion ademas
+    // un token. Se apagan al salir, junto con todo lo demas.
+    arrancarElRelojDiario(trabajoDeCadaDia);
     return true;
   } catch (causa) {
     console.error('[sync] no se pudo encender la replica', causa);
@@ -105,6 +143,7 @@ export async function encenderSync(): Promise<boolean> {
  * no de quien estaba en el turno.
  */
 export async function apagarSync(): Promise<void> {
+  pararElRelojDiario();
   if (replica === null) return;
   try {
     await replica.disconnect();
@@ -116,6 +155,7 @@ export async function apagarSync(): Promise<void> {
 
 /** Al cerrar la app: desconectar Y cerrar el archivo. */
 export async function cerrarReplica(): Promise<void> {
+  pararElRelojDiario();
   if (replica === null) return;
   try {
     await replica.disconnect();
@@ -145,7 +185,9 @@ export type ResultadoReconciliacion =
   | { ok: true; informe: Reconciliacion }
   | { ok: false; motivo: 'sin-replica' | 'sin-sesion' | 'sin-configuracion' | 'no-se-pudo' };
 
-export async function reconciliarElDia(): Promise<ResultadoReconciliacion> {
+export async function reconciliarElDia(
+  dia: string = diaDeNegocioAhora()
+): Promise<ResultadoReconciliacion> {
   if (replica === null) return { ok: false, motivo: 'sin-replica' };
 
   const entorno = leerEntorno();
@@ -153,9 +195,6 @@ export async function reconciliarElDia(): Promise<ResultadoReconciliacion> {
 
   const sesion = await sesionUtilizable(entorno.supabaseUrl, entorno.anonKey);
   if (sesion === null) return { ok: false, motivo: 'sin-sesion' };
-
-  const offset = offsetConocido() ?? 0;
-  const dia = businessDayOf(new Date(Date.now() - offset));
 
   try {
     const informe = await reconciliar(
@@ -171,5 +210,67 @@ export async function reconciliarElDia(): Promise<ResultadoReconciliacion> {
     // dia", que es la peor conclusion posible. Aca se convierte en un motivo.
     console.error('[reconciliacion] no se pudo comparar', causa);
     return { ok: false, motivo: 'no-se-pudo' };
+  }
+}
+
+/**
+ * EL DIA DE NEGOCIO DE AHORA, con el reloj corregido.
+ *
+ * `offsetConocido()` es cuanto ADELANTA el reloj local, asi que restarlo da la
+ * hora del servidor (README 5.5). Con una PC de hora corrida, calcular el dia
+ * con su propio reloj nombraria mal el respaldo y compararia el dia que no es.
+ */
+function diaDeNegocioAhora(): string {
+  return businessDayOf(new Date(Date.now() - (offsetConocido() ?? 0)));
+}
+
+/** Donde viven los respaldos. Junto a la sesion, en userData (README 5.18). */
+const CARPETA_DE_RESPALDOS = 'backups';
+
+/**
+ * EL TRABAJO DE CADA DIA: respaldar y reconciliar.
+ *
+ * Corre la primera vez que la PC se enciende en un dia de negocio nuevo, no a
+ * una hora fija — el porque esta escrito entero en trabajoDiario.ts, y se
+ * resume en que a las 3 de la mañana la maquina esta apagada.
+ */
+async function trabajoDeCadaDia(): Promise<void> {
+  const base = replica;
+  if (base === null) return;
+
+  const carpeta = app.getPath('userData');
+
+  const resultado = await correrSiToca(carpeta, {
+    hoy: diaDeNegocioAhora,
+
+    respaldar: async (dia) => {
+      const r = await respaldar(base, join(carpeta, CARPETA_DE_RESPALDOS), dia);
+      if (r.ok) {
+        console.log(
+          '[diario] respaldo',
+          r.archivo,
+          r.espejo === undefined ? '(sin copia afuera)' : `y copia en ${r.espejo}`,
+          `— ${String(r.borrados)} viejo(s) borrado(s)`
+        );
+      }
+      return r.ok;
+    },
+
+    reconciliar: async (dia) => {
+      // Se compara el dia que ACABA de cerrar. Queda en el log, que es de donde
+      // sale el zip de diagnostico (5.14); la pantalla de Ajustes tiene su
+      // propio boton para mirarlo en vivo.
+      const informe = await reconciliarElDia(dia);
+      if (!informe.ok) {
+        console.error('[diario] no se pudo reconciliar', dia, informe.motivo);
+        return;
+      }
+      const nivel = informe.informe.veredicto === 'cuadra' ? console.log : console.error;
+      nivel('[diario] reconciliacion de', dia, '->', JSON.stringify(informe.informe));
+    }
+  });
+
+  if (resultado === 'fallo-el-respaldo') {
+    console.error('[diario] el respaldo fallo; se reintenta en el proximo ciclo');
   }
 }
