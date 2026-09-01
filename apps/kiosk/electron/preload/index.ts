@@ -28,5 +28,37 @@ contextBridge.exposeInMainWorld('agk', {
   reloj: (): Promise<unknown> => ipcRenderer.invoke('reloj:estado'),
 
   /** Comparar la replica contra el servidor para el dia de hoy (README 5.19). */
-  reconciliar: (): Promise<unknown> => ipcRenderer.invoke('sync:reconciliar')
+  reconciliar: (): Promise<unknown> => ipcRenderer.invoke('sync:reconciliar'),
+
+  /* ------------------------------------------------------------------------
+     LOS DATOS. Un NOMBRE de consulta entra, filas salen (datos/consultas.ts).
+
+     Lo que NO existe aca, y es el punto entero: una funcion que reciba SQL. En
+     la replica tambien viven los `pin_hash` de los empleados, y este es el
+     unico proceso que carga codigo de la red.
+     ------------------------------------------------------------------------ */
+
+  /** Mirar una consulta. La primera tanda vuelve en la respuesta. */
+  suscribir: (nombre: string): Promise<unknown> =>
+    ipcRenderer.invoke('datos:suscribir', nombre),
+  desuscribir: (nombre: string): Promise<unknown> =>
+    ipcRenderer.invoke('datos:desuscribir', nombre),
+
+  /**
+   * Enterarse de los cambios. Devuelve como dejar de escuchar — sin eso, cada
+   * pantalla que se monta deja un oyente y el mismo cambio se procesa n veces.
+   */
+  alCambiar: (escuchar: (aviso: unknown) => void): (() => void) => {
+    const oyente = (_evento: unknown, aviso: unknown): void => escuchar(aviso);
+    ipcRenderer.on('datos:cambio', oyente);
+    return () => ipcRenderer.off('datos:cambio', oyente);
+  },
+
+  /** Una operacion del catalogo, con nombre. El main la valida de nuevo. */
+  escribir: (operacion: unknown): Promise<unknown> =>
+    ipcRenderer.invoke('datos:escribir', operacion),
+
+  /** Los bytes de un webp ya recortado. Devuelve la llave en el bucket. */
+  subirFoto: (bytes: Uint8Array): Promise<unknown> =>
+    ipcRenderer.invoke('fotos:subir', bytes)
 });

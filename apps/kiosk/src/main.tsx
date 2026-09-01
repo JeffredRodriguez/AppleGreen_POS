@@ -16,6 +16,11 @@ import './app/login.css';
 import './app/identidad.css';
 import './app/ajustes.css';
 
+// Las hojas de las REBANADAS no se enlazan aca: cada una la importa su propio
+// componente. No es preferencia — depcruise lo rechaza, y tiene razon: main.tsx
+// alcanzando `features/products/productos.css` entra a una rebanada por un
+// camino que no es su index.ts (README 3, regla 3).
+
 import { App } from './app/App.js';
 
 const raiz = document.getElementById('raiz');

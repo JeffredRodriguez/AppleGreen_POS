@@ -137,6 +137,13 @@ codeKiosk/
 │     │  ├─ auth/
 │     │  │  ├─ sessionStore.ts    # refresh token en safeStorage
 │     │  │  └─ offlineAuth.ts     # login por PIN sin red (portado del demo)
+│     │  ├─ datos/               # la capa reactiva sobre IPC (§5.2)
+│     │  │  ├─ consultas.ts      # LISTA CERRADA: el renderer manda un nombre
+│     │  │  ├─ escrituras.ts     # las operaciones del catálogo, con nombre
+│     │  │  └─ puente.ts         # suscribir / desuscribir / escribir
+│     │  ├─ imagenes/            # las fotos del menú (§5.21)
+│     │  │  ├─ almacen.ts        # subir, bajar y encontrar sin red
+│     │  │  └─ puente.ts         # el esquema agk-img:// y la subida
 │     │  ├─ printing/
 │     │  │  ├─ NoopPrinter.ts
 │     │  │  ├─ PdfPreviewPrinter.ts
@@ -167,6 +174,7 @@ codeKiosk/
 │        │  ├─ reports/
 │        │  └─ settings/
 │        ├─ shared/
+│        │  ├─ datos/             # useConsulta(), escribir(), urlDeFoto()
 │        │  ├─ ui/                # componentes de negocio reutilizados
 │        │  ├─ hooks/
 │        │  ├─ lib/               # formatters, helpers
@@ -215,6 +223,7 @@ una función y un `expect`.
 packages/core/src/
 ├─ money.ts             # totales, impuestos, redondeo, descuentos
 ├─ time.ts              # businessDayOf(), BUSINESS_TZ, corte de día
+├─ ids.ts               # uuidV7(): el id que genera el cliente (§5.17)
 ├─ roles.ts             # matriz de permisos
 ├─ printing/
 │  ├─ TicketDocument.ts # estructura de datos del ticket
@@ -291,11 +300,33 @@ vació sola".
 El main queda con la réplica local, la impresora, el updater, la sesión y el reloj. El renderer, con la
 interfaz.
 
+**Esa capa reactiva llegó en F3, no en F0**, y la demora fue correcta: hasta F3 ninguna pantalla
+tenía datos que mostrar. Vive en `electron/datos/` del lado del main y en `src/shared/datos/`
+del lado de la interfaz, y son tres canales: `suscribir`, `desuscribir` y `escribir`.
+
+**El renderer manda un NOMBRE de consulta, nunca SQL.** No es comodidad: en la réplica también
+viven los `pin_hash` de los empleados (§5.8), y el renderer es el único proceso que carga
+código de la red. Un puente que aceptara SQL le entregaría un `SELECT pin_hash FROM employees`
+a ese proceso. Con una lista cerrada —`electron/datos/consultas.ts`— lo que se puede leer es
+exactamente lo que está escrito ahí. Es la misma regla del preload, "superficie mínima a
+propósito", aplicada a los datos en vez de a las funciones.
+
+Las suscripciones se guardan por ventana y por nombre, y suscribirse de nuevo reemplaza la
+anterior. Es lo que hace que recargar el renderer no acumule vigilantes: en un recargado el
+`useEffect` de React no alcanza a limpiar nada.
+
 ### 5.3 Motor de sync: PowerSync
 
 **Qué resuelve solo:** todo el camino de bajada (deltas, reconexión, reanudación, borrados
-propagados), el realtime, la caché de imágenes vía attachment queue, y las consultas
-reactivas.
+propagados), el realtime y las consultas reactivas.
+
+> **Corrección de F3.** Esta línea decía también "la caché de imágenes vía attachment queue".
+> Mirada de cerca, esa cola resuelve menos de lo que promete: está marcada `@alpha` con un "may
+> change without a major version bump" en su propio tipo, pide una tabla `attachments` en el
+> schema local que `check-parity` no encontraría en Prisma, y **los dos adaptadores —el del
+> disco y el del servidor— hay que escribirlos igual**. Lo único que aporta es la máquina de
+> estados. La caché de fotos de este proyecto son ~120 líneas sin estado en
+> `electron/imagenes/almacen.ts`: si el archivo está, se usa; si no, se baja (§5.21).
 
 **Qué seguimos escribiendo nosotros:**
 - `uploadData()` — la subida. El SDK administra la cola; qué hacer con cada operación lo
@@ -942,6 +973,58 @@ puede revivir una orden anulada, y nadie entiende por qué reapareció en el tab
 Cuatro estados no justifican una librería de máquinas de estado: una tabla tipada y una
 función pura alcanzan, y se prueban con `expect`.
 
+### 5.21 El catálogo y sus fotos
+
+El catálogo **sí** se escribe por CRUD normal: `categories` y `products` tienen policies de
+insert y de update, así que no hay RPC que valide del otro lado. Lo único que hay entre un
+formulario mal llenado y la base son los schemas de `@agk/core/schemas/catalogo` y los CHECK de
+la migración `el_catalogo_y_sus_fotos`. Los dos dicen lo mismo a propósito, y gana el CHECK:
+es el que no se puede saltar.
+
+Esos CHECK faltaban. Todas las tablas de dinero recibieron el suyo en F1 y **la tabla donde
+nace el precio se quedó sin ninguno**: un producto con precio −1500 entraba sin protestar, y de
+ahí salía a `unit_price`, a `line_total` y al total de la orden.
+
+**Nada se borra, y son tres estados distintos:**
+
+| | Qué significa | Cada cuánto |
+|---|---|---|
+| `is_available` | Se acabó hoy | Varias veces por semana, desde la lista |
+| `is_active` | El dueño lo retiró del menú | Rara vez |
+| `deleted_at` | Se borró | Rara vez, y se puede restaurar |
+
+Las dos últimas **se escriben siempre juntas**, en el mismo UPDATE. Por separado existirían
+filas activas pero borradas, y cada pantalla resolvería a mano cuál gana.
+
+Y no hay DELETE en ninguna parte. **Ninguna tabla de `public` tiene policy de borrado**, y eso
+no produce un error sino un silencio: PostgREST responde `204` a un DELETE que RLS filtró sin
+borrar nada. La fila desaparecía de la réplica, el conector daba la transacción por buena, y en
+la siguiente sincronización el producto volvía a bajar — reaparecía solo, sin una línea en el
+log. `agrupar.ts` ya no lo deja salir.
+
+**Las fotos.** Un bucket privado `menu`, 2 MB, solo `image/webp`. La columna `image_url` guarda
+**la llave del objeto** (`products/<uuid>.webp`), no una URL: el bucket es privado y una URL
+firmada vence, así que una guardada en la base viajaría vencida a las otras PC.
+
+Tres decisiones que se sostienen entre sí:
+
+- **Una llave nueva por cada foto**, aunque sea del mismo producto. Reusar la del producto sería
+  más ordenado y rompería el offline: las otras PC ya tienen esa llave bajada y se quedarían con
+  la foto vieja para siempre. Una llave nueva es una columna que cambia, y una columna que
+  cambia sí viaja por el motor de sync. El costo es una foto huérfana de ~30 KB en el bucket.
+- **Se sube antes de escribir la fila.** Al revés, una subida que falla deja un producto
+  apuntando a una foto que no existe, y eso se ve en la pantalla de todo el mundo. Así, lo peor
+  que queda es un objeto sin dueño.
+- **Subir necesita internet; ver, nunca.** El proceso principal baja lo que falte a
+  `userData/fotos` en cuanto hay red, y la interfaz las pide por un esquema propio,
+  `agk-img://fotos/<archivo>`. `file://` no entra en la CSP —con razón—, y un `data:` por foto
+  metería 40 KB de base64 en cada tarjeta.
+
+El recorte pasa en el renderer, con `<canvas>`: el navegador ya sabe decodificar lo que salga de
+un teléfono y encodar webp, y hacerlo en el main significaría meter una librería de imágenes al
+instalador. Lo que cruza el IPC son los ~30 KB del resultado, siempre cuadrado y de 512 píxeles
+— dejar que cada foto traiga su proporción es lo que produce una cuadrícula desalineada.
+
 ---
 
 ## 6. Cómo funciona el offline
@@ -1002,6 +1085,8 @@ Tablas principales. El schema completo vive en `packages/db/prisma/schema.prisma
 ```
 Category        id, name, sort_order, is_active, deleted_at?
 Product         id, category_id, name, price, image_url, is_available, is_active
+                (image_url guarda la LLAVE del objeto en el bucket privado
+                 `menu`, no una URL: products/<uuid>.webp. Ver 5.21)
 VariantGroup    id, product_id, name, min, max
 Variant         id, group_id, name, price_delta
 
@@ -1131,8 +1216,12 @@ soporte offline.
 ### F2 — Motor de sync
 
 `uploadData`, RPC transaccional de orden, **contrato de idempotencia** (§5.17), dependencia del
-cierre de caja, offset de reloj, attachments de imágenes, **respaldo nocturno** (§5.18) y
-**reconciliación diaria** (§5.19).
+cierre de caja, offset de reloj, **respaldo nocturno** (§5.18) y **reconciliación diaria**
+(§5.19).
+
+Los attachments de imágenes estaban en esta lista y **se movieron a F3**, que es donde hay
+fotos que guardar. No fue solo un cambio de orden: al mirarlos de cerca resultó que la cola de
+adjuntos del SDK está en alpha y que los adaptadores hay que escribirlos igual (§5.3).
 
 Acá nace el **panel de Ajustes**, porque diagnóstico y reconciliación necesitan dónde vivir.
 Las demás secciones se agregan con su feature: impresora en F4, actualizaciones en F6.
@@ -1150,7 +1239,17 @@ caja y reconcilia. Contra el Supabase de desarrollo, de punta a punta.
 
 CRUD de categorías y productos, precios, subida y recorte de imágenes, disponibilidad.
 
+Acá llega también **la capa reactiva sobre IPC** que el §5.2 dejó escrita en F0: Productos es
+la primera pantalla con datos, y hasta ahora el puente llevaba una versión, un reloj y un
+informe.
+
 > **Salida:** el catálogo real del negocio cargado y visible offline, con imágenes.
+
+El camino entero se prueba contra el Supabase de desarrollo en
+`electron/datos/catalogoReal.test.ts`, con `E2E=1`: una categoría y un producto suben con sus
+booleanos como 0 y 1, los CHECK nuevos frenan un precio negativo y un nombre en blanco, el
+borrado suave apaga dos columnas sin que salga ningún DELETE, y una foto sube, baja y vuelve
+byte por byte.
 
 ### F4 — Tomar Orden + Órdenes + puerto de impresión
 

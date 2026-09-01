@@ -15,6 +15,7 @@ import type { TipoShell } from '../src/app/shells';
 import type { ViewId } from '../src/app/navigation';
 import type { Sesion } from '../src/app/sesion';
 import { Comparacion } from '../src/app/Ajustes';
+import { EditorDeCategoria, EditorDeProducto, ListaDeCatalogo } from '../src/features/products';
 import { Catalogo } from './Catalogo';
 import { LoginEjemplo } from './LoginEjemplo';
 import { VistaEjemplo } from './VistaEjemplo';
@@ -64,7 +65,37 @@ const INFORME_DE_MUESTRA = {
   }
 };
 
+/**
+ * UN CATALOGO CON TODOS LOS ESTADOS QUE VALEN LA PENA MIRAR.
+ *
+ * No es un menu bonito: es uno con un producto agotado, uno sin foto, una
+ * categoria borrada y un producto huerfano. Un banco que muestra solo el caso
+ * feliz no prueba nada — es la misma razon por la que el informe de arriba es
+ * uno que NO cuadra.
+ */
+const BEBIDAS = 'aaaaaaaa-0000-7000-8000-000000000001';
+const FUERTES = 'aaaaaaaa-0000-7000-8000-000000000002';
+
+const CATEGORIAS_DE_MUESTRA = [
+  { id: BEBIDAS, nombre: 'Bebidas', orden: 1, activa: true, eliminada: false },
+  { id: FUERTES, nombre: 'Platos fuertes', orden: 2, activa: true, eliminada: false },
+  { id: 'aaaaaaaa-0000-7000-8000-000000000003', nombre: 'Temporada', orden: 3, activa: false, eliminada: true }
+];
+
+const PRODUCTOS_DE_MUESTRA = [
+  { id: 'bbbbbbbb-0000-7000-8000-000000000001', categoriaId: BEBIDAS, nombre: 'Café con leche', precio: 1500, foto: 'products/bbbbbbbb-0000-7000-8000-000000000001.webp', disponible: true, activo: true, eliminado: false },
+  { id: 'bbbbbbbb-0000-7000-8000-000000000002', categoriaId: BEBIDAS, nombre: 'Jugo de piña natural', precio: 1200, foto: null, disponible: false, activo: true, eliminado: false },
+  { id: 'bbbbbbbb-0000-7000-8000-000000000003', categoriaId: FUERTES, nombre: 'Casado con pollo', precio: 4500, foto: null, disponible: true, activo: true, eliminado: false },
+  { id: 'bbbbbbbb-0000-7000-8000-000000000004', categoriaId: FUERTES, nombre: 'Chifrijo del que ya no se hace', precio: 3800, foto: null, disponible: true, activo: false, eliminado: true },
+  /* El huerfano: su categoria no esta en la lista de arriba. */
+  { id: 'bbbbbbbb-0000-7000-8000-000000000005', categoriaId: 'cccccccc-0000-7000-8000-000000000009', nombre: 'Producto sin categoría', precio: 900, foto: null, disponible: true, activo: true, eliminado: false }
+];
+
 export function Banco() {
+  /* En el banco los formularios SI se abren: es la unica forma de mirarlos en
+     los dos shells y las dos paletas sin levantar Electron. Guardar falla con
+     "no hay proceso principal detras", que tambien vale la pena ver. */
+  const [editando, setEditando] = useState<'nada' | 'producto' | 'categoria'>('nada');
   const [modo, setModo] = useState<'catalogo' | 'shell' | 'login'>('catalogo');
   const [shell, setShell] = useState<TipoShell>('sidebar');
   const [vista, setVista] = useState<ViewId>('take-order');
@@ -188,7 +219,30 @@ export function Banco() {
         >
           {/* En Ajustes se mira la reconciliacion de verdad; en las demas, la
               vista de relleno que prueba que no se dibuja cromo. */}
-          {vista === 'settings' ? (
+          {vista === 'products' && editando === 'producto' ? (
+            <EditorDeProducto
+              producto={PRODUCTOS_DE_MUESTRA[0] as never}
+              esNuevo={false}
+              categorias={CATEGORIAS_DE_MUESTRA}
+              alTerminar={() => setEditando('nada')}
+            />
+          ) : vista === 'products' && editando === 'categoria' ? (
+            <EditorDeCategoria
+              categoria={CATEGORIAS_DE_MUESTRA[0] as never}
+              esNueva={false}
+              alTerminar={() => setEditando('nada')}
+            />
+          ) : vista === 'products' ? (
+            <ListaDeCatalogo
+              categorias={CATEGORIAS_DE_MUESTRA}
+              productos={PRODUCTOS_DE_MUESTRA}
+              alHacer={() => undefined}
+              alEditarProducto={() => setEditando('producto')}
+              alEditarCategoria={() => setEditando('categoria')}
+              alCrearProducto={() => setEditando('producto')}
+              alCrearCategoria={() => setEditando('categoria')}
+            />
+          ) : vista === 'settings' ? (
             <div className="ajustes">
               <h1>Ajustes</h1>
               <section className="reconciliacion">

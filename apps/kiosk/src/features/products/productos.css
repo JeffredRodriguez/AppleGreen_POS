@@ -1,0 +1,332 @@
+/* ============================================================================
+   PRODUCTOS — el catálogo del negocio.
+
+   Dibuja contenido y nunca cromo: no sabe que hay una barra lateral ni pone
+   márgenes para esquivarla, así que se ve igual en los dos shells.
+
+   La lista es DENSA a propósito. Un menú son treinta o cuarenta productos y
+   quien los mira busca uno: tarjetas grandes con foto grande obligan a
+   desplazar cuatro pantallas para llegar al que se acabó. La foto mide lo
+   mismo que un objetivo de toque, que alcanza para reconocer y no para lucir.
+   ============================================================================ */
+
+.productos {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+  /* Más ancho que Ajustes: acá la fila tiene nombre, precio y tres botones, y
+     apretarla a 720px parte los botones en dos líneas. */
+  max-width: 1040px;
+}
+
+.productos h1,
+.editor h1 {
+  font-family: var(--fuente-titulo);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0;        /* regla 5: sin tracking apretado */
+  color: var(--txt-fuerte);
+}
+
+.productos-encabezado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.productos-acciones {
+  display: flex;
+  gap: 8px;
+}
+
+/* --- Buscar y ver lo eliminado ------------------------------------------ */
+.productos-filtros {
+  display: flex;
+  align-items: end;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.productos-filtros .campo {
+  min-width: 260px;
+}
+
+.productos-interruptor,
+.editor-interruptor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--txt);
+  padding-bottom: 8px;
+  cursor: pointer;
+}
+.productos-interruptor input,
+.editor-interruptor input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--acc);
+}
+
+/* --- Un grupo por categoría --------------------------------------------- */
+.grupo {
+  display: grid;
+  gap: 8px;
+}
+.grupo-encabezado {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.grupo-titulo {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.grupo-titulo h2 {
+  font-family: var(--fuente-titulo);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+}
+/* La cuenta es un dato, no un subtítulo de relleno (regla 7): dice cuántos de
+   los que hay se están vendiendo hoy. */
+.grupo-cuenta {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+.grupo-acciones {
+  display: flex;
+  gap: 4px;
+}
+.grupo-vacio {
+  font-size: 14px;
+  color: var(--txt-tenue);
+  padding: 4px 2px 10px;
+}
+
+/* Una categoría eliminada se apaga entera. El contraste es lo que la separa,
+   no un borde de color. */
+.grupo[data-eliminada='si'] .grupo-titulo h2 {
+  color: var(--txt-tenue);
+}
+
+/* --- La lista ------------------------------------------------------------ */
+.lista {
+  list-style: none;
+  display: grid;
+  gap: 1px;
+}
+
+.fila {
+  display: grid;
+  /* La miniatura mide lo mismo que un objetivo de toque: 38px en el mostrador
+     y 64px en el kiosko. Sale del eje de densidad y no de un número escrito
+     acá, que es lo que hace que la fila entera crezca junta. */
+  grid-template-columns: var(--d-toque) 1fr 7rem auto;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 8px;
+  border-radius: var(--r-control);
+}
+.fila + .fila {
+  border-top: 1px solid var(--bor-sutil);
+}
+.fila:hover {
+  background: var(--sup-elevada);
+}
+
+.fila-foto {
+  width: var(--d-toque);
+  height: var(--d-toque);
+  object-fit: cover;
+  border-radius: var(--r-ajustado);
+  background: var(--sup-base);
+}
+/* El hueco de un producto sin foto —o de una que todavía no bajó a esta PC—.
+   Un cuadro apagado dice "acá va una foto"; una imagen rota dice "algo falló",
+   que no es cierto. */
+.fila-foto-hueca {
+  display: block;
+  border: 1px dashed var(--bor-encuentro);
+}
+
+.fila-nombre {
+  font-size: var(--d-texto);
+  color: var(--txt-fuerte);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fila .cifra {
+  text-align: right;
+  color: var(--dinero);
+}
+
+.fila-acciones {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  justify-content: end;
+}
+
+/* Agotado: el nombre pierde fuerza y el precio se apaga. El botón rojo de la
+   derecha ya dice qué pasa; esto es para reconocerlo al escanear la lista. */
+.fila[data-agotado='si'] .fila-nombre,
+.fila[data-agotado='si'] .cifra {
+  color: var(--txt-tenue);
+}
+.fila[data-eliminado='si'] .fila-nombre {
+  color: var(--txt-tenue);
+  text-decoration: line-through;
+}
+.fila[data-eliminado='si'] .fila-foto {
+  opacity: 0.45;
+}
+
+/* ============================================================================
+   EL FORMULARIO — ocupa el área de contenido en vez de flotar.
+
+   Un modal necesitaría cristal para separarse del fondo, y el cristal es del
+   cromo (DESIGN_RULES → cristal selectivo).
+   ============================================================================ */
+
+.editor {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+  max-width: 760px;
+}
+
+.editor-cuerpo {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 24px;
+  align-items: start;
+}
+@media (max-width: 720px) {
+  .editor-cuerpo {
+    grid-template-columns: 1fr;
+  }
+}
+
+.editor-foto {
+  display: grid;
+  gap: 8px;
+}
+.editor-foto-imagen,
+.editor-foto-hueca {
+  width: 180px;
+  height: 180px;
+  border-radius: var(--r-panel);
+  object-fit: cover;
+  background: var(--sup-base);
+}
+.editor-foto-hueca {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--bor-encuentro);
+  color: var(--txt-tenue);
+  font-size: 13px;
+}
+/* El <input type="file"> real no se ve nunca: su apariencia la pone el sistema
+   y no responde a ningún token. El botón de al lado lo dispara. */
+.editor-archivo {
+  display: none;
+}
+
+.editor-campos {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.editor-campos-solo {
+  max-width: 380px;
+}
+
+/* Lo que se va a guardar, dicho en números. En un campo de dinero es la única
+   forma de ver un cero de más antes de guardarlo. */
+.editor-eco {
+  font-size: 13px;
+  color: var(--txt-tenue);
+  margin-top: -6px;
+}
+
+.editor-select {
+  display: grid;
+  gap: 5px;
+}
+.editor-select span {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+.editor-select select {
+  font-family: inherit;
+  font-size: var(--d-texto);
+  color: var(--txt-fuerte);
+  background: var(--sup-base);
+  border: 1px solid var(--bor-encuentro);
+  border-radius: var(--r-control);
+  min-height: var(--d-toque);
+  padding: 0 10px;
+}
+.editor-select select:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 1px;
+}
+
+.editor-acciones,
+.recorte-acciones {
+  display: flex;
+  justify-content: end;
+  gap: 8px;
+}
+
+/* ============================================================================
+   EL RECORTE.
+   ============================================================================ */
+
+.recorte {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+}
+.recorte-cuadro {
+  width: 320px;
+  height: 320px;
+  border-radius: var(--r-panel);
+  overflow: hidden;
+  background: var(--sup-base);
+  border: 1px solid var(--bor-encuentro);
+}
+.recorte-lienzo {
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+.recorte-lienzo:active {
+  cursor: grabbing;
+}
+
+.recorte-zoom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 320px;
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+.recorte-zoom input {
+  flex: 1;
+  accent-color: var(--acc);
+}
+
+.recorte-ayuda {
+  font-size: 13px;
+  color: var(--txt-tenue);
+  max-width: 42ch;
+  text-align: center;
+}

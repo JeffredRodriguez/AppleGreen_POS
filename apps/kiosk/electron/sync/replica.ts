@@ -82,6 +82,22 @@ export function baseLocal(): PowerSyncDatabase | null {
 }
 
 /**
+ * LA MISMA BASE, PERO ESPERANDO A QUE TERMINE DE ABRIR.
+ *
+ * `encenderSync` se dispara al entrar y NO se espera —la pantalla no tiene por
+ * que mirar una ruedita mientras arranca el motor—, asi que hay unos
+ * milisegundos en los que la sesion ya existe y la replica todavia no. La
+ * primera pantalla con datos cae justo ahi: `baseLocal()` devolveria null y el
+ * catalogo saldria vacio, como si el negocio no tuviera productos.
+ *
+ * Un catalogo vacio es peor que una espera, porque parece un dato.
+ */
+export async function baseLista(): Promise<PowerSyncDatabase | null> {
+  if (arranque !== null) await arranque;
+  return replica;
+}
+
+/**
  * Enciende la sincronizacion. Idempotente: llamarla dos veces no abre dos
  * bases.
  *
@@ -94,7 +110,17 @@ export function baseLocal(): PowerSyncDatabase | null {
  * entero de la arquitectura offline — si esto tumbara el login, un problema de
  * la nube cerraria la caja.
  */
-export async function encenderSync(): Promise<boolean> {
+export function encenderSync(): Promise<boolean> {
+  // La promesa se guarda, no solo el resultado: dos llamadas seguidas —entrar
+  // dos veces rapido, o entrar y que una pantalla pida datos— tienen que
+  // esperar el MISMO arranque y no empezar otro.
+  arranque ??= abrirYConectar();
+  return arranque;
+}
+
+let arranque: Promise<boolean> | null = null;
+
+async function abrirYConectar(): Promise<boolean> {
   if (replica !== null) return true;
 
   const entorno = leerEntorno();
@@ -117,6 +143,9 @@ export async function encenderSync(): Promise<boolean> {
     // no hay donde escribir una orden.
     console.error('[sync] no se pudo ABRIR la replica local', causa);
     replica = null;
+    // Y se olvida el arranque fallido: el proximo intento tiene que volver a
+    // intentar de verdad, no devolver el `false` de hace una hora.
+    arranque = null;
     return false;
   }
 
@@ -185,6 +214,7 @@ export async function cerrarReplica(): Promise<void> {
     console.error('[sync] no se pudo cerrar la replica', causa);
   } finally {
     replica = null;
+    arranque = null;
   }
 }
 

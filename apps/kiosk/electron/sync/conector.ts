@@ -32,6 +32,45 @@ export interface ConfiguracionSync {
 /** Lo que se hace con lo que NO se puede subir. Inyectado para poder probarlo. */
 export type GuardarEnBuzon = (rechazos: readonly Rechazo[]) => Promise<void>;
 
+/**
+ * LA PETICION QUE SUBE UNA FILA DE CATALOGO, sin mandarla.
+ *
+ * Se separa por la misma razon por la que `agrupar` es puro: lo que decide algo
+ * tiene que poder probarse con un `expect`. Aca lo que decide es la FORMA —un
+ * PUT va a la tabla y un PATCH a la fila, y el id viaja en el cuerpo aunque ya
+ * este en la URL— y equivocarse produce una fila nueva en vez de una editada,
+ * que nadie mira hasta que hay dos productos iguales con precios distintos.
+ *
+ * `resolution=merge-duplicates` es lo que hace que reenviar un PUT que ya
+ * entro no vuelva con 409. El id lo pone el cliente (README 5.17), asi que el
+ * reenvio y el original son la misma fila.
+ */
+export interface PeticionCruda {
+  url: string;
+  init: { method: string; headers: Record<string, string>; body: string };
+}
+
+export function peticionDeCrudo(
+  config: ConfiguracionSync,
+  operacion: OperacionCruda,
+  token: string
+): PeticionCruda {
+  const base = `${config.supabaseUrl}/rest/v1/${operacion.table}`;
+  return {
+    url: operacion.op === 'PUT' ? base : `${base}?id=eq.${operacion.id}`,
+    init: {
+      method: operacion.op === 'PUT' ? 'POST' : 'PATCH',
+      headers: {
+        apikey: config.anonKey,
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates'
+      },
+      body: JSON.stringify({ ...operacion.opData, id: operacion.id })
+    }
+  };
+}
+
 export class ConectorDeSync implements PowerSyncBackendConnector {
   constructor(
     private readonly config: ConfiguracionSync,
@@ -177,31 +216,20 @@ export class ConectorDeSync implements PowerSyncBackendConnector {
     await tx.complete();
   }
 
-  /** Catalogo y demas, por PostgREST normal. */
+  /**
+   * Catalogo y demas, por PostgREST normal.
+   *
+   * SOLO PUT Y PATCH. El DELETE ni llega: `agrupar` lo manda al buzon, porque
+   * ninguna tabla tiene policy de borrado y PostgREST responde 204 sin haber
+   * borrado nada — un exito que no hizo nada, que es la peor forma de fallar.
+   */
   private async subirCrudo(
     operacion: OperacionCruda,
     token: string,
     rechazos: Rechazo[]
   ): Promise<boolean> {
-    const base = `${this.config.supabaseUrl}/rest/v1/${operacion.table}`;
-    const headers = {
-      apikey: this.config.anonKey,
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      Prefer: 'resolution=merge-duplicates'
-    };
-
-    const respuesta =
-      operacion.op === 'DELETE'
-        ? await fetch(`${base}?id=eq.${operacion.id}`, { method: 'DELETE', headers })
-        : await fetch(
-            operacion.op === 'PUT' ? base : `${base}?id=eq.${operacion.id}`,
-            {
-              method: operacion.op === 'PUT' ? 'POST' : 'PATCH',
-              headers,
-              body: JSON.stringify({ ...operacion.opData, id: operacion.id })
-            }
-          );
+    const { url, init } = peticionDeCrudo(this.config, operacion, token);
+    const respuesta = await fetch(url, init);
 
     if (respuesta.ok) return true;
 

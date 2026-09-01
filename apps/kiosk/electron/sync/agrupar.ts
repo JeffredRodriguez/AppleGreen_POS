@@ -214,6 +214,35 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
     const { op, table, id, opData } = operacion;
 
     if (!esDeDinero(table)) {
+      /**
+       * UN BORRADO NO SE SUBE NUNCA, Y NO POR PRUDENCIA.
+       *
+       * NINGUNA tabla de `public` tiene policy de DELETE — ni el catalogo, ni
+       * las promociones, ni el dinero. La ausencia ES la regla, y esta escrita
+       * en la migracion `arreglos_de_la_revision`: un producto borrado de
+       * verdad no le llega jamas a una replica que estaba desconectada, asi
+       * que se apaga con `deleted_at` en vez de borrarse.
+       *
+       * Lo que pasaba sin esto es peor que un error, porque no se ve. Probado
+       * contra dev, no deducido:
+       *
+       *     DELETE /rest/v1/products?id=eq.<id>   ->  204
+       *     GET    /rest/v1/products?id=eq.<id>   ->  [{ ... sigue ahi }]
+       *
+       * RLS no rechaza un DELETE que no puede hacer: lo FILTRA. Cero filas
+       * borradas es un 204 igual de contento que uno que borro. El conector lo
+       * daba por bueno, completaba la transaccion, y la fila —que ya no estaba
+       * en la replica— volvia a bajar en la siguiente sincronizacion. El
+       * producto reaparecia solo, sin una linea en el log.
+       */
+      if (op === 'DELETE') {
+        rechazos.push({
+          operacion,
+          motivo: `DELETE sobre ${table}: nada se borra de verdad, se apaga con deleted_at`
+        });
+        continue;
+      }
+
       // Catalogo, promociones, la cola. Van tal cual.
       trabajos.push({ tipo: 'crudo', operacion });
       continue;

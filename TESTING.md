@@ -238,6 +238,8 @@ Todo `.ts` de feature que no sea React. Ejemplos concretos:
 | `cash/expected.ts` | `expected = apertura + ventas_en_efectivo + Σ movimientos`, **para mostrar** mientras el turno está abierto; el que se guarda lo calcula `close_shift` |
 | `reports/dateRange.ts` | Rangos preestablecidos (hoy, ayer, semana, mes) sobre día de negocio |
 | `reports/grouping.ts` | Agrupación por producto, categoría, empleado |
+| `products/catalogo.ts` | Qué se ve y en qué orden; **el precio que alguien teclea** —"1.500" son mil quinientos colones, no uno y medio: el punto es separador de miles— y los productos huérfanos, que existen y no salen en ninguna lista |
+| `products/recorte.ts` | El área de la foto que se recorta. Nunca se sale de la imagen: un encuadre corrido mete una franja del fondo adentro de la tarjeta |
 | `reports/series.ts` | Series temporales con días vacíos rellenados |
 
 El de caja merece detalle, porque es donde el dinero se vuelve visible:
@@ -449,6 +451,30 @@ Y la validación local, que es lo que hace que el buzón casi nunca se use:
 ✓ una transición inválida se rechaza en local, con el mismo código que en el servidor
 ```
 
+### El catálogo (§5.21)
+
+```
+✓ un producto sube con is_available = 1 y Postgres lo guarda como boolean
+✓ un DELETE de verdad NO sale a la red: no hay policy que lo permita
+✓ el borrado suave apaga is_active y sella deleted_at en el MISMO update
+✓ un precio negativo lo frena la base, no solo el formulario
+✓ una foto sube, baja y vuelve byte por byte
+✓ una llave con `..` no escribe fuera de la carpeta de caché
+```
+
+El segundo es el que vale escribir dos veces, porque **falla sin fallar**. Probado contra dev
+antes de escribir el arreglo:
+
+```
+DELETE /rest/v1/products?id=eq.<id>   ->  204
+GET    /rest/v1/products?id=eq.<id>   ->  [{ ... sigue ahí }]
+```
+
+RLS no rechaza un DELETE que no puede hacer: lo **filtra**. Cero filas borradas es un 204 igual
+de contento que uno que borró. El conector lo daba por bueno, completaba la transacción, y la
+fila —que ya no estaba en la réplica— volvía a bajar en la siguiente sincronización. El
+producto reaparecía solo, sin una línea en el log.
+
 ### El cierre de caja diferido
 
 El caso especial que ningún motor de sync conoce:
@@ -592,7 +618,7 @@ Ninguna fase cierra sin sus tests. No es una fase de testing al final: es parte 
 | **F0** | CI en verde; `dependency-cruiser` configurado y fallando ante una violación de prueba |
 | **F1** | Capa 1 completa (`money`, `time`, `roles`) + paridad de schema |
 | **F2** | Capa 6 completa, incluidos el cierre diferido y el token vencido, **y el día simulado de `diaSimulado.test.ts` cerrando en cero** |
-| **F3** | Lógica de catálogo (sin E2E: todavía no hay carrito que probar) |
+| **F3** | Lógica de catálogo, **y `catalogoReal.test.ts` contra dev**: el camino entero —subir, frenar lo inválido, borrar suave, foto de ida y vuelta— sin carrito, que todavía no existe |
 | **F4** | `cart`, `discounts`, `boardMerge`, `priority`; E2E n.º 1, 2 y 5 |
 | **F5** | `expected`, adopción de huérfanas, `promotions/apply`, `dateRange`, `grouping`, `series`; E2E n.º 3 y 4 |
 | **F6** | Libreto de resiliencia completo, en la PC real del negocio |

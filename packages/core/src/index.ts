@@ -20,6 +20,9 @@ export type { Colones, LineaCobrable, TotalesDeOrden } from './money.js';
 
 export { BUSINESS_DAY_CUTOFF_HOUR, BUSINESS_TZ, businessDayOf } from './time.js';
 
+export { uuidV7 } from './ids.js';
+export type { FuenteDeAzar } from './ids.js';
+
 export { AREAS, CAPABILITIES, ROLES, areasFor, can, canSee, isRole } from './roles.js';
 export type { Area, Capability, Role } from './roles.js';
 
@@ -84,6 +87,26 @@ export type {
   OrderItemPayload,
   OrderPaymentPayload
 } from './schemas/order.js';
+
+export {
+  RUTA_DE_FOTO,
+  categoriaSchema,
+  columnasDeCategoria,
+  columnasDeProducto,
+  estaEnElMenu,
+  filaDeCategoriaSchema,
+  filaDeProductoSchema,
+  nombreSchema,
+  productoSchema,
+  rutaDeFotoSchema,
+  seMuestraLaCategoria
+} from './schemas/catalogo.js';
+export type {
+  Categoria,
+  ColumnasDeCategoria,
+  ColumnasDeProducto,
+  Producto
+} from './schemas/catalogo.js';
 
 export {
   cashMovementPayloadSchema,

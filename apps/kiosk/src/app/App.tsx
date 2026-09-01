@@ -7,6 +7,7 @@ import { Identidad } from './Identidad.js';
 import { Login } from './Login.js';
 import { Reloj } from './Reloj.js';
 import { VistaPendiente } from './VistaPendiente.js';
+import { Productos } from '../features/products/index.js';
 import { ITEMS_NAVEGACION } from './itemsNavegacion.js';
 import { ShellSidebar } from './shells/index.js';
 import { estadoDelReloj, versionDeLaApp } from './puente.js';
@@ -161,11 +162,13 @@ export function App() {
           {/* Arriba de la vista, no dentro: el reloj es de la maquina y sigue
               corrido en las siete pantallas. */}
           <Reloj estado={reloj} />
-          {/* Ajustes es la primera vista de verdad: nace en F2 porque la
-              reconciliacion necesita donde vivir (README 8). Las otras seis
-              siguen siendo relleno con su fase. */}
+          {/* Ajustes nacio en F2 porque la reconciliacion necesitaba donde
+              vivir; Productos es F3, la primera pantalla con datos. Las otras
+              cinco siguen siendo relleno con su fase. */}
           {vista === 'settings' ? (
             <Ajustes />
+          ) : vista === 'products' ? (
+            <Productos />
           ) : (
             <VistaPendiente id={vista} etiqueta={etiqueta} />
           )}

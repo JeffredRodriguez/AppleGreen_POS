@@ -3,6 +3,14 @@ import { BrowserWindow, app, crashReporter, ipcMain, session, shell } from 'elec
 import { entrar, salir } from '../auth/entrar.js';
 import { estadoDelReloj } from '../clockOffset.js';
 import { apagarSync, cerrarReplica, encenderSync, reconciliarElDia } from '../sync/replica.js';
+import { abrirElPuenteDeDatos, cerrarElPuenteDeDatos } from '../datos/puente.js';
+import {
+  abrirElEsquemaDeFotos,
+  abrirElPuenteDeFotos,
+  declararElEsquemaDeFotos,
+  mantenerLasFotosAlDia,
+  pararLasFotos
+} from '../imagenes/puente.js';
 
 /**
  * El proceso principal.
@@ -21,6 +29,16 @@ import { apagarSync, cerrarReplica, encenderSync, reconciliarElDia } from '../sy
  * Va antes de `app.whenReady()`, o no engancha.
  */
 crashReporter.start({ submitURL: '', uploadToServer: false });
+
+/**
+ * El esquema de las fotos, declarado antes de que la app este lista.
+ *
+ * Va aca por la misma razon que el crashReporter: mas tarde no engancha.
+ * `registerSchemesAsPrivileged` solo se puede llamar antes de `whenReady`, y
+ * sin sus privilegios el esquema queda como un origen opaco y las imagenes no
+ * cargan (imagenes/puente.ts).
+ */
+declararElEsquemaDeFotos();
 
 /**
  * Dos instancias de un POS en la misma PC escribiendo la misma base local es la
@@ -50,7 +68,14 @@ ipcMain.handle('auth:entrar', async (_evento, pin: unknown) => {
   // Y no se espera: encender la replica puede tardar, y la pantalla no tiene
   // por que mirar una ruedita mientras tanto. Si falla, se vende igual —ese es
   // el punto entero de la arquitectura offline— y queda en la consola.
-  if (resultado.ok) void encenderSync();
+  if (resultado.ok) {
+    void encenderSync().then((abrio) => {
+      // Las fotos empiezan a bajarse con la base ABIERTA, no con la conexion:
+      // `mantenerLasFotosAlDia` mira el catalogo local y baja lo que falte
+      // cuando haya red. Sin red no hace nada y no es un error.
+      if (abrio) void mantenerLasFotosAlDia();
+    });
+  }
 
   return resultado;
 });
@@ -160,7 +185,11 @@ app.whenReady().then(() => {
     // Las dos woff2 salen del bundle, asi que 'self' alcanza. `data:` esta
     // porque Vite puede incrustar un archivo chico en el CSS.
     "font-src 'self' data:",
-    "img-src 'self' data:",
+    // `agk-img:` es el esquema propio que sirve la carpeta de fotos bajadas
+    // (imagenes/puente.ts). Sin esto, las fotos del catalogo no cargan ni
+    // empaquetadas ni en desarrollo, y la consola solo dice que la CSP las
+    // bloqueo.
+    "img-src 'self' data: agk-img:",
     `connect-src 'self'${enDesarrollo ? ' ws://localhost:* http://localhost:*' : ''}`
   ].join('; ');
 
@@ -172,6 +201,13 @@ app.whenReady().then(() => {
       }
     });
   });
+
+  // El esquema y los canales, antes de la ventana: si la primera pintada pide
+  // una foto y el manejador todavia no existe, Electron responde con un error
+  // de red que el navegador cachea.
+  abrirElEsquemaDeFotos();
+  abrirElPuenteDeDatos();
+  abrirElPuenteDeFotos();
 
   crearVentana();
 
@@ -211,5 +247,7 @@ app.on('before-quit', (evento) => {
   if (cerrando) return;
   cerrando = true;
   evento.preventDefault();
+  cerrarElPuenteDeDatos();
+  pararLasFotos();
   void cerrarReplica().finally(() => app.quit());
 });

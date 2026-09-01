@@ -155,6 +155,37 @@ describe('el catalogo si va por CRUD', () => {
     });
   });
 
+  /**
+   * EL EXITO SILENCIOSO. Probado contra dev antes de escribir el arreglo:
+   * PostgREST responde 204 a un DELETE que RLS no deja hacer, porque lo FILTRA
+   * en vez de rechazarlo. El conector lo tomaba por bueno, completaba la
+   * transaccion, y el producto volvia a bajar en la siguiente sincronizacion.
+   */
+  it('un DELETE de verdad NO sale a la red: no hay policy que lo permita', () => {
+    const op: OperacionCruda = { op: 'DELETE', table: 'products', id: ID.producto };
+
+    const { trabajos, rechazos } = agrupar([op]);
+
+    expect(trabajos).toEqual([]);
+    expect(rechazos[0]?.motivo).toMatch(/se apaga con deleted_at/);
+  });
+
+  it('y tampoco sobre las promociones ni sobre ninguna otra tabla', () => {
+    const { trabajos } = agrupar([
+      { op: 'DELETE', table: 'promotions', id: ID.producto },
+      { op: 'DELETE', table: 'categories', id: ID.producto },
+      { op: 'DELETE', table: 'variants', id: ID.producto }
+    ]);
+
+    expect(trabajos).toEqual([]);
+  });
+
+  it('el borrado rechazado se queda con SU tabla, para poder mirarlo despues', () => {
+    const { rechazos } = agrupar([{ op: 'DELETE', table: 'variants', id: ID.producto }]);
+    expect(rechazos[0]?.operacion.table).toBe('variants');
+    expect(rechazos[0]?.operacion.id).toBe(ID.producto);
+  });
+
   it('una categoria borrada tambien: el soft delete es un UPDATE', () => {
     const op: OperacionCruda = {
       op: 'PATCH',
