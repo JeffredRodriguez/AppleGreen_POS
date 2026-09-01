@@ -26,7 +26,6 @@ import {
   idSchema,
   instanteSchema,
   orderSourceSchema,
-  orderStatusSchema,
   orderTypeSchema,
   paymentMethodSchema
 } from './vocabulary.js';
@@ -88,7 +87,17 @@ const ordenBase = z.object({
 
   orderSource: orderSourceSchema,
   orderType: orderTypeSchema,
-  status: orderStatusSchema,
+  /**
+   * UNA ORDEN SE CREA EN 'pending'. No es un valor por defecto: es el unico
+   * aceptado, y el RPC rechaza cualquier otro.
+   *
+   * Los estados no se asignan, se transicionan (README 5.20). Una orden que
+   * naciera en 'ready' dejaria un order_status_history de una sola fila
+   * diciendo 'ready', como si nunca hubiera estado pendiente — y el rastro no
+   * se equivoca a medias. Una orden creada y avanzada sin red se sube como un
+   * create y N cambios de estado, cada uno con su clave en sync_operations.
+   */
+  status: z.literal('pending'),
   customerName: z.string().optional(),
 
   subtotal: colonesPositivosSchema,
@@ -136,14 +145,30 @@ export const createOrderPayloadSchema = ordenBase
   })
   .refine(
     (o) =>
-      // Una orden anulada pudo no llegar a cobrarse; el resto tiene que cuadrar
-      // EXACTO, que es todo el punto de guardar el dinero como entero.
-      o.status === 'cancelled' ||
+      // EXACTO, que es todo el punto de guardar el dinero como entero. Sin
+      // excepcion por orden anulada: una orden nace pendiente y cobrada, y
+      // anularla es otra operacion.
       paymentsBalance(
         o.payments.map((p) => p.amount),
         o.total
       ),
     { message: 'la suma de los pagos no da el total', path: ['payments'] }
+  )
+  .refine(
+    (o) =>
+      // El espejo de la comprobacion que hace el RPC por linea. Sin esto el
+      // cliente puede armar una linea que dice 9900 cuando 2 x 4950 da otra
+      // cosa, y el rechazo llega recien del servidor — cuando la venta ya paso.
+      o.items.every(
+        (i) =>
+          i.lineTotal ===
+          i.qty *
+            Math.max(
+              0,
+              i.unitPrice + i.variantSelection.reduce((s, v) => s + v.priceDelta, 0)
+            )
+      ),
+    { message: 'un line_total no es qty x (precio + variantes)', path: ['items'] }
   );
 
 export type CreateOrderPayload = z.infer<typeof createOrderPayloadSchema>;

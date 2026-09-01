@@ -110,12 +110,18 @@ describe('los invariantes de dinero', () => {
     expect(createOrderPayloadSchema.safeParse(orden).success).toBe(false);
   });
 
-  it('no le exige pagos a una orden anulada', () => {
+  it('exige que la linea cuadre con qty x (precio + variantes)', () => {
     const orden = ordenValida();
-    orden.status = 'cancelled';
-    orden.payments = [];
+    // (4650 + 300) x 2 = 9900. Con el precio en 1, el line_total miente aunque
+    // la suma siga dando el subtotal.
+    orden.items[0]!.unitPrice = 1;
+    orden.subtotal = 2;
+    orden.total = 2;
+    orden.discounts = [];
+    orden.discountTotal = 0;
+    orden.payments = [{ id: ID.pago, method: 'cash', amount: 2 }];
 
-    expect(createOrderPayloadSchema.safeParse(orden).success).toBe(true);
+    expect(createOrderPayloadSchema.safeParse(orden).success).toBe(false);
   });
 });
 
@@ -136,6 +142,30 @@ describe('el dinero nunca es un decimal', () => {
 
   it('deja tax_total solo en cero', () => {
     const orden = { ...ordenValida(), taxTotal: 13 };
+
+    expect(createOrderPayloadSchema.safeParse(orden).success).toBe(false);
+  });
+});
+
+describe('una orden se crea en pending', () => {
+  // Los estados no se asignan, se transicionan (README 5.20). El RPC rechaza
+  // cualquier otro estado, asi que aceptarlo aca solo serviria para armar un
+  // payload que el servidor va a devolver — y encolarlo es como una venta
+  // termina existiendo solo en esa PC.
+  it('rechaza una orden que nace anulada', () => {
+    const orden = { ...ordenValida(), status: 'cancelled' as 'pending', payments: [] };
+
+    expect(createOrderPayloadSchema.safeParse(orden).success).toBe(false);
+  });
+
+  it('rechaza una orden que nace lista', () => {
+    const orden = { ...ordenValida(), status: 'ready' as 'pending' };
+
+    expect(createOrderPayloadSchema.safeParse(orden).success).toBe(false);
+  });
+
+  it('rechaza una orden que nace en preparacion', () => {
+    const orden = { ...ordenValida(), status: 'preparing' as 'pending' };
 
     expect(createOrderPayloadSchema.safeParse(orden).success).toBe(false);
   });
