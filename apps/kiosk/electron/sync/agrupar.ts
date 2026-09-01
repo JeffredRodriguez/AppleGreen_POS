@@ -127,6 +127,24 @@ const leer = (d: Record<string, unknown> | null | undefined, campo: string): unk
   d?.[campo];
 
 const texto = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/**
+ * QUE CAMPOS LE FALTAN. Y por que hay que preguntarlo antes de convertir nada.
+ *
+ * `entero(undefined)` da 0 y `leerJson(undefined)` da [], y como [] suma 0, un
+ * cierre al que le faltara el monto contado VALIDABA: cerraba la caja
+ * declarando cero colones contados, con una diferencia enorme y permanente
+ * —lista corta n.o 15, un turno cerrado no cambia de numero nunca mas—.
+ *
+ * El motor manda en un PATCH solo las columnas que cambiaron, asi que "el campo
+ * no vino" es un estado que existe de verdad y no una hipotesis. Un cero
+ * DECLARADO sigue siendo valido: abrir con la caja vacia es legitimo. Lo que no
+ * puede pasar es que la ausencia se lea como un cero.
+ */
+const camposQueFaltan = (
+  d: Record<string, unknown>,
+  necesarios: readonly string[]
+): string[] => necesarios.filter((campo) => leer(d, campo) == null);
 const entero = (v: unknown): number => (typeof v === 'number' ? v : Number(v ?? 0));
 
 /**
@@ -200,6 +218,14 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
       // La distincion la da el motor de sync sin que nadie se la pida: el
       // cierre es un UPDATE sobre la fila que ya existe.
       if (op === 'PUT') {
+        const sinCampo = camposQueFaltan(d, ['opened_at', 'opening_amount', 'opening_breakdown']);
+        if (sinCampo.length > 0) {
+          rechazos.push({
+            operacion,
+            motivo: `a la apertura de caja le faltan campos: ${sinCampo.join(', ')}`
+          });
+          continue;
+        }
         const apertura = leerPayload(
           openShiftPayloadSchema,
           {
@@ -226,6 +252,14 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
         // parche si la pantalla los calculo para mostrarlos. NO se mandan: los
         // calcula el servidor con las ordenes que existen alla, y el schema
         // los descarta. Ver el comentario de close_shift en la migracion.
+        const sinCampo = camposQueFaltan(d, ['counted_amount', 'closing_breakdown']);
+        if (sinCampo.length > 0) {
+          rechazos.push({
+            operacion,
+            motivo: `al cierre de caja le faltan campos: ${sinCampo.join(', ')}`
+          });
+          continue;
+        }
         const cierre = leerPayload(
           closeShiftPayloadSchema,
           {
@@ -264,6 +298,14 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
         rechazos.push({
           operacion,
           motivo: op + ' sobre cash_movements: un movimiento no se edita, se compensa con otro'
+        });
+        continue;
+      }
+      const sinCampo = camposQueFaltan(d, ['shift_id', 'kind', 'amount', 'reason', 'created_at']);
+      if (sinCampo.length > 0) {
+        rechazos.push({
+          operacion,
+          motivo: `al movimiento de caja le faltan campos: ${sinCampo.join(', ')}`
         });
         continue;
       }

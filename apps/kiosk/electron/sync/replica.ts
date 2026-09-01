@@ -22,7 +22,11 @@ import { PowerSyncDatabase } from '@powersync/node';
 import { AppSchema } from '@agk/db';
 import { ConectorDeSync } from './conector.js';
 import { guardarEnBuzon } from './buzon.js';
+import { reconciliar } from './reconciliacion.js';
+import type { Reconciliacion } from './reconciliacion.js';
 import { sesionUtilizable } from '../auth/refrescar.js';
+import { offsetConocido } from '../clockOffset.js';
+import { businessDayOf } from '@agk/core';
 
 const ARCHIVO = 'replica.db';
 
@@ -120,5 +124,52 @@ export async function cerrarReplica(): Promise<void> {
     console.error('[sync] no se pudo cerrar la replica', causa);
   } finally {
     replica = null;
+  }
+}
+
+/**
+ * LA RECONCILIACION DEL DIA, con todo lo que necesita para correr.
+ *
+ * README 5.19: "Una vez al día, y a pedido desde Ajustes". Esta es la parte
+ * "a pedido"; el disparo diario llega con el respaldo nocturno (5.18), que es
+ * el otro trabajo que tiene que correr solo.
+ *
+ * EL DIA SE CALCULA CON EL RELOJ CORREGIDO. Si la PC tiene la hora corrida, el
+ * dia de negocio que calcularia con su propio reloj podria ser el equivocado, y
+ * entonces la comparacion se haria contra el dia que no es —y saldria vacia de
+ * los dos lados, que es la forma mas convincente de que un informe mienta—.
+ * `offsetConocido()` es cuanto ADELANTA el reloj local, asi que restarlo da la
+ * hora del servidor (README 5.5).
+ */
+export type ResultadoReconciliacion =
+  | { ok: true; informe: Reconciliacion }
+  | { ok: false; motivo: 'sin-replica' | 'sin-sesion' | 'sin-configuracion' | 'no-se-pudo' };
+
+export async function reconciliarElDia(): Promise<ResultadoReconciliacion> {
+  if (replica === null) return { ok: false, motivo: 'sin-replica' };
+
+  const entorno = leerEntorno();
+  if (entorno === null) return { ok: false, motivo: 'sin-configuracion' };
+
+  const sesion = await sesionUtilizable(entorno.supabaseUrl, entorno.anonKey);
+  if (sesion === null) return { ok: false, motivo: 'sin-sesion' };
+
+  const offset = offsetConocido() ?? 0;
+  const dia = businessDayOf(new Date(Date.now() - offset));
+
+  try {
+    const informe = await reconciliar(
+      replica,
+      { supabaseUrl: entorno.supabaseUrl, anonKey: entorno.anonKey },
+      sesion.accessToken,
+      dia
+    );
+    return { ok: true, informe };
+  } catch (causa) {
+    // `leerServidor` lanza en vez de devolver ceros: un cero por no haber
+    // podido preguntar se leeria como "el servidor no tiene ninguna orden del
+    // dia", que es la peor conclusion posible. Aca se convierte en un motivo.
+    console.error('[reconciliacion] no se pudo comparar', causa);
+    return { ok: false, motivo: 'no-se-pudo' };
   }
 }

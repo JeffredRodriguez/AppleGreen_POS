@@ -12,6 +12,7 @@ import '../src/app/fondo.css';
 import '../src/app/shells/shells.css';
 import '../src/app/login.css';
 import '../src/app/identidad.css';
+import '../src/app/ajustes.css';
 import './banco.css';
 
 // Sin extension: el banco lo resuelve Vite, no tsc. En el codigo de los

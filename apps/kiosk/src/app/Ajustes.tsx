@@ -1,0 +1,208 @@
+import { useEffect, useState } from 'react';
+import { Boton, Cifra, Estado, Panel } from '@agk/ui-glass';
+import { formatearColones } from '@agk/core';
+import { reconciliarElDia } from './puente.js';
+import type { Informe, ResultadoReconciliacion } from './puente.js';
+
+/**
+ * AJUSTES — y por ahora, la reconciliación del día.
+ *
+ * README 8: "Acá nace el panel de Ajustes, porque diagnóstico y reconciliación
+ * necesitan dónde vivir". Esto es ese nacimiento, con una sola sección. La
+ * impresora llega en F4, las actualizaciones en F6 y la gestión de empleados en
+ * F5, cada una con su feature.
+ *
+ * La reconciliación es la única pieza que DEMUESTRA que no se perdió nada
+ * (§5.19). Sin esta pantalla el motor existiría y nadie podría mirarlo, que es
+ * lo mismo que no existir.
+ */
+
+/** Lo que el empleado lee cuando la comparación no se pudo hacer. */
+const PORQUE_NO: Record<string, string> = {
+  'sin-replica': 'La sincronización no está encendida. Salí y volvé a entrar.',
+  'sin-sesion': 'La sesión venció. Volvé a entrar con tu PIN.',
+  'sin-configuracion': 'Falta configurar el servidor. Avisá a soporte.',
+  'no-se-pudo': 'No se pudo hablar con el servidor. Probá cuando vuelva internet.'
+};
+
+const VEREDICTO = {
+  cuadra: {
+    tono: 'ok' as const,
+    texto: 'Cuadra. Todo lo de esta computadora está en el servidor.'
+  },
+  'en-camino': {
+    tono: 'neutro' as const,
+    texto: 'Falta subir algo todavía. Volvé a comparar en un rato.'
+  },
+  'no-cuadra': {
+    tono: 'error' as const,
+    texto: 'No cuadra. Abajo está exactamente qué falta.'
+  }
+};
+
+/** Una fila de la comparación: el nombre, lo de acá y lo del servidor. */
+function Renglon({
+  que,
+  local,
+  servidor,
+  dinero = false
+}: {
+  que: string;
+  local: number;
+  servidor: number | null;
+  dinero?: boolean;
+}) {
+  const escribir = (n: number): string => (dinero ? formatearColones(n) : String(n));
+
+  // Se marca la fila que está mal, no solo el total de abajo: es lo que permite
+  // ver de un vistazo CUÁL de los seis renglones se rompió.
+  //
+  // Y "mal" quiere decir dos cosas distintas según la fila. Las tres de arriba
+  // se comparan contra el servidor; las tres de abajo son de esta PC nada más
+  // —pendientes, rechazadas, sin turno— y ahí lo que está mal es que no sean
+  // cero. Marcando solo las primeras, un buzón con algo adentro se leía como
+  // una fila tranquila aunque sea justo lo que impide el visto.
+  const bien = servidor === null ? local === 0 : local === servidor;
+
+  return (
+    <div className="reconciliacion-fila" data-bien={bien ? 'si' : 'no'}>
+      <span className="reconciliacion-que">{que}</span>
+      <Cifra>{escribir(local)}</Cifra>
+      <Cifra tamano={servidor === null ? 'tenue' : 'normal'}>
+        {servidor === null ? '—' : escribir(servidor)}
+      </Cifra>
+    </div>
+  );
+}
+
+/** Los ids que faltan, cuando faltan. Sin lista vacía dibujada al pedo. */
+function Faltantes({ titulo, ids }: { titulo: string; ids: readonly string[] }) {
+  if (ids.length === 0) return null;
+  return (
+    <div className="reconciliacion-faltantes">
+      <h3>{titulo}</h3>
+      {/* Se pueden seleccionar: el <body> tiene user-select en none porque un
+          POS no se arrastra con el dedo, y acá justamente hace falta poder
+          copiar un id para buscarlo. */}
+      <ul>
+        {ids.map((id) => (
+          <li key={id}>{id}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * La comparacion sola, sin la consulta. Se exporta para el banco: ahi se la
+ * puede mirar en los dos shells y con las cuatro variantes de tema, que es lo
+ * que `check-diseno` deja explicitamente "a ojo" y no se puede automatizar.
+ */
+export function Comparacion({ informe }: { informe: Informe }) {
+  const { tono, texto } = VEREDICTO[informe.veredicto];
+
+  return (
+    <>
+      <Estado forma="barra" tono={tono}>
+        <span>{texto}</span>
+      </Estado>
+
+      <Panel>
+        <div className="reconciliacion-tabla">
+          <div className="reconciliacion-encabezado">
+            <span />
+            <span>Esta PC</span>
+            <span>Servidor</span>
+          </div>
+          <Renglon que="Órdenes" local={informe.ordenes.local} servidor={informe.ordenes.servidor} />
+          <Renglon
+            que="Suma de totales"
+            local={informe.totales.local}
+            servidor={informe.totales.servidor}
+            dinero
+          />
+          <Renglon que="Pagos" local={informe.pagos.local} servidor={informe.pagos.servidor} />
+          {/* Los tres de abajo son de esta PC nada más: no hay con qué
+              comparar un pendiente contra el servidor. */}
+          <Renglon que="Sin subir" local={informe.enLaCola} servidor={null} />
+          <Renglon que="Rechazadas" local={informe.enElBuzon} servidor={null} />
+          <Renglon que="Sin turno de caja" local={informe.sinTurno.length} servidor={null} />
+        </div>
+      </Panel>
+
+      {informe.cierreEsperando !== null ? (
+        <Estado forma="barra" tono="aviso">
+          <span>
+            Un cierre de caja está esperando {informe.cierreEsperando.faltan.length} venta(s)
+            desde las {new Date(informe.cierreEsperando.desde).toLocaleTimeString('es-CR')}.
+            Mientras tanto no sube nada más.
+          </span>
+        </Estado>
+      ) : null}
+
+      <Faltantes titulo="Están acá y no llegaron al servidor" ids={informe.faltanEnElServidor} />
+      <Faltantes titulo="Están en el servidor y no bajaron" ids={informe.faltanEnLocal} />
+      <Faltantes titulo="Sin turno de caja" ids={informe.sinTurno} />
+
+      {informe.totalesDistintos.length > 0 ? (
+        <div className="reconciliacion-faltantes">
+          <h3>El mismo pedido con distinto monto</h3>
+          <ul>
+            {informe.totalesDistintos.map((d) => (
+              <li key={d.id}>
+                {d.id} — acá {formatearColones(d.local)}, en el servidor{' '}
+                {formatearColones(d.servidor)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+export function Ajustes() {
+  const [resultado, setResultado] = useState<ResultadoReconciliacion | undefined>(undefined);
+  const [ocupado, setOcupado] = useState(true);
+  const [sinPuente, setSinPuente] = useState(false);
+
+  const comparar = (): void => {
+    setOcupado(true);
+    void reconciliarElDia()
+      .then((r) => {
+        setSinPuente(r === undefined);
+        setResultado(r);
+      })
+      .finally(() => setOcupado(false));
+  };
+
+  // Se compara al abrir la pantalla: quien entra a Ajustes viene a mirar esto.
+  useEffect(comparar, []);
+
+  return (
+    <div className="ajustes">
+      <h1>Ajustes</h1>
+
+      <section className="reconciliacion">
+        <div className="reconciliacion-titulo">
+          <h2>Reconciliación{resultado?.ok === true ? ` — ${resultado.informe.dia}` : ''}</h2>
+          <Boton variante="fantasma" onClick={comparar} disabled={ocupado}>
+            {ocupado ? 'Comparando…' : 'Comparar de nuevo'}
+          </Boton>
+        </div>
+
+        {sinPuente ? (
+          <Panel>
+            <p>La reconciliación necesita la aplicación de escritorio.</p>
+          </Panel>
+        ) : resultado === undefined ? null : resultado.ok ? (
+          <Comparacion informe={resultado.informe} />
+        ) : (
+          <Estado forma="barra" tono="aviso">
+            <span>{PORQUE_NO[resultado.motivo] ?? 'No se pudo comparar.'}</span>
+          </Estado>
+        )}
+      </section>
+    </div>
+  );
+}

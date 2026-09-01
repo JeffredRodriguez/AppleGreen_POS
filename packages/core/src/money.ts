@@ -155,3 +155,29 @@ export function paymentsBalance(pagos: readonly Colones[], total: Colones): bool
   revisarEntero(total, 'total');
   return sumOfAmounts(pagos) === total;
 }
+
+/**
+ * UN MONTO, ESCRITO PARA UNA PERSONA.
+ *
+ * Vive aca y no en el kit porque el kit no sabe de dinero: `Cifra` recibe texto
+ * ya formateado y solo se ocupa de que los digitos no bailen (DESIGN_RULES,
+ * decision 1). Aca esta la unica definicion de como se ve un colon.
+ *
+ * `maximumFractionDigits: 0` porque no hay centimos: el dinero es un entero de
+ * colones (README 5.15). Sin esa opcion, Intl escribe "₡9 900,00" e insinua una
+ * precision que la base no tiene.
+ *
+ * El separador de miles que pone es-CR es un espacio duro, no un punto. Se deja
+ * el que corresponde al pais en vez de escribirlo a mano: es lo que la gente de
+ * Bagaces lee en cualquier otro lado.
+ */
+const FORMATO = new Intl.NumberFormat('es-CR', {
+  style: 'currency',
+  currency: 'CRC',
+  maximumFractionDigits: 0
+});
+
+export function formatearColones(monto: Colones): string {
+  revisarEntero(monto, 'el monto a mostrar');
+  return FORMATO.format(monto);
+}

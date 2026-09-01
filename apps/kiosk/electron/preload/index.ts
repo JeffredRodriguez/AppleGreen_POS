@@ -25,5 +25,8 @@ contextBridge.exposeInMainWorld('agk', {
   salir: (): Promise<unknown> => ipcRenderer.invoke('auth:salir'),
 
   /** Si la hora de esta PC esta corrida contra la del servidor (README 5.5). */
-  reloj: (): Promise<unknown> => ipcRenderer.invoke('reloj:estado')
+  reloj: (): Promise<unknown> => ipcRenderer.invoke('reloj:estado'),
+
+  /** Comparar la replica contra el servidor para el dia de hoy (README 5.19). */
+  reconciliar: (): Promise<unknown> => ipcRenderer.invoke('sync:reconciliar')
 });

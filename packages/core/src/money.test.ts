@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatearColones,
   lineTotal,
   maxDiscountFor,
   orderTotals,
@@ -220,5 +221,35 @@ describe('propiedades sobre mil ordenes generadas', () => {
     }
 
     expect(revisadas).toBe(1000);
+  });
+});
+
+describe('escribir un monto para una persona', () => {
+  it('pone el simbolo y agrupa los miles', () => {
+    expect(formatearColones(118800)).toBe('₡118\u00a0800');
+    expect(formatearColones(9900)).toBe('₡9\u00a0900');
+    expect(formatearColones(500)).toBe('₡500');
+  });
+
+  it('cero es cero, no vacio', () => {
+    // Un turno que abre sin fondo tiene que decir ₡0, no una celda en blanco.
+    expect(formatearColones(0)).toBe('₡0');
+  });
+
+  it('una diferencia negativa se ve negativa', () => {
+    // El arqueo que no cuadra hacia abajo es el caso que hay que poder leer.
+    expect(formatearColones(-10000)).toBe('-₡10\u00a0000');
+  });
+
+  it('NO inventa centimos', () => {
+    // El dinero es un entero de colones (README 5.15). "₡9 900,00" insinuaria
+    // una precision que la base no tiene.
+    expect(formatearColones(9900)).not.toContain(',');
+  });
+
+  it('un monto que no es entero se rechaza, no se redondea', () => {
+    // Redondear al mostrar taparia justo el bug que importa: un `real` que se
+    // colo en una columna de dinero.
+    expect(() => formatearColones(99.5)).toThrow();
   });
 });

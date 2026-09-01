@@ -1,0 +1,105 @@
+/* ============================================================================
+   AJUSTES — hoy, la reconciliación del día.
+
+   Dibuja contenido y nunca cromo: no sabe que hay una barra lateral ni pone
+   márgenes para esquivarla, así que se ve igual en los dos shells.
+   ============================================================================ */
+
+.ajustes {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  /* Ancho de lectura. La tabla son tres columnas cortas; estirarla a 1600px
+     dejaría el nombre de la fila a media pantalla de su número. */
+  max-width: 720px;
+}
+.ajustes h1 {
+  font-family: var(--fuente-titulo);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0;      /* regla 5: sin tracking apretado */
+  color: var(--txt-fuerte);
+}
+
+.reconciliacion {
+  display: grid;
+  gap: 14px;
+}
+.reconciliacion-titulo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.reconciliacion-titulo h2 {
+  font-family: var(--fuente-titulo);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+}
+
+/* --- La comparación, en tres columnas ------------------------------------
+   Las dos de números tienen ancho fijo para que caigan en la misma vertical:
+   el ojo compara una columna, no fila por fila. Es la misma razón por la que
+   `Estado` tiene forma de barra. */
+.reconciliacion-tabla {
+  display: grid;
+  gap: 2px;
+}
+.reconciliacion-encabezado,
+.reconciliacion-fila {
+  display: grid;
+  grid-template-columns: 1fr 9rem 9rem;
+  align-items: baseline;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: var(--r-ajustado);
+}
+.reconciliacion-encabezado {
+  font-size: 12px;
+  color: var(--txt-tenue);
+  padding-bottom: 2px;
+}
+.reconciliacion-encabezado span:not(:first-child),
+.reconciliacion-fila .cifra {
+  text-align: right;
+}
+.reconciliacion-que {
+  font-size: 14px;
+  color: var(--txt);
+}
+
+/* La fila que está mal se marca por sí misma. Un total distinto abajo de todo
+   obliga a buscar cuál de los seis renglones lo produjo. */
+.reconciliacion-fila[data-bien='no'] {
+  background: color-mix(in oklab, var(--err) 12%, transparent);
+}
+.reconciliacion-fila[data-bien='no'] .reconciliacion-que {
+  color: var(--txt-fuerte);
+}
+
+/* --- Los ids que faltan -------------------------------------------------- */
+.reconciliacion-faltantes h3 {
+  font-family: var(--fuente-titulo);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+  margin-bottom: 6px;
+}
+.reconciliacion-faltantes ul {
+  display: grid;
+  gap: 3px;
+  list-style: none;
+}
+.reconciliacion-faltantes li {
+  font-size: 13px;
+  color: var(--txt);
+  font-variant-numeric: tabular-nums;
+  /* El <body> tiene user-select en none —un POS no se arrastra con el dedo—,
+     y acá justamente hace falta poder copiar un id para ir a buscarlo. */
+  user-select: text;
+  -webkit-user-select: text;
+  word-break: break-all;
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Boton } from '@agk/ui-glass';
+import { Ajustes } from './Ajustes.js';
 import { Conexion } from './Conexion.js';
 import { Fondo } from './Fondo.js';
 import { Identidad } from './Identidad.js';
@@ -160,7 +161,14 @@ export function App() {
           {/* Arriba de la vista, no dentro: el reloj es de la maquina y sigue
               corrido en las siete pantallas. */}
           <Reloj estado={reloj} />
-          <VistaPendiente id={vista} etiqueta={etiqueta} />
+          {/* Ajustes es la primera vista de verdad: nace en F2 porque la
+              reconciliacion necesita donde vivir (README 8). Las otras seis
+              siguen siendo relleno con su fase. */}
+          {vista === 'settings' ? (
+            <Ajustes />
+          ) : (
+            <VistaPendiente id={vista} etiqueta={etiqueta} />
+          )}
         </SHELL>
       )}
     </>

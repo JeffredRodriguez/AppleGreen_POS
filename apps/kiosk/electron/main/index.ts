@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { BrowserWindow, app, crashReporter, ipcMain, session, shell } from 'electron';
 import { entrar, salir } from '../auth/entrar.js';
 import { estadoDelReloj } from '../clockOffset.js';
-import { apagarSync, cerrarReplica, encenderSync } from '../sync/replica.js';
+import { apagarSync, cerrarReplica, encenderSync, reconciliarElDia } from '../sync/replica.js';
 
 /**
  * El proceso principal.
@@ -63,6 +63,15 @@ ipcMain.handle('auth:entrar', async (_evento, pin: unknown) => {
  * texto que ve el empleado lo decide la pantalla, como con el login.
  */
 ipcMain.handle('reloj:estado', () => estadoDelReloj());
+
+/**
+ * La reconciliacion del dia (README 5.19).
+ *
+ * Vive en el main porque compara la replica contra el servidor, y ninguna de
+ * las dos cosas existe del lado del renderer. Lo que cruza es el informe
+ * entero; el texto que ve la persona lo arma la pantalla.
+ */
+ipcMain.handle('sync:reconciliar', () => reconciliarElDia());
 
 ipcMain.handle('auth:salir', async () => {
   // Primero la sesion y despues la replica: el orden importa poco, pero dejar

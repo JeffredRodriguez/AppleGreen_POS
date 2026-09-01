@@ -424,6 +424,93 @@ describe('la caja', () => {
     expect(rechazos[0]?.motivo).toMatch(/negativos/);
   });
 
+  it('un cierre SIN el monto contado no se convierte en cero', () => {
+    // El hueco: `entero(undefined)` da 0 y `leerJson(undefined)` da [], y como
+    // [] suma 0, el contrato lo aceptaba. O sea que un parche al que le faltara
+    // un campo —dos UPDATE en vez de uno— cerraba la caja declarando CERO
+    // colones contados, con una diferencia enorme y permanente. Lista corta
+    // n.o 15: un turno cerrado no cambia de numero nunca mas.
+    const { trabajos, rechazos } = agrupar([
+      {
+        op: 'PATCH',
+        table: 'cash_shifts',
+        id: TURNO,
+        opData: { closed_at: '2026-09-02T01:00:00.000Z' }
+      }
+    ]);
+
+    expect(trabajos).toEqual([]);
+    expect(rechazos[0]?.motivo).toMatch(/le faltan campos/);
+  });
+
+  it('un cierre sin el desglose tampoco pasa', () => {
+    const { trabajos, rechazos } = agrupar([
+      {
+        op: 'PATCH',
+        table: 'cash_shifts',
+        id: TURNO,
+        opData: { closed_at: '2026-09-02T01:00:00.000Z', counted_amount: 39800 }
+      }
+    ]);
+
+    expect(trabajos).toEqual([]);
+    expect(rechazos[0]?.motivo).toMatch(/closing_breakdown/);
+  });
+
+  it('una apertura sin monto tampoco: cero seria un fondo que no se conto', () => {
+    // Abrir con caja vacia es legitimo, pero se declara: `opening_amount: 0`.
+    // Que el campo FALTE es otra cosa, y confundirlas deja el arqueo corto por
+    // todo el fondo de apertura.
+    const { trabajos, rechazos } = agrupar([
+      {
+        op: 'PUT',
+        table: 'cash_shifts',
+        id: TURNO,
+        opData: { opened_at: '2026-09-01T17:00:00.000Z' }
+      }
+    ]);
+
+    expect(trabajos).toEqual([]);
+    expect(rechazos[0]?.motivo).toMatch(/le faltan campos/);
+  });
+
+  it('pero un cero DECLARADO si pasa', () => {
+    const { trabajos, rechazos } = agrupar([
+      {
+        op: 'PUT',
+        table: 'cash_shifts',
+        id: TURNO,
+        opData: {
+          opened_at: '2026-09-01T17:00:00.000Z',
+          opening_amount: 0,
+          opening_breakdown: '[]'
+        }
+      }
+    ]);
+
+    expect(rechazos).toEqual([]);
+    expect(trabajos[0]).toMatchObject({ tipo: 'rpc', funcion: 'open_shift' });
+  });
+
+  it('un movimiento al que le falta el motivo no se sube sin motivo', () => {
+    const { trabajos, rechazos } = agrupar([
+      {
+        op: 'PUT',
+        table: 'cash_movements',
+        id: MOV,
+        opData: {
+          shift_id: TURNO,
+          kind: 'drop',
+          amount: -20000,
+          created_at: '2026-09-01T20:00:00.000Z'
+        }
+      }
+    ]);
+
+    expect(trabajos).toEqual([]);
+    expect(rechazos[0]?.motivo).toMatch(/le faltan campos/);
+  });
+
   it('un movimiento no se edita: se compensa con otro', () => {
     const { rechazos } = agrupar([
       { op: 'PATCH', table: 'cash_movements', id: MOV, opData: { amount: 1 } }

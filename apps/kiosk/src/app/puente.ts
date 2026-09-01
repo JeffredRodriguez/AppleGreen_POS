@@ -28,9 +28,49 @@ const Reloj = z.object({
 
 export type EstadoDelReloj = z.infer<typeof Reloj>;
 
+/**
+ * EL INFORME DE LA RECONCILIACION (README 5.19).
+ *
+ * Se valida entero y no se confia en la forma: es lo que cruza el IPC, y el
+ * main y el renderer se actualizan como un solo archivo pero no necesariamente
+ * a la vez —un recargado del renderer sobre un main viejo es real—.
+ */
+const Par = z.object({ local: z.number().int(), servidor: z.number().int() });
+
+const Informe = z.object({
+  dia: z.string().min(1),
+  veredicto: z.enum(['cuadra', 'en-camino', 'no-cuadra']),
+  ordenes: Par,
+  totales: Par,
+  pagos: Par,
+  faltanEnElServidor: z.array(z.string()),
+  faltanEnLocal: z.array(z.string()),
+  totalesDistintos: z.array(
+    z.object({ id: z.string(), local: z.number().int(), servidor: z.number().int() })
+  ),
+  enLaCola: z.number().int(),
+  enElBuzon: z.number().int(),
+  sinTurno: z.array(z.string()),
+  cierreEsperando: z
+    .object({ turnoId: z.string(), faltan: z.array(z.string()), desde: z.string() })
+    .nullable()
+});
+
+const ResultadoReconciliacion = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), informe: Informe }),
+  z.object({
+    ok: z.literal(false),
+    motivo: z.enum(['sin-replica', 'sin-sesion', 'sin-configuracion', 'no-se-pudo'])
+  })
+]);
+
+export type Informe = z.infer<typeof Informe>;
+export type ResultadoReconciliacion = z.infer<typeof ResultadoReconciliacion>;
+
 interface Puente {
   version: () => Promise<unknown>;
   reloj: () => Promise<unknown>;
+  reconciliar: () => Promise<unknown>;
 }
 
 function puente(): Puente | undefined {
@@ -68,6 +108,24 @@ export async function estadoDelReloj(): Promise<EstadoDelReloj | undefined> {
   const leido = Reloj.safeParse(crudo);
   if (!leido.success) {
     console.error('[reloj] el proceso principal devolvió algo inesperado', leido.error);
+    return undefined;
+  }
+  return leido.data;
+}
+
+/**
+ * Compara la replica contra el servidor, o `undefined` si no hay con que.
+ *
+ * `undefined` es "no hay proceso principal detras" (`pnpm app`). Todo lo demas
+ * —sin sesion, sin replica, sin poder preguntar— vuelve como un motivo, porque
+ * son cosas distintas que la pantalla dice distinto.
+ */
+export async function reconciliarElDia(): Promise<ResultadoReconciliacion | undefined> {
+  const p = puente();
+  if (p === undefined || typeof p.reconciliar !== 'function') return undefined;
+  const leido = ResultadoReconciliacion.safeParse(await p.reconciliar());
+  if (!leido.success) {
+    console.error('[reconciliacion] el proceso principal devolvió algo inesperado', leido.error);
     return undefined;
   }
   return leido.data;

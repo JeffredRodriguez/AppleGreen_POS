@@ -373,7 +373,20 @@ cola deja de avanzar.
 ```
 
 El cuarto importa: dos conjuntos del mismo tamaño con distinta suma es el fallo más difícil de
-ver a ojo, y el único que significa que un monto se guardó mal.
+ver a ojo, y el único que significa que un monto se guardó mal. Por eso la comparación es
+**orden por orden y no de agregados**: así además queda dicho *cuál* orden, que es lo único
+accionable.
+
+Los cinco corren en `reconciliacion.test.ts`; las dos consultas contra PostgREST —que la lista
+del día venga completa y que el conteo de pagos sea el del día— en `reconciliacionReal.test.ts`
+con `E2E=1`. El segundo es el frágil: PostgREST filtra por una tabla embebida **solo** con
+`!inner`, y sin eso el conteo sale siendo el histórico completo. Lo que discrimina no es
+comparar los dos lados de hoy —hoy pueden coincidir por casualidad— sino preguntar por un día
+en que el negocio no existía: la respuesta correcta es 0 y la de un join roto es "todos".
+
+**Hay tres veredictos y no un booleano.** Si la cola no está vacía, que el servidor tenga menos
+es lo esperado y no una alarma: eso es `en-camino`. Confundir "todavía no subió" con "se perdió"
+gasta la credibilidad del aviso, y a la semana nadie lo mira.
 
 ### Durabilidad (§5.18)
 

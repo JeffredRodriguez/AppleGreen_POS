@@ -6,6 +6,7 @@
 // esperar a A (README 9). Lo que se exporta aca no se cambia sin avisar.
 
 export {
+  formatearColones,
   lineTotal,
   maxDiscountFor,
   orderTotals,
