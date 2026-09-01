@@ -10,6 +10,19 @@ export default defineConfig({
     // Sin passWithNoTests desde F1: money.ts, time.ts y roles.ts ya entraron,
     // asi que una corrida sin tests dejo de ser el estado normal y paso a ser
     // un bug — un glob roto, un archivo renombrado, una carpeta que no se copio.
-    passWithNoTests: false
+    passWithNoTests: false,
+    /**
+     * Los tests de capa 7 corren de a UNO.
+     *
+     * No es por lentitud: es porque todos hacen login del mismo empleado, y
+     * `generateLink` pisa el token de un solo uso del anterior — GoTrue guarda
+     * uno por usuario. En paralelo, solo el ultimo `verifyOtp` encuentra el
+     * suyo y los demas reciben "One-time token not found".
+     *
+     * Es una carrera de verdad de auth-pin, no del test (ver el comentario en
+     * la edge function). Aca se evita para que el test mida lo que dice medir;
+     * el arreglo de fondo va aparte.
+     */
+    fileParallelism: process.env['E2E'] !== '1'
   }
 });

@@ -98,8 +98,12 @@ export class ConectorDeSync implements PowerSyncBackendConnector {
             continue;
           }
           // Error transitorio: se corta SIN completar y se reintenta entera.
+          //
+          // Y SIN escribir el buzon. La transaccion sigue en la cola, asi que
+          // el proximo intento vuelve a derivar los mismos rechazos; escribirlos
+          // aca los duplicaria una vez por reintento, con un id nuevo cada vez.
+          // El buzon se escribe donde se completa, y en ningun otro lado.
           console.error('[sync] fallo transitorio subiendo una orden', respuesta.status);
-          await this.alBuzon(rechazos);
           return;
         }
         // `alreadyExisted: true` viene con 200 y es EXITO: es un reenvio, y
@@ -109,10 +113,8 @@ export class ConectorDeSync implements PowerSyncBackendConnector {
       }
 
       const ok = await this.subirCrudo(trabajo.operacion, sesion.accessToken, rechazos);
-      if (!ok) {
-        await this.alBuzon(rechazos);
-        return;
-      }
+      // Sin buzon: la transaccion vuelve entera, y con ella sus rechazos.
+      if (!ok) return;
     }
 
     await this.alBuzon(rechazos);
@@ -162,15 +164,32 @@ export class ConectorDeSync implements PowerSyncBackendConnector {
 }
 
 /**
- * Que se reintenta y que no.
+ * QUE SE REINTENTA Y QUE NO.
  *
- * Un 4xx es "esto no va a funcionar nunca": el dato esta mal, o el permiso no
- * existe. Reintentarlo es una cola que nunca vacia. Un 5xx o un corte de red
- * es "todavia no": se reintenta.
+ * Es la decision que separa "una cola que nunca vacia" de "una venta perdida en
+ * silencio" (README 5.11). Las dos son malas.
  *
- * El 429 es la excepcion que confirma la regla — es 4xx pero significa
- * "despues", asi que se reintenta.
+ * La regla base: un 4xx es "esto no va a funcionar nunca" —el dato esta mal, o
+ * el permiso no existe— y va al buzon. Un 5xx o un corte de red es "todavia
+ * no", y se reintenta.
+ *
+ * DOS EXCEPCIONES, y las dos son 4xx que significan "despues":
+ *
+ *   429 — el freno. Mandarlo al buzon seria descartar una venta buena por
+ *         haber preguntado muy seguido.
+ *
+ *   401 — el token vencio o lo revocaron. Esto lo arregla un refresco o el
+ *         proximo PIN, no una correccion del dato. Tratarlo como permanente
+ *         manda una VENTA COBRADA al buzon y la saca de la cola, y entonces
+ *         esa venta solo existe como un elemento para reintentar a mano.
+ *         Es exactamente lo que el buzon NO tiene que contener.
+ *
+ * El 403 SI es permanente: es RLS diciendo que no, y reintentarlo no va a
+ * abrir la puerta.
  */
+const TRANSITORIOS_QUE_PARECEN_PERMANENTES = new Set([401, 429]);
+
 export function esPermanente(status: number): boolean {
-  return status >= 400 && status < 500 && status !== 429;
+  if (TRANSITORIOS_QUE_PARECEN_PERMANENTES.has(status)) return false;
+  return status >= 400 && status < 500;
 }

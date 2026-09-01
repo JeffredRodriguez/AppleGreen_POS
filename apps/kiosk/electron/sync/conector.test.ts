@@ -10,12 +10,27 @@ import { esPermanente } from './conector.js';
  */
 describe('esPermanente', () => {
   it('un 4xx no se reintenta: el dato esta mal o el permiso no existe', () => {
-    for (const status of [400, 401, 403, 404, 409, 422]) {
+    for (const status of [400, 403, 404, 409, 422]) {
       expect(esPermanente(status)).toBe(true);
     }
   });
 
   it('el 42501 de RLS es permanente: reintentarlo no va a abrir la puerta', () => {
+    expect(esPermanente(403)).toBe(true);
+  });
+
+  it('un 401 SI se reintenta: el token vencio, el dato esta bien', () => {
+    // La primera version lo trataba como permanente, y eso mandaba una VENTA
+    // COBRADA al buzon por haberse vencido un token — sacandola de la cola,
+    // para que solo existiera como un elemento a reintentar a mano. Es
+    // exactamente lo que el buzon no tiene que contener.
+    expect(esPermanente(401)).toBe(false);
+  });
+
+  it('401 y 403 se distinguen, aunque los dos suenen a permiso', () => {
+    // 401 es "no se quien sos" -> refresca y segui. 403 es "se quien sos y no
+    // podes" -> RLS, y eso no lo arregla un reintento.
+    expect(esPermanente(401)).toBe(false);
     expect(esPermanente(403)).toBe(true);
   });
 

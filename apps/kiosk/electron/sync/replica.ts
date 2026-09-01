@@ -1,0 +1,124 @@
+/**
+ * LA REPLICA LOCAL: donde vive y cuando se enciende.
+ *
+ * El archivo SQLite va en `userData`, junto a la sesion. No en una carpeta
+ * temporal ni al lado del ejecutable: en Windows el directorio de instalacion
+ * suele ser de solo lectura para el usuario que atiende la caja, y un POS que
+ * no puede escribir su base no arranca.
+ *
+ * CUANDO. Se conecta al ENTRAR y se desconecta al SALIR, no al arrancar el
+ * proceso: sin sesion no hay token, y sin token el motor solo acumula intentos
+ * fallidos. Ademas, mientras nadie entro no hay nada que subir.
+ *
+ * `synchronous = FULL` es del criterio 5 del spike —el apagon a media
+ * escritura— y el SPIKE.md documenta el tropiezo: el SDK abre un POOL, y los
+ * pragmas de SQLite son POR CONEXION. Un `PRAGMA synchronous = FULL` suelto se
+ * va a una conexion de lectura cualquiera y no cambia nada donde importa. Por
+ * eso se pasa en la configuracion de apertura y no como una consulta.
+ */
+import { join } from 'node:path';
+import { app } from 'electron';
+import { PowerSyncDatabase } from '@powersync/node';
+import { AppSchema } from '@agk/db';
+import { ConectorDeSync } from './conector.js';
+import { guardarEnBuzon } from './buzon.js';
+import { sesionUtilizable } from '../auth/refrescar.js';
+
+const ARCHIVO = 'replica.db';
+
+let replica: PowerSyncDatabase | null = null;
+
+export interface EntornoSync {
+  supabaseUrl: string;
+  anonKey: string;
+  powersyncUrl: string;
+}
+
+function leerEntorno(): EntornoSync | null {
+  const supabaseUrl = process.env['SUPABASE_URL'] ?? '';
+  const anonKey = process.env['SUPABASE_ANON_KEY'] ?? '';
+  const powersyncUrl = process.env['POWERSYNC_URL'] ?? '';
+  if (supabaseUrl === '' || anonKey === '' || powersyncUrl === '') return null;
+  return { supabaseUrl, anonKey, powersyncUrl };
+}
+
+/** La base, abierta pero no necesariamente conectada. Para las consultas. */
+export function baseLocal(): PowerSyncDatabase | null {
+  return replica;
+}
+
+/**
+ * Enciende la sincronizacion. Idempotente: llamarla dos veces no abre dos
+ * bases.
+ *
+ * No lanza si falla: la app tiene que poder vender sin sync. Ese es el punto
+ * entero de la arquitectura offline — si esto tumbara el login, un problema de
+ * la nube cerraria la caja.
+ */
+export async function encenderSync(): Promise<boolean> {
+  if (replica !== null) return true;
+
+  const entorno = leerEntorno();
+  if (entorno === null) {
+    console.error('[sync] falta configuracion: no se enciende la replica');
+    return false;
+  }
+
+  try {
+    replica = new PowerSyncDatabase({
+      schema: AppSchema,
+      database: { dbFilename: join(app.getPath('userData'), ARCHIVO) }
+    });
+
+    const conector = new ConectorDeSync(entorno, async (rechazos) => {
+      // El buzon necesita un token propio: se pide aca y no se guarda, para
+      // que sea siempre el vigente.
+      const sesion = await sesionUtilizable(entorno.supabaseUrl, entorno.anonKey);
+      if (sesion === null) return;
+      await guardarEnBuzon(
+        { supabaseUrl: entorno.supabaseUrl, anonKey: entorno.anonKey },
+        sesion.accessToken,
+        rechazos
+      );
+    });
+
+    await replica.connect(conector);
+    console.log('[sync] replica conectada');
+    return true;
+  } catch (causa) {
+    console.error('[sync] no se pudo encender la replica', causa);
+    replica = null;
+    return false;
+  }
+}
+
+/**
+ * Apaga la sincronizacion al salir de la sesion.
+ *
+ * SE DESCONECTA, NO SE BORRA. `disconnectAndClear()` tirarìa la replica
+ * entera, y con ella el catalogo y los hashes de PIN — o sea que salir de la
+ * sesion dejaria a la PC sin poder entrar sin red. Los datos son del negocio,
+ * no de quien estaba en el turno.
+ */
+export async function apagarSync(): Promise<void> {
+  if (replica === null) return;
+  try {
+    await replica.disconnect();
+    console.log('[sync] replica desconectada');
+  } catch (causa) {
+    console.error('[sync] no se pudo desconectar limpio', causa);
+  }
+}
+
+/** Al cerrar la app: desconectar Y cerrar el archivo. */
+export async function cerrarReplica(): Promise<void> {
+  if (replica === null) return;
+  try {
+    await replica.disconnect();
+    await replica.close();
+  } catch (causa) {
+    console.error('[sync] no se pudo cerrar la replica', causa);
+  } finally {
+    replica = null;
+  }
+}

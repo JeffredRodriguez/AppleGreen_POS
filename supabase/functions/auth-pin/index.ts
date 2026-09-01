@@ -152,6 +152,28 @@ Deno.serve(async (req: Request) => {
   // contrasena pesima, y ademas quedarian sujetos a las reglas de contrasena de
   // Supabase. Se emite un enlace de un solo uso con service_role y se canjea en
   // el acto, que es el camino que Supabase documenta para auth propia.
+  //
+  // ──────────────────────────────────────────────────────────────────────────
+  // CARRERA CONOCIDA, con su mecanismo medido en los logs de auth:
+  //
+  //   error: "One-time token not found", error_code: "otp_expired", path: /verify
+  //
+  // GoTrue guarda UN solo token de un solo uso POR USUARIO. Dos logins del
+  // MISMO empleado que se solapen se pisan el token entre si: el segundo
+  // generateLink invalida el del primero, y el verifyOtp del primero falla.
+  //
+  // Cuando pasa de verdad: el mismo empleado entrando en el mostrador y en el
+  // kiosko de autoservicio con segundos de diferencia. Raro, y el sintoma es
+  // "PIN incorrecto, proba de nuevo" — recuperable, sin perdida de datos.
+  //
+  // EL ARREGLO DE FONDO no es un reintento: reintentar dentro de una carrera
+  // sigue siendo una carrera, con mas confianza y el mismo agujero. Es dejar de
+  // usar tokens de un solo uso y darle a cada usuario de GoTrue una contrasena
+  // derivada de un secreto del servidor —HMAC(secreto, employee_id)— para
+  // entrar con signInWithPassword, que no tiene estado y no se pisa. Cuesta un
+  // secreto nuevo que administrar y tocar el alta de empleados, asi que va con
+  // Ajustes (F5) o con el endurecimiento de F6.
+  // ──────────────────────────────────────────────────────────────────────────
   const { data: enlace, error: errorEnlace } = await admin.auth.admin.generateLink({
     type: 'magiclink',
     email: correoDe(quien.id)

@@ -76,17 +76,34 @@ const entorno = loadEnv(process.env['NODE_ENV'] ?? 'development', aqui('../..'),
 
 export default defineConfig({
   main: {
-    // @agk/core queda EXCLUIDO del externalize: es codigo fuente del workspace,
-    // no un paquete de node_modules con su dist. Externalizado, el main
-    // empaquetado intentaria resolver un import que no existe y reventaria al
-    // arrancar — con el login adentro, que es lo peor que puede fallar.
-    plugins: [externalizeDepsPlugin({ exclude: ['@agk/core'] })],
+    // TODOS los @agk/* quedan EXCLUIDOS del externalize. Son codigo fuente del
+    // workspace, no paquetes de node_modules con su dist: externalizados, el
+    // main empaquetado intenta resolver un './algo.js' que no existe y revienta
+    // al arrancar.
+    //
+    // La lista es por paquete y no un patron porque el plugin no acepta uno.
+    // Se escribio primero solo con @agk/core, y @agk/db reventó exactamente
+    // igual en cuanto la replica empezo a importarlo — el mismo bug, dos veces.
+    // Van los cuatro, incluidos los que el main todavia no usa.
+    plugins: [
+      externalizeDepsPlugin({
+        exclude: ['@agk/core', '@agk/db', '@agk/supabase-client', '@agk/ui-glass']
+      })
+    ],
     resolve: {
-      alias: { '@agk/core': aqui('../../packages/core/src/index.ts') }
+      alias: {
+        '@agk/core': aqui('../../packages/core/src/index.ts'),
+        '@agk/db': aqui('../../packages/db/src/index.ts'),
+        '@agk/supabase-client': aqui('../../packages/supabase-client/src/index.ts'),
+        '@agk/ui-glass': aqui('../../packages/ui-glass/src/index.ts')
+      }
     },
     define: {
       'process.env.SUPABASE_URL': JSON.stringify(entorno['SUPABASE_URL'] ?? ''),
-      'process.env.SUPABASE_ANON_KEY': JSON.stringify(entorno['SUPABASE_ANON_KEY'] ?? '')
+      'process.env.SUPABASE_ANON_KEY': JSON.stringify(entorno['SUPABASE_ANON_KEY'] ?? ''),
+      // La instancia de PowerSync. Tampoco es un secreto: sin un JWT valido no
+      // entrega un byte, y el JWT sale de auth-pin.
+      'process.env.POWERSYNC_URL': JSON.stringify(entorno['POWERSYNC_URL'] ?? '')
     },
     build: { lib: { entry: aqui('./electron/main/index.ts') } }
   },

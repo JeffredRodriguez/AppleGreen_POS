@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { BrowserWindow, app, crashReporter, ipcMain, session, shell } from 'electron';
 import { entrar, salir } from '../auth/entrar.js';
+import { apagarSync, cerrarReplica, encenderSync } from '../sync/replica.js';
 
 /**
  * El proceso principal.
@@ -37,11 +38,27 @@ ipcMain.handle('app:version', () => app.getVersion());
 // guarda con safeStorage, que solo existe aca; el fetch no pasa por CORS ni por
 // el sandbox; y el PIN no queda dando vueltas en el proceso que carga codigo de
 // la red. El renderer manda seis digitos y recibe un nombre y un rol.
-ipcMain.handle('auth:entrar', (_evento, pin: unknown) =>
-  typeof pin === 'string' ? entrar(pin) : { ok: false, error: 'pin-incorrecto' }
-);
-ipcMain.handle('auth:salir', () => {
+ipcMain.handle('auth:entrar', async (_evento, pin: unknown) => {
+  if (typeof pin !== 'string') return { ok: false, error: 'pin-incorrecto' };
+
+  const resultado = await entrar(pin);
+
+  // La sincronizacion arranca DESPUES de entrar y solo si se entro: sin sesion
+  // no hay token, y sin token el motor solo acumula intentos fallidos.
+  //
+  // Y no se espera: encender la replica puede tardar, y la pantalla no tiene
+  // por que mirar una ruedita mientras tanto. Si falla, se vende igual —ese es
+  // el punto entero de la arquitectura offline— y queda en la consola.
+  if (resultado.ok) void encenderSync();
+
+  return resultado;
+});
+
+ipcMain.handle('auth:salir', async () => {
+  // Primero la sesion y despues la replica: el orden importa poco, pero dejar
+  // el token puesto mientras algo sigue subiendo es peor que al reves.
   salir();
+  await apagarSync();
 });
 
 function crearVentana(): void {
@@ -156,4 +173,24 @@ app.on('second-instance', () => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
+});
+
+/**
+ * Cerrar la replica ANTES de que el proceso muera.
+ *
+ * `before-quit` y no `window-all-closed`: cerrar la ventana no siempre cierra
+ * la app, y matar el proceso con el archivo SQLite abierto es exactamente el
+ * escenario del criterio 5 del spike. La base sobrevive —para eso esta
+ * `synchronous = FULL`—, pero un cierre limpio no cuesta nada y deja el WAL
+ * consolidado.
+ *
+ * `preventDefault` una sola vez, con bandera: sin ella el `app.quit()` de
+ * adentro volveria a entrar aca y la app no cerraria nunca.
+ */
+let cerrando = false;
+app.on('before-quit', (evento) => {
+  if (cerrando) return;
+  cerrando = true;
+  evento.preventDefault();
+  void cerrarReplica().finally(() => app.quit());
 });
