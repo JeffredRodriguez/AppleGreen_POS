@@ -179,7 +179,8 @@ codeKiosk/
 │  ├─ db/
 │  │  ├─ prisma/schema.prisma     # SOLO Postgres, dev-time (§5.4)
 │  │  ├─ src/appSchema.ts         # schema de la réplica local
-│  │  └─ scripts/check-parity.ts  # corre en CI (§5.4)
+│  │  ├─ src/prismaSchema.ts      # lee el .prisma como dato, para compararlo
+│  │  └─ src/parity.test.ts       # la paridad. Corre en `pnpm test` (§5.4)
 │  └─ supabase-client/            # cliente + database.types.ts generados
 ├─ supabase/
 │  ├─ migrations/
@@ -345,10 +346,15 @@ const orders = new Table({
 }, { indexes: { byStatus: ['status'] } });
 ```
 
-**`packages/db/scripts/check-parity.ts` corre en CI y falla si divergen.** Esto no es
-opcional: `pos-modern-v2` tiene hoy el schema de Postgres en Prisma y el de SQLite escrito a
-mano en `electron/db.ts`, sin nada que los compare. Es exactamente el drift que este script
+**`packages/db/src/parity.test.ts` corre en CI y falla si divergen.** Esto no es opcional:
+`pos-modern-v2` tiene hoy el schema de Postgres en Prisma y el de SQLite escrito a mano en
+`electron/db.ts`, sin nada que los compare. Es exactamente el drift que esta comprobación
 existe para prevenir.
+
+Es un **test** y no un script suelto: así corre dentro de `pnpm test` sin que nadie tenga que
+acordarse de agregar un paso, y falla nombrando la tabla y la columna. Se corre solo con
+`pnpm db:check-parity`. Está probado contra deriva real —quitar una columna, pasar un monto a
+`real`, inventar una tabla, cambiar un tipo—: las cuatro mutaciones lo ponen en rojo.
 
 ### 5.5 Zona horaria y día de negocio
 

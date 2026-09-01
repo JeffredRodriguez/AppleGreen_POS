@@ -55,7 +55,16 @@ $$;
 
 revoke execute on function public.fallos_recientes(text, interval) from public, anon, authenticated;
 
-/** Se borran solos: esto no es un registro historico, es un contador. */
+/**
+ * La poda. NADIE LA LLAMA TODAVIA, y conviene que este dicho: la funcion existe
+ * y es correcta, pero no hay nada que la ejecute — pg_cron no esta instalado en
+ * el proyecto (verificado).
+ *
+ * No urge: `fallos_recientes` solo mira los ultimos cinco minutos, asi que las
+ * filas viejas no afectan a nadie salvo por el espacio, y un negocio de dos
+ * personas genera unos pocos miles de filas al anio. Programarla va con el
+ * endurecimiento de F6, junto con el respaldo nocturno.
+ */
 create or replace function public.borrar_intentos_viejos()
 returns void
 language sql
