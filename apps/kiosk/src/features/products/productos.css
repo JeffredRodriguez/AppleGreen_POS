@@ -402,13 +402,63 @@
   color: var(--dinero);
 }
 
+/* --- La fila que siempre está lista --------------------------------------
+   Cargar tres tamaños son tres nombres y tres precios: con un formulario que
+   se abre y se cierra por cada uno son nueve toques de más.
+   -------------------------------------------------------------------------- */
+.variantes-opcion {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  padding: 10px;
+  border: 1px dashed var(--bor-encuentro);
+  border-radius: var(--r-control);
+  background: var(--sup-base);
+}
+@media (max-width: 640px) {
+  .variantes-opcion {
+    grid-template-columns: 1fr;
+  }
+}
+.variantes-opcion-acciones {
+  display: flex;
+  gap: 6px;
+}
+/* Lo que se va a guardar, en palabras: en un campo que acepta un menos
+   adelante, ver el resultado evita cargar "sin queso" sumando ₡200. */
+.variantes-eco {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
+
+/* --- Las dos plantillas --------------------------------------------------
+   Los grupos que carga un negocio de comida son dos. El resto va en
+   "Otro grupo…", que es donde tiene que estar: al final y una sola vez.
+   -------------------------------------------------------------------------- */
+.variantes-plantillas {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.variantes-plantillas .boton {
+  flex-direction: column;
+  gap: 0;
+  line-height: 1.2;
+  padding-block: 8px;
+  height: auto;
+  align-items: start;
+  text-align: left;
+}
+.variantes-plantilla-pista {
+  font-size: 11px;
+  color: var(--txt-tenue);
+}
+
 .variantes-formulario {
   display: grid;
   gap: 10px;
-  padding: 10px;
-  border: 1px solid var(--bor-encuentro);
-  border-radius: var(--r-control);
-  background: var(--sup-base);
 }
 .variantes-formulario-acciones {
   display: flex;

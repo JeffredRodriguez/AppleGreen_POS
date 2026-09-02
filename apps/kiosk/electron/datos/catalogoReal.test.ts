@@ -77,11 +77,53 @@ const leer = async (tabla: string, id: string, token: string): Promise<unknown[]
 };
 
 const carpeta = mkdtempSync(join(tmpdir(), 'agk-fotos-'));
-afterAll(() => {
+
+/*
+ * LO QUE ESTA PRUEBA CREA, ESTA PRUEBA LO APAGA.
+ *
+ * Cada corrida dejaba una categoria y un producto vivos en dev. Veinte
+ * corridas despues, la pantalla de tomar orden del negocio mostraba tres filas
+ * de "Prueba 1a06…" arriba de todo — y ahi es donde se vende. Una prueba que
+ * ensucia la base con la que alguien trabaja esta mal escrita.
+ *
+ * Se APAGAN, no se borran: es el mismo borrado suave que hace la app, y no hay
+ * policy de DELETE en ninguna tabla. Si alguna vez hace falta ver que quedo,
+ * `deleted_at = null` las revive.
+ */
+const creadas = { categories: [] as string[], products: [] as string[] };
+
+const recordar = (tabla: 'categories' | 'products', id: string): string => {
+  creadas[tabla].push(id);
+  return id;
+};
+
+afterAll(async () => {
   try {
     rmSync(carpeta, { recursive: true, force: true });
   } catch {
     /* en Windows el antivirus a veces todavia tiene el archivo */
+  }
+
+  if (process.env['E2E'] !== '1') return;
+  try {
+    const token = await entrar();
+    // Los productos primero: una categoria apagada con productos vivos adentro
+    // los deja fuera de toda pantalla (`huerfanos` en products/catalogo.ts).
+    for (const tabla of ['products', 'categories'] as const) {
+      for (const id of creadas[tabla]) {
+        await subir(
+          {
+            op: 'PATCH',
+            table: tabla,
+            id,
+            opData: { is_active: 0, deleted_at: new Date().toISOString() }
+          },
+          token
+        );
+      }
+    }
+  } catch (causa) {
+    console.error('[e2e] no se pudo limpiar lo que creo la prueba', causa);
   }
 });
 
@@ -90,14 +132,14 @@ describe.skipIf(process.env['E2E'] !== '1')('el catalogo contra dev', () => {
     const token = await entrar();
 
     const categoria = {
-      id: uuidV7(),
+      id: recordar('categories', uuidV7()),
       nombre: `Prueba ${Date.now().toString(16)}`,
       orden: 90,
       activa: true,
       eliminada: false
     };
     const producto = {
-      id: uuidV7(),
+      id: recordar('products', uuidV7()),
       categoriaId: categoria.id,
       nombre: 'Café de prueba',
       precio: 1500,
@@ -199,7 +241,7 @@ describe.skipIf(process.env['E2E'] !== '1')('el catalogo contra dev', () => {
     const token = await entrar();
 
     const categoria = {
-      id: uuidV7(),
+      id: recordar('categories', uuidV7()),
       nombre: `Borrable ${Date.now().toString(16)}`,
       orden: 91,
       activa: true,
@@ -393,8 +435,8 @@ describe.skipIf(process.env['E2E'] !== '1')('el catalogo contra dev', () => {
   it('un grupo y sus variantes suben por el mismo camino que el conector', async () => {
     const token = await entrar();
 
-    const cat = uuidV7();
-    const prod = uuidV7();
+    const cat = recordar('categories', uuidV7());
+    const prod = recordar('products', uuidV7());
     const grupo = uuidV7();
     const variante = uuidV7();
 
@@ -493,8 +535,8 @@ describe.skipIf(process.env['E2E'] !== '1')('el catalogo contra dev', () => {
   /** El CHECK de la migracion, contra el servidor y no contra el schema de Zod. */
   it('el servidor frena un grupo que pide mas de lo que deja elegir', async () => {
     const token = await entrar();
-    const cat = uuidV7();
-    const prod = uuidV7();
+    const cat = recordar('categories', uuidV7());
+    const prod = recordar('products', uuidV7());
     const grupo = uuidV7();
 
     await subir(

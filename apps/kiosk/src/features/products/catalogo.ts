@@ -49,24 +49,15 @@ export function deltaDesdeTexto(texto: string): number | null {
   return negativo ? -numero : numero;
 }
 
-/**
- * Buscar por nombre, sin que las tildes estorben.
+/*
+ * LA BUSQUEDA SE MUDO A `@agk/core`.
  *
- * Quien busca "cafe" tiene que encontrar "Café". `normalize('NFD')` separa la
- * letra de su tilde y el reemplazo la tira; sin eso, la busqueda falla justo
- * con las palabras que se escriben con tilde, que en un menu son muchas.
+ * La usan dos rebanadas —Productos para encontrar que editar, y el mostrador
+ * para vender sin ir a buscar la pestaña— y una rebanada no importa de otra
+ * (regla 'feature-no-importa-feature' de depcruise). Se reexporta con el mismo
+ * nombre para que quien ya la usaba no se entere.
  */
-const sinTildes = (texto: string): string =>
-  texto
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-
-export function buscar(productos: readonly Producto[], texto: string): Producto[] {
-  const aguja = sinTildes(texto.trim());
-  if (aguja === '') return [...productos];
-  return productos.filter((p) => sinTildes(p.nombre).includes(aguja));
-}
+export { buscarProductos as buscar } from '@agk/core';
 
 export interface GrupoDeCatalogo {
   categoria: Categoria;

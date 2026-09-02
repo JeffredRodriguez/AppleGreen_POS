@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Boton, Campo, Estado, Panel } from '@agk/ui-glass';
 import { formatearColones, productoSchema } from '@agk/core';
 import type { Categoria, Producto } from '@agk/core';
@@ -35,19 +36,36 @@ export interface EditorDeProductoProps {
   esNuevo: boolean;
   categorias: readonly Categoria[];
   alTerminar: () => void;
+  /**
+   * QUIEN DIBUJA LOS TAMAÑOS. Por defecto los pide a la replica; el banco pasa
+   * el editor puro con datos de muestra, que es la unica forma de mirar esta
+   * parte de la pantalla sin levantar Electron.
+   */
+  variantes?: ReactNode;
 }
 
 export function EditorDeProducto({
   producto,
   esNuevo,
   categorias,
-  alTerminar
+  alTerminar,
+  variantes
 }: EditorDeProductoProps) {
   const [nombre, setNombre] = useState(producto.nombre);
   const [precio, setPrecio] = useState(producto.precio === 0 ? '' : String(producto.precio));
   const [categoriaId, setCategoriaId] = useState(producto.categoriaId);
   const [foto, setFoto] = useState(producto.foto);
   const [disponible, setDisponible] = useState(producto.disponible);
+
+  /**
+   * SI LA FILA DEL PRODUCTO YA EXISTE.
+   *
+   * Empieza en `!esNuevo` y se prende en cuanto se guarda. Lo necesitan los
+   * tamaños: un grupo apunta al producto por clave foránea, así que antes de
+   * escribir uno hay que asegurarse de que el producto esté. Ver
+   * `asegurarGuardado`.
+   */
+  const [yaExiste, setYaExiste] = useState(!esNuevo);
 
   const [porRecortar, setPorRecortar] = useState<File | null>(null);
   const [subiendo, setSubiendo] = useState(false);
@@ -64,7 +82,12 @@ export function EditorDeProducto({
   const colones = precioDesdeTexto(precio);
   const direccion = sinBajar ? null : urlDeFoto(foto);
 
-  const guardar = (): void => {
+  /**
+   * Escribe el producto y devuelve si se pudo. NO cierra el formulario: hay dos
+   * motivos para guardar —el botón de abajo, y necesitar la fila para colgarle
+   * un tamaño— y solo el primero termina la edición.
+   */
+  const guardarAhora = async (): Promise<{ ok: boolean; motivo?: string }> => {
     const leido = productoSchema.safeParse({
       ...producto,
       nombre,
@@ -77,17 +100,41 @@ export function EditorDeProducto({
     if (!leido.success) {
       // El primer problema y no los cinco: la persona arregla uno por vez, y
       // una lista de errores arriba del formulario no dice cual campo es.
-      setError(leido.error.issues[0]?.message ?? 'Falta algo en el formulario.');
-      return;
+      const motivo = leido.error.issues[0]?.message ?? 'Falta algo en el formulario.';
+      setError(motivo);
+      return { ok: false, motivo };
     }
 
     setGuardando(true);
     setError('');
-    void escribir({ nombre: 'guardarProducto', producto: leido.data }).then((r) => {
-      setGuardando(false);
+    const r = await escribir({ nombre: 'guardarProducto', producto: leido.data });
+    setGuardando(false);
+    if (r.ok) {
+      setYaExiste(true);
+      return { ok: true };
+    }
+    setError(r.motivo);
+    return { ok: false, motivo: r.motivo };
+  };
+
+  const guardar = (): void => {
+    void guardarAhora().then((r) => {
       if (r.ok) alTerminar();
-      else setError(r.motivo);
     });
+  };
+
+  /**
+   * LO QUE LOS TAMAÑOS NECESITAN ANTES DE ESCRIBIR.
+   *
+   * Un grupo apunta al producto por clave foránea: sin la fila, el servidor lo
+   * rechaza y termina en el buzón. Antes la pantalla pedía "guardá el producto
+   * primero", que es hacerle resolver a la persona una restricción de base de
+   * datos. Ahora se guarda solo, y lo único que puede faltar —el nombre, el
+   * precio— se dice con esas palabras.
+   */
+  const asegurarGuardado = async (): Promise<{ ok: boolean; motivo?: string }> => {
+    if (yaExiste) return { ok: true };
+    return guardarAhora();
   };
 
   const recibirRecorte = (bytes: Uint8Array): void => {
@@ -228,14 +275,16 @@ export function EditorDeProducto({
           formulario de arriba: son filas de otras dos tablas, y meterlas en el
           mismo "Guardar los cambios" haria que cancelar el producto tuviera
           que deshacer escrituras que ya se encolaron. */}
-      <VariantesDelProducto productoId={producto.id} guardado={!esNuevo} />
+      {variantes ?? (
+        <VariantesDelProducto productoId={producto.id} asegurarGuardado={asegurarGuardado} />
+      )}
 
       <div className="editor-acciones">
         <Boton variante="fantasma" onClick={alTerminar}>
           Cancelar
         </Boton>
         <Boton variante="acento" onClick={guardar} disabled={guardando || subiendo}>
-          {guardando ? 'Guardando…' : esNuevo ? 'Crear el producto' : 'Guardar los cambios'}
+          {guardando ? 'Guardando…' : yaExiste ? 'Guardar los cambios' : 'Crear el producto'}
         </Boton>
       </div>
     </div>

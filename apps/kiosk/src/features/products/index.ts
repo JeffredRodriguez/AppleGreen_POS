@@ -10,3 +10,5 @@ export { ListaDeCatalogo, Productos } from './Productos.js';
 export type { ListaDeCatalogoProps } from './Productos.js';
 export { EditorDeCategoria } from './EditorDeCategoria.js';
 export { EditorDeProducto } from './EditorDeProducto.js';
+export { EditorDeVariantes } from './EditorDeVariantes.js';
+export type { EditorDeVariantesProps } from './EditorDeVariantes.js';

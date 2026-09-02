@@ -34,10 +34,40 @@
   align-content: start;
 }
 
+/* --- Buscar y las categorías --------------------------------------------- */
+.mostrador-buscar {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+/* `Campo` dibuja un div.campo con su etiqueta adentro, no un <label>. */
+.mostrador-buscar > .campo {
+  flex: 1;
+  min-width: 0;
+}
+.mostrador-resultados {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+
+/* UNA SOLA FILA QUE SE DESLIZA. Envueltas, veinte categorías se comen un
+   tercio de la pantalla — y lo que hay abajo es lo que se vende. El
+   desvanecido de la derecha es lo que dice que sigue habiendo. */
 .mostrador-pestanas {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  /* La barra por defecto de Chromium es gris claro y grita sobre el fondo
+     oscuro. Con los tokens se ve y no molesta. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--bor-encuentro) transparent;
+  padding-bottom: 4px;
+  mask-image: linear-gradient(to right, black calc(100% - 36px), transparent);
+}
+.mostrador-pestanas .boton {
+  flex: 0 0 auto;
 }
 
 .mostrador-cuadricula {
@@ -310,7 +340,8 @@
    ELEGIR TAMAÑO Y AGREGADOS.
 
    Ocupa la columna del catálogo y deja la orden a la vista: se elige mirando
-   lo que ya se lleva.
+   lo que ya se lleva. Las opciones son tarjetas, no una lista de texto: se
+   tocan con el dedo y se leen de reojo.
    ============================================================================ */
 
 .eleccion {
@@ -318,11 +349,28 @@
   gap: 12px;
   align-content: start;
 }
+
 .eleccion-encabezado {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
   gap: 12px;
+}
+.eleccion-foto {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: var(--r-control);
+  background: var(--sup-base);
+}
+.eleccion-foto-hueca {
+  display: block;
+  border: 1px dashed var(--bor-encuentro);
+}
+.eleccion-quien {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
 }
 .eleccion-encabezado h2 {
   font-family: var(--fuente-titulo);
@@ -331,21 +379,27 @@
   letter-spacing: 0;
   color: var(--txt-fuerte);
 }
+/* De dónde sale el número de la derecha, para que no parezca inventado. */
+.eleccion-base {
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
 
 .eleccion-grupos {
   display: grid;
-  gap: 14px;
+  gap: 10px;
 }
 .eleccion-grupo h3 {
   display: flex;
   align-items: baseline;
   gap: 8px;
+  flex-wrap: wrap;
   font-family: var(--fuente-titulo);
   font-size: 15px;
   font-weight: 600;
   letter-spacing: 0;
   color: var(--txt-fuerte);
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 /* Si hay que elegir o no, dicho al lado del nombre del grupo y no como un
    asterisco: el asterisco hay que saber qué significa. */
@@ -355,10 +409,53 @@
   font-weight: 400;
   color: var(--txt-tenue);
 }
+
 .eleccion-opciones {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 8px;
+}
+
+/* UNA OPCIÓN. El nombre arriba, lo que suma abajo en el color del dinero.
+   La elegida se ve de reojo: borde de acento y su superficie. */
+.opcion {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  text-align: left;
+  min-height: var(--d-toque);
+  padding: 8px 10px;
+  border: 1px solid var(--bor-encuentro);
+  border-radius: var(--r-control);
+  background: var(--sup-panel);
+  color: var(--txt-fuerte);
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition:
+    background var(--t-rapido) var(--curva),
+    border-color var(--t-rapido) var(--curva);
+}
+.opcion:hover {
+  background: var(--sup-elevada);
+}
+.opcion:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 2px;
+}
+.opcion[data-puesta='si'] {
+  border-color: var(--acc);
+  background: color-mix(in oklab, var(--acc) 14%, var(--sup-panel));
+}
+.opcion-nombre {
+  line-height: 1.2;
+}
+.opcion-delta {
+  font-size: 12px;
+  color: var(--dinero);
+}
+.opcion[data-puesta='si'] .opcion-delta {
+  color: var(--txt-fuerte);
 }
 
 .eleccion-acciones {
@@ -366,6 +463,7 @@
   align-items: center;
   justify-content: end;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .eleccion-falta {
   margin-right: auto;

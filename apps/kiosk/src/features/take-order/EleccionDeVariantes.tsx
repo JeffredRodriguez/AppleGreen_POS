@@ -2,32 +2,37 @@ import { useState } from 'react';
 import { Boton, Cifra, Estado, Panel } from '@agk/ui-glass';
 import { formatearColones, loQueFaltaElegir, unitPriceWithVariants } from '@agk/core';
 import type { GrupoConVariantes, Producto, Variante } from '@agk/core';
+import { urlDeFoto } from '../../shared/datos/index.js';
 import type { VarianteElegida } from './carrito.js';
 
 /**
  * ELEGIR EL TAMAÑO Y LOS AGREGADOS.
  *
  * Solo aparece cuando el producto TIENE preguntas que hacer. Un café sin
- * variantes se sigue agregando de un toque, que es lo que hace rapido al
- * mostrador; abrir esta pantalla para todo seria cobrarle a los cien productos
+ * variantes se sigue agregando de un toque, que es lo que hace rápido al
+ * mostrador; abrir esta pantalla para todo sería cobrarle a los cien productos
  * simples el costo de los cinco que tienen tamaño.
  *
  * ────────────────────────────────────────────────────────────────────────────
- * EL PRECIO SE VE MIENTRAS SE ELIGE, Y ES LO IMPORTANTE.
+ * SE ELIGE MIRANDO EL PRECIO, NO LEYENDO UNA LISTA.
  *
- * Los deltas se suman a la vista: tocar "Grande" mueve el numero de arriba en
- * el momento. Sin eso, quien atiende tiene que sumar de cabeza para poder
- * decirle el precio al cliente que esta enfrente — y ese es exactamente el
- * tipo de cuenta mental que hace que una pantalla se sienta inusable.
+ * Las opciones son tarjetas: el nombre arriba y lo que suma abajo, en el color
+ * del dinero. Tocar "Grande" mueve el número grande de arriba en el momento —
+ * sin eso, quien atiende tiene que sumar de cabeza para decirle el precio al
+ * cliente que está enfrente, y ese es exactamente el tipo de cuenta mental que
+ * hace que una pantalla se sienta inusable.
  *
- * El precio nunca baja de cero: una variante "sin queso −200" sobre un
- * producto de ₡150 no puede convertir la linea en un pago al cliente. El piso
- * lo pone `unitPriceWithVariants`, el mismo que usa el RPC.
+ * La elegida se marca con el borde de acento y su superficie: se ve de reojo
+ * cuál está puesta sin tener que leer las cuatro.
+ *
+ * El precio nunca baja de cero: una variante "sin queso −200" sobre un producto
+ * de ₡150 no puede convertir la línea en un pago al cliente. El piso lo pone
+ * `unitPriceWithVariants`, el mismo que usa el RPC.
  * ────────────────────────────────────────────────────────────────────────────
  *
  * Lo que se lleva al carrito NO es el id de la variante: es su nombre y su
- * delta CONGELADOS. El catalogo puede renombrar "Grande" o cambiarle el precio
- * mañana, y esta orden tiene que seguir diciendo lo que se vendio hoy.
+ * delta CONGELADOS. El catálogo puede renombrar "Grande" o cambiarle el precio
+ * mañana, y esta orden tiene que seguir diciendo lo que se vendió hoy.
  */
 
 export interface EleccionDeVariantesProps {
@@ -52,6 +57,7 @@ export function EleccionDeVariantes({
 }: EleccionDeVariantesProps) {
   const [elegidas, setElegidas] = useState<VarianteElegida[]>([]);
   const [aviso, setAviso] = useState('');
+  const [sinBajar, setSinBajar] = useState(false);
 
   const precio = unitPriceWithVariants({
     unitPrice: producto.precio,
@@ -60,6 +66,7 @@ export function EleccionDeVariantes({
   });
 
   const falta = loQueFaltaElegir(grupos, elegidas);
+  const foto = producto.foto === null || sinBajar ? null : urlDeFoto(producto.foto);
 
   const tocar = (grupo: GrupoConVariantes, variante: Variante): void => {
     setAviso('');
@@ -69,7 +76,7 @@ export function EleccionDeVariantes({
 
       const delGrupo = antes.filter((e) => e.groupId === grupo.grupo.id);
       // En un grupo de una sola —el tamaño— elegir otra REEMPLAZA. Pedir que
-      // desmarque la anterior seria un toque de mas en el gesto que mas se
+      // desmarque la anterior sería un toque de más en el gesto que más se
       // repite.
       if (grupo.grupo.max === 1) {
         return [...antes.filter((e) => e.groupId !== grupo.grupo.id), congelar(variante)];
@@ -89,7 +96,25 @@ export function EleccionDeVariantes({
   return (
     <div className="eleccion">
       <header className="eleccion-encabezado">
-        <h2>{producto.nombre}</h2>
+        {foto === null ? (
+          <span className="eleccion-foto eleccion-foto-hueca" aria-hidden="true" />
+        ) : (
+          <img
+            className="eleccion-foto"
+            src={foto}
+            alt=""
+            onError={() => setSinBajar(true)}
+          />
+        )}
+        <div className="eleccion-quien">
+          <h2>{producto.nombre}</h2>
+          <span className="eleccion-base">
+            {producto.precio === precio
+              ? 'precio de lista'
+              : `${formatearColones(producto.precio)} + lo elegido`}
+          </span>
+        </div>
+        {/* El número que se le dice al cliente. Se mueve al tocar. */}
         <Cifra tamano="total">{formatearColones(precio)}</Cifra>
       </header>
 
@@ -99,10 +124,10 @@ export function EleccionDeVariantes({
         </Estado>
       )}
 
-      <Panel>
-        <div className="eleccion-grupos">
-          {grupos.map((g) => (
-            <section className="eleccion-grupo" key={g.grupo.id}>
+      <div className="eleccion-grupos">
+        {grupos.map((g) => (
+          <Panel key={g.grupo.id}>
+            <section className="eleccion-grupo">
               <h3>
                 {g.grupo.nombre}
                 <span className="eleccion-regla">
@@ -110,38 +135,43 @@ export function EleccionDeVariantes({
                     ? 'hay que elegir'
                     : g.grupo.max === 1
                       ? 'opcional'
-                      : `hasta ${String(g.grupo.max)}`}
+                      : `opcional · hasta ${String(g.grupo.max)}`}
                 </span>
               </h3>
+
               <div className="eleccion-opciones">
                 {g.variantes.map((v) => {
                   const puesta = elegidas.some((e) => e.variantId === v.id);
                   return (
-                    <Boton
+                    <button
                       key={v.id}
-                      variante={puesta ? 'normal' : 'fantasma'}
+                      type="button"
+                      className="opcion"
+                      data-puesta={puesta ? 'si' : 'no'}
                       aria-pressed={puesta}
                       onClick={() => tocar(g, v)}
                     >
-                      {v.nombre}
-                      {v.delta === 0
-                        ? ''
-                        : ` ${v.delta > 0 ? '+' : '−'}${formatearColones(Math.abs(v.delta))}`}
-                    </Boton>
+                      <span className="opcion-nombre">{v.nombre}</span>
+                      <span className="opcion-delta">
+                        {v.delta === 0
+                          ? 'sin costo'
+                          : `${v.delta > 0 ? '+' : '−'}${formatearColones(Math.abs(v.delta))}`}
+                      </span>
+                    </button>
                   );
                 })}
               </div>
             </section>
-          ))}
-        </div>
-      </Panel>
+          </Panel>
+        ))}
+      </div>
 
       <div className="eleccion-acciones">
         {falta === null ? null : <span className="eleccion-falta">{falta}</span>}
         <Boton variante="fantasma" onClick={alCancelar}>
           Cancelar
         </Boton>
-        {/* NO es `acento`: esta eleccion se dibuja al lado de la orden, que ya
+        {/* NO es `acento`: esta elección se dibuja al lado de la orden, que ya
             tiene el suyo en "Cobrar". Un acento por pantalla, o no hay ninguno
             (DESIGN_RULES). El peso la deja igual de visible sin competir. */}
         <Boton

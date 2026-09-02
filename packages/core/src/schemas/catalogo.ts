@@ -191,6 +191,29 @@ export interface ColumnasDeCategoria {
 }
 
 /**
+ * BUSCAR POR NOMBRE, SIN QUE LAS TILDES ESTORBEN.
+ *
+ * Quien busca "cafe" tiene que encontrar "Café". `normalize('NFD')` separa la
+ * letra de su tilde y el reemplazo la tira; sin eso, la búsqueda falla justo
+ * con las palabras que se escriben con tilde, que en un menú son muchas.
+ *
+ * Vive acá y no en una rebanada porque la usan DOS: Productos para encontrar
+ * qué editar, y el mostrador para vender sin ir a buscar la pestaña — que con
+ * veinte categorías es más rápido que mirarlas.
+ */
+const sinTildes = (texto: string): string =>
+  texto
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase();
+
+export function buscarProductos(productos: readonly Producto[], texto: string): Producto[] {
+  const aguja = sinTildes(texto.trim());
+  if (aguja === '') return [...productos];
+  return productos.filter((p) => sinTildes(p.nombre).includes(aguja));
+}
+
+/**
  * LO QUE SE VE AL TOMAR UNA ORDEN.
  *
  * Las tres condiciones en un solo lugar, con nombre. Repartidas por las

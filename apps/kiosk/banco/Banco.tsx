@@ -15,7 +15,12 @@ import type { TipoShell } from '../src/app/shells';
 import type { ViewId } from '../src/app/navigation';
 import type { Sesion } from '../src/app/sesion';
 import { Comparacion } from '../src/app/Ajustes';
-import { EditorDeCategoria, EditorDeProducto, ListaDeCatalogo } from '../src/features/products';
+import {
+  EditorDeCategoria,
+  EditorDeProducto,
+  EditorDeVariantes,
+  ListaDeCatalogo
+} from '../src/features/products';
 import { Mostrador } from '../src/features/take-order';
 import { TableroDeOrdenes } from '../src/features/orders';
 import { Catalogo } from './Catalogo';
@@ -78,10 +83,31 @@ const INFORME_DE_MUESTRA = {
 const BEBIDAS = 'aaaaaaaa-0000-7000-8000-000000000001';
 const FUERTES = 'aaaaaaaa-0000-7000-8000-000000000002';
 
+/* Doce categorías porque tres no prueban nada: lo que revienta la fila de
+   pestañas es un menú de verdad, no dos ejemplos. */
+const MAS_CATEGORIAS = [
+  'Desayunos',
+  'Casados',
+  'Ensaladas',
+  'Batidos naturales',
+  'Refrescos',
+  'Café y té',
+  'Postres',
+  'Para llevar',
+  'Combos del día'
+].map((nombre, i) => ({
+  id: `aaaaaaaa-0000-7000-8000-00000000001${String(i)}`,
+  nombre,
+  orden: 10 + i,
+  activa: true,
+  eliminada: false
+}));
+
 const CATEGORIAS_DE_MUESTRA = [
   { id: BEBIDAS, nombre: 'Bebidas', orden: 1, activa: true, eliminada: false },
   { id: FUERTES, nombre: 'Platos fuertes', orden: 2, activa: true, eliminada: false },
-  { id: 'aaaaaaaa-0000-7000-8000-000000000003', nombre: 'Temporada', orden: 3, activa: false, eliminada: true }
+  { id: 'aaaaaaaa-0000-7000-8000-000000000003', nombre: 'Temporada', orden: 3, activa: false, eliminada: true },
+  ...MAS_CATEGORIAS
 ];
 
 const PRODUCTOS_DE_MUESTRA = [
@@ -324,6 +350,18 @@ export function Banco() {
               esNuevo={false}
               categorias={CATEGORIAS_DE_MUESTRA}
               alTerminar={() => setEditando('nada')}
+              /* Los tamaños con datos de muestra: en el banco no hay réplica,
+                 y esta es la única forma de mirar la mitad de la pantalla que
+                 los dibuja. */
+              variantes={
+                <EditorDeVariantes
+                  productoId={CAFE}
+                  grupos={GRUPOS_DE_MUESTRA}
+                  variantes={VARIANTES_DE_MUESTRA}
+                  alHacer={() => Promise.resolve(false)}
+                  aviso="El banco no guarda de verdad."
+                />
+              }
             />
           ) : vista === 'products' && editando === 'categoria' ? (
             <EditorDeCategoria

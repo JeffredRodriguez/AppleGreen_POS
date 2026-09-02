@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Boton, Cifra, Estado, Panel } from '@agk/ui-glass';
+import { Boton, Campo, Cifra, Estado, Panel } from '@agk/ui-glass';
 import {
+  buscarProductos,
   estaEnElMenu,
   formatearColones,
   gruposDelProducto,
@@ -85,6 +86,16 @@ export function Mostrador({
   /** El producto cuyas variantes se estan eligiendo, si hay uno. */
   const [eligiendo, setEligiendo] = useState<Producto | null>(null);
   /**
+   * BUSCAR ES MAS RAPIDO QUE ENCONTRAR LA PESTAÑA.
+   *
+   * Con veinte categorias, las pestañas ocupaban tres filas y un tercio de la
+   * pantalla, y encontrar una era leerlas todas. Escribir "bat" cruza el menu
+   * entero en dos toques. Mientras hay texto las pestañas no se muestran: no
+   * aplican, y dejarlas encendidas hace creer que el resultado esta filtrado
+   * por la que este activa.
+   */
+  const [buscado, setBuscado] = useState('');
+  /**
    * El id de la orden se genera AL ENTRAR al cobro y no al confirmar: si el
    * primer intento falla y alguien vuelve a darle, tiene que ser el mismo id.
    * `null` significa que todavia se esta armando la orden.
@@ -94,9 +105,11 @@ export function Mostrador({
 
   const visibles = categorias.filter(seMuestraLaCategoria);
   const activa = categoriaActiva ?? visibles[0]?.id ?? null;
-  const delMenu = productos.filter(
-    (p) => estaEnElMenu(p) && (activa === null || p.categoriaId === activa)
-  );
+  const buscando = buscado.trim() !== '';
+  const enElMenu = productos.filter(estaEnElMenu);
+  const delMenu = buscando
+    ? buscarProductos(enElMenu, buscado)
+    : enElMenu.filter((p) => activa === null || p.categoriaId === activa);
 
   const cuenta = totales(carrito);
 
@@ -146,24 +159,51 @@ export function Mostrador({
           />
         ) : (
           <>
-            <div className="mostrador-pestanas" role="tablist" aria-label="Categorías">
-              {visibles.map((c) => (
-                <Boton
-                  key={c.id}
-                  variante={c.id === activa ? 'normal' : 'fantasma'}
-                  onClick={() => setCategoriaActiva(c.id)}
-                >
-                  {c.nombre}
+            <div className="mostrador-buscar">
+              <Campo
+                etiqueta="Buscar en el menú"
+                value={buscado}
+                placeholder="Nombre del producto"
+                onChange={(evento) => setBuscado(evento.target.value)}
+              />
+              {buscando ? (
+                <Boton variante="fantasma" onClick={() => setBuscado('')}>
+                  Ver por categoría
                 </Boton>
-              ))}
+              ) : null}
             </div>
+
+            {buscando ? (
+              <p className="mostrador-resultados">
+                {delMenu.length === 1
+                  ? '1 producto en todo el menú'
+                  : `${String(delMenu.length)} productos en todo el menú`}
+              </p>
+            ) : (
+              /* UNA SOLA FILA QUE SE DESLIZA. Envueltas en varias filas, veinte
+                 categorías se comen un tercio de la pantalla — y lo que hay
+                 abajo es lo que se vende. */
+              <div className="mostrador-pestanas" role="tablist" aria-label="Categorías">
+                {visibles.map((c) => (
+                  <Boton
+                    key={c.id}
+                    variante={c.id === activa ? 'normal' : 'fantasma'}
+                    onClick={() => setCategoriaActiva(c.id)}
+                  >
+                    {c.nombre}
+                  </Boton>
+                ))}
+              </div>
+            )}
 
             {delMenu.length === 0 ? (
               <Panel>
                 <p>
-                  {visibles.length === 0
-                    ? 'Todavía no hay catálogo. Cargalo en Productos.'
-                    : 'No hay nada disponible en esta categoría.'}
+                  {buscando
+                    ? `Nada en el menú se llama así.`
+                    : visibles.length === 0
+                      ? 'Todavía no hay catálogo. Cargalo en Productos.'
+                      : 'No hay nada disponible en esta categoría.'}
                 </p>
               </Panel>
             ) : (

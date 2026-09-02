@@ -112,6 +112,7 @@ export type {
 
 export {
   RUTA_DE_FOTO,
+  buscarProductos,
   categoriaSchema,
   columnasDeCategoria,
   columnasDeGrupo,

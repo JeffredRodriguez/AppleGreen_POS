@@ -736,6 +736,16 @@ pnpm test:e2e && libreto de resiliencia (§10)
   una orden. Que los tres devs usen los mismos datos hace comparables los fallos.
 - **Un test que falla de forma intermitente se arregla o se borra el mismo día.** Un test
   intermitente enseña al equipo a ignorar el rojo, y entonces todos los tests dejan de servir.
+- **Lo que una prueba crea en dev, esa prueba lo apaga.** `catalogoReal.test.ts` dejaba una
+  categoría y un producto vivos por corrida; veinte corridas después, la pantalla de tomar
+  orden mostraba tres filas de "Prueba 1a06…" arriba de todo — y ahí es donde se vende. Se
+  apagan con el borrado suave de siempre (`is_active` + `deleted_at`), que es reversible, y
+  los productos antes que su categoría: una categoría apagada con productos vivos adentro los
+  deja huérfanos, fuera de toda pantalla.
+- **Los montos absolutos de dev no se afirman.** La base de desarrollo la comparten las
+  pruebas y el uso a mano, y `open_shift` adopta las órdenes huérfanas del día. Lo que se
+  afirma es la identidad —`expected == apertura + efectivo + movimientos`— y el aporte de la
+  fila que la prueba acaba de escribir.
 
 ---
 

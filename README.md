@@ -171,9 +171,9 @@ codeKiosk/
 │        ├─ features/
 │        │  ├─ auth/
 │        │  ├─ dashboard/
-│        │  ├─ take-order/
-│        │  ├─ orders/
-│        │  ├─ products/
+│        │  ├─ take-order/       # carrito, descuentos, cobro, elección de variantes
+│        │  ├─ orders/           # el tablero del día, y anular (§5.12)
+│        │  ├─ products/         # catálogo, fotos, y tamaños y agregados
 │        │  ├─ cash/
 │        │  ├─ reports/
 │        │  └─ settings/
@@ -1165,6 +1165,40 @@ Dos decisiones del modelo que se tomaron ahí:
   porque el tamaño se elige antes que los agregados; dentro de cada uno, las variantes por
   precio, que hace salir "Pequeño, Mediano, Grande" solo. Una columna de orden sería un campo
   más en el formulario para llegar al mismo resultado.
+
+### 5.23 La segunda pasada de Tomar Orden y Productos
+
+Cuatro cosas más que solo se ven usándolas, y las cuatro tienen el mismo origen: **una pantalla
+que funciona con tres datos de prueba deja de funcionar con veinte de verdad**.
+
+**Las pestañas de categorías se comían un tercio de la pantalla.** Con veinte categorías se
+envolvían en tres filas, y abajo —donde está lo que se vende— quedaba la mitad. Ahora son **una
+sola fila que se desliza**, con el desvanecido de la derecha diciendo que sigue habiendo.
+
+Y arriba de ellas, **un buscador**. Con un menú grande, escribir "bat" cruza el catálogo entero
+en dos toques; encontrar la pestaña es leer veinte nombres. Mientras hay texto las pestañas no
+se muestran: no aplican, y dejarlas encendidas hace creer que el resultado está filtrado por la
+que esté activa. La búsqueda ignora las tildes —quien escribe "cafe" busca "Café"— y por eso
+`buscarProductos` vive en `@agk/core`: la usan dos rebanadas, y una rebanada no importa de otra.
+
+**Había que crear el producto antes de poder ponerle un tamaño.** Era cierto —un grupo apunta al
+producto por clave foránea, y sin la fila el servidor lo rechaza— pero era una restricción de
+base de datos convertida en un paso del formulario. Ahora **el producto se guarda solo** en
+cuanto se toca el primer tamaño, y lo único que puede faltar (el nombre, el precio) se dice con
+esas palabras. La regla vive en un solo lugar: `asegurarGuardado`, que corre antes de cada
+escritura de variantes.
+
+**El editor de variantes pedía tres campos para lo que siempre son dos casos.** Los grupos que
+carga un negocio de comida son el tamaño —hay que elegir uno— y los extras —opcionales,
+varios—, y el formulario hacía traducir "los extras son opcionales" a `min 0`. Ahora son **dos
+botones que ya vienen contestados**, y el caso raro sigue en "Otro grupo…", al final y una sola
+vez. Las opciones se escriben **en una fila que siempre está lista**: cargar "Pequeño, Mediano,
+Grande" son tres nombres y tres precios, no tres formularios que se abren y se cierran.
+
+**Y la pantalla de elegir era una lista de texto.** Ahora son tarjetas —el nombre arriba, lo que
+suma abajo en el color del dinero— con la foto del producto y el precio en vivo al lado del
+nombre. La elegida se marca con el borde de acento: se ve de reojo cuál está puesta sin leer
+las cuatro.
 
 ---
 
