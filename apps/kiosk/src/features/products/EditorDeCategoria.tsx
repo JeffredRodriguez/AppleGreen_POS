@@ -22,9 +22,18 @@ export function EditorDeCategoria({ categoria, esNueva, alTerminar }: EditorDeCa
   const [nombre, setNombre] = useState(categoria.nombre);
   const [orden, setOrden] = useState(String(categoria.orden));
   const [error, setError] = useState('');
+  /** Los errores por campo aparecen al primer intento, no al abrir. */
+  const [intentado, setIntentado] = useState(false);
+
+  // El mensaje que lee una persona se escribe acá, al lado del campo que hay
+  // que arreglar — no sale del schema, que habla en el idioma de Zod.
+  const problemaNombre = nombre.trim() === '' ? 'Escribí el nombre de la categoría.' : '';
   const [guardando, setGuardando] = useState(false);
 
   const guardar = (): void => {
+    setIntentado(true);
+    if (problemaNombre !== '') return;
+
     const leida = categoriaSchema.safeParse({
       ...categoria,
       nombre,
@@ -62,13 +71,15 @@ export function EditorDeCategoria({ categoria, esNueva, alTerminar }: EditorDeCa
             value={nombre}
             autoFocus
             maxLength={80}
+            {...(intentado && problemaNombre !== '' ? { error: problemaNombre } : {})}
             onChange={(evento) => setNombre(evento.target.value)}
           />
+          {/* No deja teclear una letra en un campo de números. */}
           <Campo
             etiqueta="Orden en el menú"
             value={orden}
             inputMode="numeric"
-            onChange={(evento) => setOrden(evento.target.value)}
+            onChange={(evento) => setOrden(evento.target.value.replace(/\D/g, ''))}
           />
           <p className="editor-eco">Las categorías se muestran de menor a mayor.</p>
         </div>

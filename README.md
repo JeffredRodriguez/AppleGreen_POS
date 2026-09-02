@@ -1200,6 +1200,26 @@ suma abajo en el color del dinero— con la foto del producto y el precio en viv
 nombre. La elegida se marca con el borde de acento: se ve de reojo cuál está puesta sin leer
 las cuatro.
 
+#### Lo que apareció usándolo, y no antes
+
+**Dos grupos "Tamaño" en el mismo producto.** No es una configuración rara: es un error, y al
+tomar orden se ve como dos preguntas idénticas y las dos obligatorias — el producto no se puede
+agregar sin contestar el mismo tamaño dos veces. Pasó tocando dos veces "Agregar tamaños". Dos
+frenos, porque son dos causas distintas: `yaHayUnGrupoLlamado` apaga el botón cuando el grupo ya
+existe, y mientras hay una escritura en vuelo no se acepta otra — entre el clic y la fila en la
+réplica pasan milisegundos, y en ese hueco el botón todavía no sabe que el grupo ya está.
+
+**Los mensajes de Zod llegaban en inglés.** Escribir una letra en el precio sacaba *"Too small:
+expected number to be >=0"* arriba del formulario, sin decir qué campo. Un mensaje que no está en
+el idioma de quien lo lee no es un mensaje: es un ruido que hay que ir a preguntar. Ahora los
+schemas del dinero y del catálogo traen su texto en español —una vez, en el vocabulario, porque
+el mismo schema lo usan la pantalla, el puente y el motor de sync— y **el formulario valida por
+campo**: el error aparece debajo del campo que hay que arreglar, y recién al primer intento de
+guardar. Un formulario que abre en rojo regaña a alguien que todavía no hizo nada.
+
+**Y los campos de números no dejan teclear una letra.** Validar después y regañar es peor que no
+aceptarla; el punto sí se acepta, porque en Costa Rica "1.500" son mil quinientos colones.
+
 ---
 
 ## 6. Cómo funciona el offline

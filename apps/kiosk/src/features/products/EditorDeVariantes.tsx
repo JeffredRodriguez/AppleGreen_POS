@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { Boton, Campo, Estado, Panel } from '@agk/ui-glass';
-import { formatearColones, grupoDeVariantesSchema, uuidV7, varianteSchema } from '@agk/core';
+import {
+  formatearColones,
+  grupoDeVariantesSchema,
+  uuidV7,
+  varianteSchema,
+  yaHayUnGrupoLlamado
+} from '@agk/core';
 import type { GrupoDeVariantes, Variante } from '@agk/core';
 import { deltaDesdeTexto } from './catalogo.js';
 
@@ -57,11 +63,46 @@ export function EditorDeVariantes({
 }: EditorDeVariantesProps) {
   const [editandoGrupo, setEditandoGrupo] = useState<GrupoDeVariantes | null>(null);
   const [editandoVariante, setEditandoVariante] = useState<Variante | null>(null);
+  /** Lo que esta pantalla rechaza por su cuenta, sin llegar a escribir. */
+  const [problema, setProblema] = useState('');
+  /**
+   * MIENTRAS SE ESTA ESCRIBIENDO, NADA MAS SE PUEDE TOCAR.
+   *
+   * Entre el clic y la fila en la replica pasan unos milisegundos, y en ese
+   * hueco el boton todavia no sabe que el grupo ya existe. Dos toques seguidos
+   * creaban dos grupos "Tamaño" — que al tomar orden son dos preguntas
+   * identicas y las dos obligatorias.
+   */
+  const [ocupado, setOcupado] = useState(false);
+
+  const hacer = async (operacion: unknown): Promise<boolean> => {
+    if (ocupado) return false;
+    setOcupado(true);
+    try {
+      return await alHacer(operacion);
+    } finally {
+      setOcupado(false);
+    }
+  };
 
   const mios = grupos.filter((g) => g.productoId === productoId && !g.eliminado);
 
+  /**
+   * DOS GRUPOS "TAMAÑO" EN EL MISMO PRODUCTO NO SON UNA CONFIGURACIÓN RARA:
+   * SON UN ERROR.
+   *
+   * Al tomar orden aparecen como dos preguntas idénticas, las dos obligatorias,
+   * y el producto no se puede agregar sin contestar el mismo tamaño dos veces.
+   * Pasó de verdad tocando dos veces "Agregar tamaños": la primera creó el
+   * grupo, la segunda creó otro igual.
+   */
   const crearGrupo = (nombre: string, min: number, max: number): void => {
-    void alHacer({
+    if (yaHayUnGrupoLlamado(grupos, productoId, nombre)) {
+      setProblema(`Este producto ya tiene un grupo "${nombre}".`);
+      return;
+    }
+    setProblema('');
+    void hacer({
       nombre: 'guardarGrupo',
       grupo: { id: uuidV7(), productoId, nombre, min, max, eliminado: false }
     });
@@ -71,9 +112,9 @@ export function EditorDeVariantes({
     <section className="variantes">
       <h2>Tamaños y agregados</h2>
 
-      {aviso === '' ? null : (
+      {problema === '' && aviso === '' ? null : (
         <Estado forma="barra" tono="error">
-          <span>{aviso}</span>
+          <span>{problema === '' ? aviso : problema}</span>
         </Estado>
       )}
 
@@ -89,8 +130,9 @@ export function EditorDeVariantes({
             {editandoGrupo?.id === grupo.id ? (
               <FormularioDeGrupo
                 grupo={editandoGrupo}
+                otros={mios}
                 alGuardar={(g) => {
-                  void alHacer({ nombre: 'guardarGrupo', grupo: g }).then((ok) => {
+                  void hacer({ nombre: 'guardarGrupo', grupo: g }).then((ok) => {
                     if (ok) setEditandoGrupo(null);
                   });
                 }}
@@ -111,7 +153,7 @@ export function EditorDeVariantes({
                   </Boton>
                   <Boton
                     variante="peligro"
-                    onClick={() => void alHacer({ nombre: 'eliminarGrupo', id: grupo.id })}
+                    onClick={() => void hacer({ nombre: 'eliminarGrupo', id: grupo.id })}
                   >
                     Borrar
                   </Boton>
@@ -129,7 +171,7 @@ export function EditorDeVariantes({
                         variante={editandoVariante}
                         textoDelBoton="Guardar"
                         alGuardar={(nueva) => {
-                          void alHacer({ nombre: 'guardarVariante', variante: nueva }).then(
+                          void hacer({ nombre: 'guardarVariante', variante: nueva }).then(
                             (ok) => {
                               if (ok) setEditandoVariante(null);
                             }
@@ -152,7 +194,7 @@ export function EditorDeVariantes({
                       <Boton
                         variante="fantasma"
                         aria-label={`Sacar ${v.nombre}`}
-                        onClick={() => void alHacer({ nombre: 'eliminarVariante', id: v.id })}
+                        onClick={() => void hacer({ nombre: 'eliminarVariante', id: v.id })}
                       >
                         ×
                       </Boton>
@@ -174,7 +216,7 @@ export function EditorDeVariantes({
               textoDelBoton="Agregar"
               pista={PLANTILLAS.find((p) => p.nombre === grupo.nombre)?.pista ?? 'Opción'}
               alGuardar={(nueva) => {
-                void alHacer({ nombre: 'guardarVariante', variante: nueva });
+                void hacer({ nombre: 'guardarVariante', variante: nueva });
               }}
             />
           </div>
@@ -182,16 +224,31 @@ export function EditorDeVariantes({
       ))}
 
       <div className="variantes-plantillas">
-        {PLANTILLAS.map((p) => (
-          <Boton key={p.nombre} variante="normal" onClick={() => crearGrupo(p.nombre, p.min, p.max)}>
-            {p.texto}
-            <span className="variantes-plantilla-pista">
-              {p.min > 0 ? 'hay que elegir uno' : `opcionales, hasta ${String(p.max)}`}
-            </span>
-          </Boton>
-        ))}
+        {PLANTILLAS.map((p) => {
+          // Se apaga en vez de dejar crear el duplicado, y DICE por qué: un
+          // botón apagado sin explicación se toca igual, tres veces.
+          const yaLoTiene = yaHayUnGrupoLlamado(grupos, productoId, p.nombre);
+          return (
+            <Boton
+              key={p.nombre}
+              variante="normal"
+              disabled={yaLoTiene || ocupado}
+              onClick={() => crearGrupo(p.nombre, p.min, p.max)}
+            >
+              {p.texto}
+              <span className="variantes-plantilla-pista">
+                {yaLoTiene
+                  ? 'ya lo tiene'
+                  : p.min > 0
+                    ? 'hay que elegir uno'
+                    : `opcionales, hasta ${String(p.max)}`}
+              </span>
+            </Boton>
+          );
+        })}
         <Boton
           variante="fantasma"
+          disabled={ocupado}
           onClick={() =>
             setEditandoGrupo({
               id: uuidV7(),
@@ -211,8 +268,9 @@ export function EditorDeVariantes({
         <Panel>
           <FormularioDeGrupo
             grupo={editandoGrupo}
+            otros={mios}
             alGuardar={(g) => {
-              void alHacer({ nombre: 'guardarGrupo', grupo: g }).then((ok) => {
+              void hacer({ nombre: 'guardarGrupo', grupo: g }).then((ok) => {
                 if (ok) setEditandoGrupo(null);
               });
             }}
@@ -246,16 +304,26 @@ function FilaDeOpcion({
   const [nombre, setNombre] = useState(variante.nombre);
   const [delta, setDelta] = useState(variante.delta === 0 ? '' : String(variante.delta));
   const [error, setError] = useState('');
+  const [intentado, setIntentado] = useState(false);
 
   const enColones = delta.trim() === '' ? 0 : deltaDesdeTexto(delta);
+  const problemaNombre = nombre.trim() === '' ? 'Escribí cómo se llama la opción.' : '';
+  const problemaDelta = enColones === null ? 'Va en números, con − adelante si resta.' : '';
 
   const guardar = (): void => {
+    setIntentado(true);
+    if (problemaNombre !== '' || problemaDelta !== '') {
+      setError('');
+      return;
+    }
+
     const leida = varianteSchema.safeParse({ ...variante, nombre, delta: enColones ?? 0 });
     if (!leida.success) {
       setError(leida.error.issues[0]?.message ?? 'Falta el nombre de la opción.');
       return;
     }
     setError('');
+    setIntentado(false);
     alGuardar(leida.data);
     // Queda lista para la siguiente: cargar tamaños es escribir tres veces
     // seguidas, no abrir tres formularios. Al EDITAR una que ya existe no se
@@ -273,17 +341,21 @@ function FilaDeOpcion({
         value={nombre}
         maxLength={80}
         placeholder={pista}
+        {...(intentado && problemaNombre !== '' ? { error: problemaNombre } : {})}
         onChange={(evento) => setNombre(evento.target.value)}
         onKeyDown={(evento) => {
           if (evento.key === 'Enter') guardar();
         }}
       />
+      {/* No deja teclear una letra: el menos —los dos, el del teclado y el que
+          imprime la lista— y los dígitos, nada más. */}
       <Campo
         etiqueta="Le suma"
         value={delta}
         inputMode="numeric"
         placeholder="0"
-        onChange={(evento) => setDelta(evento.target.value)}
+        {...(intentado && problemaDelta !== '' ? { error: problemaDelta } : {})}
+        onChange={(evento) => setDelta(evento.target.value.replace(/[^\d.−-]/g, ''))}
         onKeyDown={(evento) => {
           if (evento.key === 'Enter') guardar();
         }}
@@ -327,10 +399,13 @@ function FilaDeOpcion({
  */
 function FormularioDeGrupo({
   grupo,
+  otros,
   alGuardar,
   alCancelar
 }: {
   grupo: GrupoDeVariantes;
+  /** Los demás grupos del producto, para no dejar dos con el mismo nombre. */
+  otros: readonly GrupoDeVariantes[];
   alGuardar: (g: GrupoDeVariantes) => void;
   alCancelar: () => void;
 }) {
@@ -338,8 +413,20 @@ function FormularioDeGrupo({
   const [obligatorio, setObligatorio] = useState(grupo.min > 0);
   const [cuantas, setCuantas] = useState(String(grupo.max));
   const [error, setError] = useState('');
+  const [intentado, setIntentado] = useState(false);
 
   const max = Math.max(1, Number(cuantas.replace(/\D/g, '')) || 1);
+  const repetido = otros.some(
+    (o) =>
+      o.id !== grupo.id &&
+      o.nombre.trim().toLocaleLowerCase('es') === nombre.trim().toLocaleLowerCase('es')
+  );
+  const problemaNombre =
+    nombre.trim() === ''
+      ? 'Escribí cómo se llama el grupo.'
+      : repetido
+        ? 'Este producto ya tiene un grupo con ese nombre.'
+        : '';
 
   return (
     <div className="variantes-formulario">
@@ -355,6 +442,7 @@ function FormularioDeGrupo({
         autoFocus
         maxLength={80}
         placeholder="Tamaño"
+        {...(intentado && problemaNombre !== '' ? { error: problemaNombre } : {})}
         onChange={(evento) => setNombre(evento.target.value)}
       />
 
@@ -371,7 +459,7 @@ function FormularioDeGrupo({
         etiqueta="Cuántas se pueden elegir"
         value={cuantas}
         inputMode="numeric"
-        onChange={(evento) => setCuantas(evento.target.value)}
+        onChange={(evento) => setCuantas(evento.target.value.replace(/\D/g, ''))}
       />
 
       <div className="variantes-formulario-acciones">
@@ -381,6 +469,11 @@ function FormularioDeGrupo({
         <Boton
           variante="normal"
           onClick={() => {
+            setIntentado(true);
+            if (problemaNombre !== '') {
+              setError('');
+              return;
+            }
             const leido = grupoDeVariantesSchema.safeParse({
               ...grupo,
               nombre,

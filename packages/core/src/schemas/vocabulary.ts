@@ -52,9 +52,23 @@ export const roleSchema = z.enum(ROLES);
  * `z.int()` rechaza 1695.5 en vez de truncarlo: truncar seria perder un colon
  * en silencio, que es exactamente lo que el arqueo no puede explicar despues.
  */
-export const colonesSchema = z.int();
+/*
+ * LOS MENSAJES VAN EN ESPAÑOL PORQUE LOS LEE UNA PERSONA.
+ *
+ * Zod trae los suyos —"Too small: expected number to be >=0"— y esos llegaban
+ * tal cual a la pantalla de productos cuando alguien escribía una letra en el
+ * precio. Un mensaje que no está en el idioma de quien lo lee no es un mensaje:
+ * es un ruido que hay que ir a preguntar.
+ *
+ * Se escriben acá, en el vocabulario, y no en cada formulario: el mismo schema
+ * lo usan la pantalla, el puente y el motor de sync, y los tres tienen que
+ * decir lo mismo.
+ */
+export const colonesSchema = z.int('el monto tiene que ser un número entero de colones');
 /** Los montos que nunca pueden ser negativos: precios, totales, pagos. */
-export const colonesPositivosSchema = z.int().nonnegative();
+export const colonesPositivosSchema = z
+  .int('el monto tiene que ser un número entero de colones')
+  .nonnegative('el monto no puede ser negativo');
 
 /**
  * Un instante, siempre ISO-8601 con Z. En SQLite no hay tipo fecha y se guarda

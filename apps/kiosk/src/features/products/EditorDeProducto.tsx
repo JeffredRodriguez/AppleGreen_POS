@@ -66,6 +66,14 @@ export function EditorDeProducto({
    * `asegurarGuardado`.
    */
   const [yaExiste, setYaExiste] = useState(!esNuevo);
+  /**
+   * SI YA SE INTENTO GUARDAR.
+   *
+   * Los errores por campo no se muestran antes: un formulario que abre en rojo
+   * regaña a alguien que todavia no hizo nada. Aparecen al primer intento y
+   * desde ahi se corrigen en vivo.
+   */
+  const [intentado, setIntentado] = useState(false);
 
   const [porRecortar, setPorRecortar] = useState<File | null>(null);
   const [subiendo, setSubiendo] = useState(false);
@@ -82,12 +90,36 @@ export function EditorDeProducto({
   const colones = precioDesdeTexto(precio);
   const direccion = sinBajar ? null : urlDeFoto(foto);
 
+  /*
+   * LO QUE FALTA, POR CAMPO Y EN ESPAÑOL.
+   *
+   * Antes esto salia del schema de Zod y llegaba a la pantalla como "Too
+   * small: expected number to be >=0" — arriba del formulario, sin decir cual
+   * campo. El schema sigue siendo el cinturon; el mensaje que lee una persona
+   * se escribe aca, al lado del campo que hay que arreglar.
+   */
+  const problemaNombre = nombre.trim() === '' ? 'Escribí el nombre del producto.' : '';
+  const problemaPrecio =
+    precio.trim() === ''
+      ? 'Escribí el precio.'
+      : colones === null
+        ? 'El precio va en números.'
+        : '';
+  const incompleto = problemaNombre !== '' || problemaPrecio !== '';
+
   /**
    * Escribe el producto y devuelve si se pudo. NO cierra el formulario: hay dos
    * motivos para guardar —el botón de abajo, y necesitar la fila para colgarle
    * un tamaño— y solo el primero termina la edición.
    */
   const guardarAhora = async (): Promise<{ ok: boolean; motivo?: string }> => {
+    setIntentado(true);
+    if (incompleto) {
+      // Los campos ya dicen QUE falta; acá solo hace falta la frase corta que
+      // ve quien está mirando la parte de abajo de la pantalla.
+      return { ok: false, motivo: 'Completá el nombre y el precio del producto.' };
+    }
+
     const leido = productoSchema.safeParse({
       ...producto,
       nombre,
@@ -230,14 +262,19 @@ export function EditorDeProducto({
               value={nombre}
               autoFocus
               maxLength={80}
+              {...(intentado && problemaNombre !== '' ? { error: problemaNombre } : {})}
               onChange={(evento) => setNombre(evento.target.value)}
             />
 
+            {/* EL CAMPO NO DEJA ESCRIBIR UNA LETRA. Validar despues y regañar
+                es peor que no dejar teclearla: el punto se acepta porque en
+                Costa Rica "1.500" son mil quinientos colones. */}
             <Campo
               etiqueta="Precio en colones"
               value={precio}
               inputMode="numeric"
-              onChange={(evento) => setPrecio(evento.target.value)}
+              {...(intentado && problemaPrecio !== '' ? { error: problemaPrecio } : {})}
+              onChange={(evento) => setPrecio(evento.target.value.replace(/[^\d.]/g, ''))}
             />
             {/* Lo que se va a guardar, formateado. En un campo de dinero, ver
                 el numero final evita el error de un cero de mas. */}

@@ -12,7 +12,8 @@ import {
   gruposDelProducto,
   loQueFaltaElegir,
   productoSchema,
-  seMuestraLaCategoria
+  seMuestraLaCategoria,
+  yaHayUnGrupoLlamado
 } from './catalogo.js';
 import type { GrupoDeVariantes, Variante } from './catalogo.js';
 
@@ -340,5 +341,53 @@ describe('que le falta a una eleccion', () => {
     expect(loQueFaltaElegir(armados, [{ groupId: GRUPO_TAM }, { groupId: GRUPO_TAM }])).toBe(
       'En tamaño se elige una sola.'
     );
+  });
+});
+
+describe('un grupo repetido', () => {
+  /**
+   * DOS GRUPOS "TAMAÑO" EN EL MISMO PRODUCTO NO SON UNA CONFIGURACIÓN RARA:
+   * son dos preguntas idénticas y las dos obligatorias al tomar orden, así que
+   * el producto no se puede agregar sin contestar el mismo tamaño dos veces.
+   * Pasó de verdad tocando dos veces "Agregar tamaños".
+   */
+  it('lo reconoce aunque cambien las mayúsculas y los espacios', () => {
+    const puestos = [grupo(GRUPO_TAM, { nombre: 'Tamaño' })];
+
+    expect(yaHayUnGrupoLlamado(puestos, ID, 'Tamaño')).toBe(true);
+    expect(yaHayUnGrupoLlamado(puestos, ID, '  tamaño ')).toBe(true);
+    expect(yaHayUnGrupoLlamado(puestos, ID, 'Extras')).toBe(false);
+  });
+
+  /** Uno borrado dejó de existir: su nombre se puede volver a usar. */
+  it('uno borrado no cuenta', () => {
+    const puestos = [grupo(GRUPO_TAM, { nombre: 'Tamaño', eliminado: true })];
+    expect(yaHayUnGrupoLlamado(puestos, ID, 'Tamaño')).toBe(false);
+  });
+
+  it('el de otro producto tampoco', () => {
+    const puestos = [grupo(GRUPO_TAM, { nombre: 'Tamaño', productoId: OTRO })];
+    expect(yaHayUnGrupoLlamado(puestos, ID, 'Tamaño')).toBe(false);
+  });
+});
+
+describe('los mensajes que lee una persona', () => {
+  /**
+   * Los de fábrica de Zod llegaban a la pantalla tal cual —"Too small: expected
+   * number to be >=0"— cuando alguien escribía una letra en el precio. Un
+   * mensaje que no está en el idioma de quien lo lee no es un mensaje.
+   */
+  it('un precio inválido se explica en español', () => {
+    const leido = productoSchema.safeParse({ ...producto, precio: -1 });
+    expect(leido.success).toBe(false);
+    if (leido.success) return;
+    expect(leido.error.issues[0]?.message).toBe('el monto no puede ser negativo');
+  });
+
+  it('y un grupo mal armado también', () => {
+    const leido = grupoDeVariantesSchema.safeParse(grupo(GRUPO_TAM, { max: 0 }));
+    expect(leido.success).toBe(false);
+    if (leido.success) return;
+    expect(leido.error.issues[0]?.message).toBe('se tiene que poder elegir al menos una');
   });
 });

@@ -130,7 +130,8 @@ export {
   productoSchema,
   rutaDeFotoSchema,
   seMuestraLaCategoria,
-  varianteSchema
+  varianteSchema,
+  yaHayUnGrupoLlamado
 } from './schemas/catalogo.js';
 export type {
   Categoria,

@@ -277,9 +277,11 @@ export const grupoDeVariantesSchema = z
     productoId: idSchema,
     nombre: nombreSchema,
     /** 0 = se puede saltar. 1 o mas = hay que elegir. */
-    min: z.int().nonnegative(),
+    min: z.int('cuántas hay que elegir va en números').nonnegative('no puede ser negativo'),
     /** Cuantas se pueden elegir a la vez. Nunca menos de una. */
-    max: z.int().positive(),
+    max: z
+      .int('cuántas se pueden elegir va en números')
+      .positive('se tiene que poder elegir al menos una'),
     eliminado: z.boolean()
   })
   .refine((g) => g.min <= g.max, {
@@ -287,12 +289,38 @@ export const grupoDeVariantesSchema = z
     path: ['min']
   });
 
+/**
+ * SI UN GRUPO YA EXISTE CON ESE NOMBRE.
+ *
+ * Dos grupos "Tamaño" en el mismo producto no son una configuración rara: son
+ * un error. Al tomar orden aparecen como dos preguntas idénticas y las dos
+ * obligatorias, así que el producto no se puede agregar sin contestar el mismo
+ * tamaño dos veces.
+ *
+ * Pasó de verdad tocando dos veces "Agregar tamaños". Se compara sin tildes y
+ * sin mayúsculas porque "Tamaño" y "tamaño" son el mismo grupo para quien mira
+ * la pantalla.
+ */
+export function yaHayUnGrupoLlamado(
+  grupos: readonly GrupoDeVariantes[],
+  productoId: string,
+  nombre: string
+): boolean {
+  const igual = nombre.trim().toLocaleLowerCase('es');
+  return grupos.some(
+    (g) =>
+      g.productoId === productoId &&
+      !g.eliminado &&
+      g.nombre.trim().toLocaleLowerCase('es') === igual
+  );
+}
+
 export const varianteSchema = z.object({
   id: idSchema,
   grupoId: idSchema,
   nombre: nombreSchema,
   /** Lo que le suma —o le resta— al precio de la unidad. */
-  delta: z.int(),
+  delta: z.int('lo que suma va en números enteros de colones'),
   eliminado: z.boolean()
 });
 

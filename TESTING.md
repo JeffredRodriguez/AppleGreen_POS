@@ -273,7 +273,7 @@ Todo `.ts` de feature que no sea React. Ejemplos concretos:
 | `cash/expected.ts` | `expected = apertura + ventas_en_efectivo + Σ movimientos`, **para mostrar** mientras el turno está abierto; el que se guarda lo calcula `close_shift` |
 | `reports/dateRange.ts` | Rangos preestablecidos (hoy, ayer, semana, mes) sobre día de negocio |
 | `reports/grouping.ts` | Agrupación por producto, categoría, empleado |
-| `products/catalogo.ts` | Qué se ve y en qué orden; **el precio que alguien teclea** —"1.500" son mil quinientos colones, no uno y medio: el punto es separador de miles— y los productos huérfanos, que existen y no salen en ninguna lista |
+| `products/catalogo.ts` | Qué se ve y en qué orden; **el precio que alguien teclea** —"1.500" son mil quinientos colones, no uno y medio: el punto es separador de miles—, el delta de una variante, que SÍ puede ser negativo (`precioDesdeTexto` convertiría −200 en 200 sin decir nada), y los productos huérfanos, que existen y no salen en ninguna lista |
 | `products/recorte.ts` | El área de la foto que se recorta. Nunca se sale de la imagen: un encuadre corrido mete una franja del fondo adentro de la tarjeta. Y los escalones de calidad: que el bucle **termine** y que no baje del piso |
 | `imagenes/almacen.ts` | Qué fotos sobran en el bucket, qué llave puede convertirse en un nombre de archivo, y qué es un webp de verdad. Las tres pueden hacer daño: una borra, otra escribe en el disco, la tercera es lo único que separa un webp de cualquier cosa con su etiqueta |
 | `reports/series.ts` | Series temporales con días vacíos rellenados |
@@ -555,6 +555,20 @@ identidad del arqueo y el par de esta orden.)*
 
 **El último parece de más y no lo es.** La fila de rastro de una orden nueva la escribe
 `create_order` del lado del servidor; una local llegaría duplicada al bajar.
+
+### Lo que la pantalla frena antes de escribir (§5.22, §5.23)
+
+```
+✓ dos grupos con el mismo nombre en un producto se reconocen, sin tildes ni mayúsculas
+✓ uno borrado no cuenta: su nombre se puede volver a usar
+✓ el de otro producto tampoco
+✓ un precio inválido se explica EN ESPAÑOL, no con el mensaje de fábrica de Zod
+✓ y un grupo mal armado también
+```
+
+**Los dos últimos parecen cosméticos y no lo son.** *"Too small: expected number to be >=0"*
+llegaba tal cual a la pantalla de productos cuando alguien escribía una letra en el precio. Un
+mensaje que no está en el idioma de quien lo lee no es un mensaje.
 
 ### El catálogo (§5.21)
 
