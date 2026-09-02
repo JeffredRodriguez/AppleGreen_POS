@@ -31,9 +31,11 @@ describe('la lista cerrada', () => {
     expect(esConsultaConocida('constructor')).toBe(false);
   });
 
-  it('reconoce las dos que existen', () => {
+  it('reconoce las cuatro que existen', () => {
     expect(esConsultaConocida('categorias')).toBe(true);
     expect(esConsultaConocida('productos')).toBe(true);
+    expect(esConsultaConocida('gruposDeVariantes')).toBe(true);
+    expect(esConsultaConocida('variantes')).toBe(true);
   });
 
   /**
@@ -90,5 +92,43 @@ describe('leer las filas', () => {
 
   it('una lista vacia no es un error', () => {
     expect(leerFilas(CONSULTAS.categorias, [])).toEqual([]);
+  });
+});
+
+describe('las variantes', () => {
+  const grupo = {
+    id: ID,
+    product_id: OTRO,
+    name: 'Tamaño',
+    min: 1,
+    max: 1,
+    deleted_at: null
+  };
+
+  it('un grupo llega como dominio, con su borrado traducido', () => {
+    const [leido] = leerFilas(CONSULTAS.gruposDeVariantes, [
+      { ...grupo, deleted_at: '2026-09-02T10:00:00.000Z' }
+    ]) as { nombre: string; eliminado: boolean }[];
+
+    expect(leido?.nombre).toBe('Tamaño');
+    expect(leido?.eliminado).toBe(true);
+  });
+
+  /** "Sin queso −200" baja el precio de esa unidad: el delta viaja negativo. */
+  it('una variante conserva su delta negativo', () => {
+    const [leida] = leerFilas(CONSULTAS.variantes, [
+      { id: ID, group_id: OTRO, name: 'Sin queso', price_delta: -200, deleted_at: null }
+    ]) as { delta: number }[];
+
+    expect(leida?.delta).toBe(-200);
+  });
+
+  /**
+   * `min` y `max` son nombres de funcion de agregacion: sin comillas, un motor
+   * puede tomarlos como tales adentro de la lista de columnas.
+   */
+  it('min y max van entrecomillados', () => {
+    expect(CONSULTAS.gruposDeVariantes.sql).toContain('"min"');
+    expect(CONSULTAS.gruposDeVariantes.sql).toContain('"max"');
   });
 });

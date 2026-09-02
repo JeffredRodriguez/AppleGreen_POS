@@ -322,6 +322,42 @@ export function aplicarDescuento(
   };
 }
 
+/**
+ * EL 2x1, CALCULADO.
+ *
+ * Es la promocion que el negocio usa de verdad y era la que peor quedaba: la
+ * pantalla ofrecia un motivo llamado "2x1" pero el monto lo tenia que sacar la
+ * persona a mano —el precio de la unidad, por cuantos pares hay en la linea— y
+ * escribirlo. Una cuenta mental arriba de un mostrador con gente esperando es
+ * una cuenta que sale mal.
+ *
+ * Dos por uno significa que de cada DOS unidades se cobra una, asi que el
+ * descuento son `piso(cantidad / 2)` unidades regaladas. Tres cafes con 2x1
+ * pagan dos: se regala una sola, no una y media.
+ *
+ * Lo que se regala es `precioDeUnaUnidad` —el precio CON las variantes puestas
+ * (README 5.16)— y no el precio de lista: si el cliente pidio dos grandes, lo
+ * que no se cobra es un grande.
+ *
+ * Devuelve `null` cuando no hay par que regalar, para que la pantalla pueda
+ * apagar el boton en vez de dejar aplicar un descuento de cero.
+ */
+export function descuentoDe2x1(carrito: Carrito, lineaId: string): DescuentoAAplicar | null {
+  const linea = carrito.lineas.find((l) => l.id === lineaId);
+  if (linea === undefined || linea.cantidad < 2) return null;
+
+  return {
+    lineaId,
+    kind: 'amount',
+    value: Math.floor(linea.cantidad / 2) * precioDeUnaUnidad(linea),
+    reason: '2x1'
+  };
+}
+
+/** Las lineas que tienen al menos un par: las unicas donde el 2x1 significa algo. */
+export const lineasCon2x1 = (carrito: Carrito): LineaDelCarrito[] =>
+  carrito.lineas.filter((l) => l.cantidad >= 2);
+
 export function quitarDescuento(carrito: Carrito, descuentoId: string): Carrito {
   return { ...carrito, descuentos: carrito.descuentos.filter((d) => d.id !== descuentoId) };
 }

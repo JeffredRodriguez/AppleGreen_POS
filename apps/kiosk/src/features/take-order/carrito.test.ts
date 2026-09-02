@@ -5,7 +5,9 @@ import {
   baseDelDescuento,
   cambiarCantidad,
   carritoVacio,
+  descuentoDe2x1,
   esLaMismaLinea,
+  lineasCon2x1,
   loQueFaltaPagar,
   montoDelDescuento,
   quitar,
@@ -346,5 +348,82 @@ describe('cobrar', () => {
 
   it('pagar de mas da negativo, que es distinto de estar saldado', () => {
     expect(loQueFaltaPagar(carrito, [5000])).toBe(-2000);
+  });
+});
+
+describe('el 2x1', () => {
+  const nuevo = contador();
+
+  /**
+   * DE CADA DOS SE COBRA UNA. El monto lo calcula el sistema: era la cuenta
+   * que la persona tenia que hacer de cabeza arriba del mostrador, y por eso
+   * la pantalla de descuentos no se podia usar.
+   */
+  it('con dos unidades se regala una', () => {
+    const carrito = agregar(carritoVacio(), { ...cafe, cantidad: 2 }, nuevo);
+    const linea = carrito.lineas[0]?.id as string;
+
+    expect(descuentoDe2x1(carrito, linea)).toEqual({
+      lineaId: linea,
+      kind: 'amount',
+      value: 1500,
+      reason: '2x1'
+    });
+  });
+
+  /** Tres pagan dos: se regala UNA, no una y media. */
+  it('con tres unidades se regala una sola', () => {
+    const carrito = agregar(carritoVacio(), { ...cafe, cantidad: 3 }, nuevo);
+    const linea = carrito.lineas[0]?.id as string;
+    expect(descuentoDe2x1(carrito, linea)?.value).toBe(1500);
+  });
+
+  it('con cuatro se regalan dos', () => {
+    const carrito = agregar(carritoVacio(), { ...cafe, cantidad: 4 }, nuevo);
+    const linea = carrito.lineas[0]?.id as string;
+    expect(descuentoDe2x1(carrito, linea)?.value).toBe(3000);
+  });
+
+  /**
+   * Lo que se regala es lo que ESA unidad costaba, con sus variantes puestas:
+   * si pidio dos grandes, lo que no se cobra es un grande (README 5.16).
+   */
+  it('lo que se regala trae las variantes puestas', () => {
+    const carrito = agregar(
+      carritoVacio(),
+      { ...cafe, variantes: [grande], cantidad: 2 },
+      nuevo
+    );
+    const linea = carrito.lineas[0]?.id as string;
+    expect(descuentoDe2x1(carrito, linea)?.value).toBe(2000);
+  });
+
+  it('con una sola unidad no hay 2x1', () => {
+    const carrito = agregar(carritoVacio(), cafe, nuevo);
+    expect(descuentoDe2x1(carrito, carrito.lineas[0]?.id as string)).toBe(null);
+  });
+
+  it('sobre una linea que no esta tampoco', () => {
+    const carrito = agregar(carritoVacio(), { ...cafe, cantidad: 2 }, nuevo);
+    expect(descuentoDe2x1(carrito, '01930000-9999-7000-8000-000000000000')).toBe(null);
+  });
+
+  it('aplicado, baja el total en el precio de una unidad', () => {
+    const carrito = agregar(carritoVacio(), { ...cafe, cantidad: 2 }, nuevo);
+    const que = descuentoDe2x1(carrito, carrito.lineas[0]?.id as string);
+    if (que === null) throw new Error('deberia haber 2x1');
+
+    const r = aplicarDescuento(carrito, que, contador());
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(totales(r.carrito).total).toBe(1500);
+  });
+
+  it('las lineas con par son las unicas que lo ofrecen', () => {
+    const carrito = con(
+      (c) => agregar(c, { ...cafe, cantidad: 2 }, nuevo),
+      (c) => agregar(c, casado, nuevo)
+    );
+    expect(lineasCon2x1(carrito).map((l) => l.nombre)).toEqual(['Café']);
   });
 });

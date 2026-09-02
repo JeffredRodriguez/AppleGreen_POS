@@ -23,12 +23,14 @@
  */
 import type { ZodType } from 'zod';
 import {
+  cambioDeEstadoPayloadSchema,
   cashMovementPayloadSchema,
   closeShiftPayloadSchema,
   createOrderPayloadSchema,
   openShiftPayloadSchema
 } from '@agk/core';
 import type {
+  CambioDeEstadoPayload,
   CashMovementPayload,
   CloseShiftPayload,
   CreateOrderPayload,
@@ -62,13 +64,18 @@ const esDeDinero = (tabla: string): boolean =>
   (TABLAS_DE_DINERO as readonly string[]).includes(tabla);
 
 /**
- * LAS CUATRO PUERTAS A LAS TABLAS DE DINERO.
+ * LAS CINCO PUERTAS A LAS TABLAS DE DINERO.
  *
  * Una por operacion y no una generica, porque cada una tiene su invariante y
  * su idempotencia. Todas devuelven `alreadyExisted` ante un reenvio, que el
  * cliente trata como exito (lista corta n.o 9).
  */
-export type FuncionRpc = 'create_order' | 'open_shift' | 'close_shift' | 'add_cash_movement';
+export type FuncionRpc =
+  | 'create_order'
+  | 'change_order_status'
+  | 'open_shift'
+  | 'close_shift'
+  | 'add_cash_movement';
 
 /**
  * Lo que sale de agrupar: llamadas listas para hacer.
@@ -85,6 +92,13 @@ export type Trabajo =
       tabla: 'orders';
       id: string;
       payload: CreateOrderPayload;
+    }
+  | {
+      tipo: 'rpc';
+      funcion: 'change_order_status';
+      tabla: 'orders';
+      id: string;
+      payload: CambioDeEstadoPayload;
     }
   | {
       tipo: 'rpc';
@@ -199,6 +213,21 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
   const lineas = new Map<string, Record<string, unknown>[]>();
   const pagos = new Map<string, Record<string, unknown>[]>();
   const descuentos = new Map<string, Record<string, unknown>[]>();
+
+  /*
+   * UN CAMBIO DE ESTADO LLEGA EN TRES FILAS, no en una.
+   *
+   *   el rastro       INSERT en order_status_history   (su id ES la idempotencia)
+   *   el parche       UPDATE de orders                 (trae el motivo al anular)
+   *   la devolucion   INSERT en cash_movements payout  (solo si se pago en efectivo)
+   *
+   * Se juntan y se arma UNA llamada a `change_order_status`. Subirlas por
+   * separado seria tres llamadas que se pueden cortar entre medio: una orden
+   * anulada sin devolver la plata, o la plata devuelta dos veces.
+   */
+  const rastros = new Map<string, Record<string, unknown>>();
+  const parches = new Map<string, Record<string, unknown>>();
+  const devoluciones = new Map<string, Record<string, unknown>>();
 
   const agregar = (
     donde: Map<string, Record<string, unknown>[]>,
@@ -334,6 +363,21 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
     }
 
     if (table === 'cash_movements') {
+      /*
+       * LA DEVOLUCION DE UNA ANULACION NO ES UN MOVIMIENTO SUELTO.
+       *
+       * Un `payout` con `order_id` lo escribe la anulacion, y quien lo sube es
+       * `change_order_status` — que lo hace en la MISMA transaccion en que
+       * anula. Mandarlo aparte por `add_cash_movement` dejaria el caso de la
+       * plata devuelta con la orden todavia cobrada.
+       *
+       * Se aparta y se decide al final: si en esta tanda no vino ninguna
+       * anulacion para esa orden, sigue por su camino de siempre.
+       */
+      if (op === 'PUT' && leer(d, 'kind') === 'payout' && leer(d, 'order_id') != null) {
+        devoluciones.set(texto(leer(d, 'order_id')), { ...d, id });
+        continue;
+      }
       if (op !== 'PUT') {
         rechazos.push({
           operacion,
@@ -377,8 +421,35 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
     }
 
     // --- Y las ordenes, que si se agrupan ---------------------------------
-    // Una orden no se borra ni se parchea desde la cola: se anula, y eso es
-    // otra operacion con su propia clave de idempotencia (README 5.12 y 5.17).
+    /*
+     * EL UNICO PATCH QUE SE ACEPTA EN UNA TABLA DE DINERO: el estado de una
+     * orden. Y solo esas tres columnas.
+     *
+     * Cualquier otra —el total, la fecha, el empleado— es una venta reescrita
+     * despues de cobrada, que es exactamente lo que "las tablas de dinero solo
+     * se escriben por RPC" existe para impedir. El estado se deja pasar porque
+     * tiene su propio RPC, con su tabla de transiciones y su rastro.
+     */
+    if (op === 'PATCH' && table === 'orders') {
+      const columnas = Object.keys(d).filter((c) => c !== 'id');
+      const permitidas = ['status', 'cancelled_by', 'cancel_reason'];
+      const deMas = columnas.filter((c) => !permitidas.includes(c));
+      if (deMas.length > 0 || columnas.length === 0) {
+        rechazos.push({
+          operacion,
+          motivo:
+            deMas.length > 0
+              ? `PATCH sobre orders toca ${deMas.join(', ')}: una venta cobrada no se reescribe`
+              : 'PATCH sobre orders sin ninguna columna'
+        });
+        continue;
+      }
+      parches.set(id, { ...d, id });
+      continue;
+    }
+
+    // Una orden no se borra: se anula, y eso es otra operacion con su propia
+    // clave de idempotencia (README 5.12 y 5.17).
     if (op !== 'PUT') {
       rechazos.push({
         operacion,
@@ -401,19 +472,100 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
         agregar(descuentos, texto(leer(d, 'order_id')), { ...d, id });
         break;
       default:
-        // Solo queda order_status_history. Avanzar y anular son operaciones
-        // aparte, cada una con su clave de idempotencia (README 5.17), y
-        // llegan con el tablero de ordenes en F4. Hasta entonces se rechaza en
-        // vez de subirse mal, porque subirla mal es dinero escrito a medias.
-        //
-        // OJO PARA F4: la orden escrita en local NO tiene que incluir su fila
-        // de order_status_history — create_order la escribe del lado del
-        // servidor. Una local se rechazaria aca y ademas llegaria duplicada al
-        // bajar.
-        rechazos.push({
-          operacion,
-          motivo: `${table} todavia no tiene su RPC: no se sube por CRUD`
-        });
+        /*
+         * order_status_history. Su id ES la clave de idempotencia del cambio
+         * (README 5.17): en un UPDATE no nace ningun id nuevo, y sin uno el
+         * reintento de una anulacion devolveria la plata dos veces.
+         *
+         * OJO: la orden RECIEN CREADA no lleva fila de rastro. Esa la escribe
+         * `create_order` del lado del servidor; una local llegaria duplicada
+         * al bajar. Lo cuida un test.
+         */
+        rastros.set(texto(leer(d, 'order_id')), { ...d, id });
+    }
+  }
+
+  // --- Los cambios de estado --------------------------------------------------
+  for (const [ordenId, rastro] of rastros) {
+    // Una orden nueva no lleva rastro local: lo escribe `create_order` del otro
+    // lado. Si vinieran los dos, la fila llegaria duplicada al bajar.
+    if (cabeceras.has(ordenId)) {
+      rechazos.push({
+        operacion: { op: 'PUT', table: 'order_status_history', id: texto(rastro['id']), opData: rastro },
+        motivo: 'una orden recien creada no escribe su propio rastro: lo hace create_order'
+      });
+      continue;
+    }
+
+    const parche = parches.get(ordenId);
+    const devolucion = devoluciones.get(ordenId);
+    const estado = leer(rastro, 'status');
+
+    const cambio = leerPayload(
+      cambioDeEstadoPayloadSchema,
+      {
+        id: texto(rastro['id']),
+        orderId: ordenId,
+        status: estado,
+        changedAt: texto(leer(rastro, 'changed_at')),
+        ...(parche === undefined || leer(parche, 'cancel_reason') == null
+          ? {}
+          : { reason: texto(leer(parche, 'cancel_reason')) }),
+        ...(devolucion === undefined ? {} : { payoutId: texto(devolucion['id']) })
+      },
+      { op: 'PUT', table: 'order_status_history', id: texto(rastro['id']), opData: rastro },
+      'el cambio de estado no cumple su contrato',
+      rechazos
+    );
+
+    if (cambio !== null) {
+      trabajos.push({
+        tipo: 'rpc',
+        funcion: 'change_order_status',
+        tabla: 'orders',
+        id: ordenId,
+        payload: cambio
+      });
+    }
+    parches.delete(ordenId);
+    devoluciones.delete(ordenId);
+  }
+
+  // Un parche de estado SIN su fila de rastro es un cambio sin idempotencia: el
+  // reintento no tendria como saber que ya paso.
+  for (const [ordenId, parche] of parches) {
+    rechazos.push({
+      operacion: { op: 'PATCH', table: 'orders', id: ordenId, opData: parche },
+      motivo: 'un cambio de estado sin su fila de order_status_history no se puede reintentar'
+    });
+  }
+
+  // Y una devolucion cuya anulacion no vino en esta tanda vuelve a su camino de
+  // siempre: es un movimiento de caja como cualquier otro.
+  for (const [, devolucion] of devoluciones) {
+    const movimiento = leerPayload(
+      cashMovementPayloadSchema,
+      {
+        id: texto(devolucion['id']),
+        shiftId: texto(leer(devolucion, 'shift_id')),
+        kind: leer(devolucion, 'kind'),
+        amount: entero(leer(devolucion, 'amount')),
+        reason: texto(leer(devolucion, 'reason')),
+        orderId: texto(leer(devolucion, 'order_id')),
+        createdAt: texto(leer(devolucion, 'created_at'))
+      },
+      { op: 'PUT', table: 'cash_movements', id: texto(devolucion['id']), opData: devolucion },
+      'el movimiento de caja no cumple su contrato',
+      rechazos
+    );
+    if (movimiento !== null) {
+      trabajos.push({
+        tipo: 'rpc',
+        funcion: 'add_cash_movement',
+        tabla: 'cash_movements',
+        id: texto(devolucion['id']),
+        payload: movimiento
+      });
     }
   }
 

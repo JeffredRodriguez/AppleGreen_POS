@@ -30,14 +30,30 @@
 import { z } from 'zod';
 import {
   armarTicket,
+  canTransition,
   categoriaSchema,
   columnasDeCategoria,
+  columnasDeGrupo,
   columnasDeProducto,
+  columnasDeVariante,
   createOrderPayloadSchema,
+  grupoDeVariantesSchema,
   nuevaOrdenSchema,
-  productoSchema
+  numeroVisible,
+  productoSchema,
+  uuidV7,
+  varianteSchema
 } from '@agk/core';
-import type { Categoria, CreateOrderPayload, NuevaOrden, PaperWidth, Producto } from '@agk/core';
+import type {
+  Categoria,
+  CreateOrderPayload,
+  GrupoDeVariantes,
+  NuevaOrden,
+  PaperWidth,
+  Producto,
+  TicketDocument,
+  Variante
+} from '@agk/core';
 import { idSchema } from '@agk/core';
 
 /**
@@ -72,12 +88,36 @@ export const escrituraSchema = z.discriminatedUnion('nombre', [
   z.object({ nombre: z.literal('restaurarProducto'), id: idSchema }),
   z.object({ nombre: z.literal('eliminarCategoria'), id: idSchema }),
   z.object({ nombre: z.literal('restaurarCategoria'), id: idSchema }),
-  z.object({ nombre: z.literal('crearOrden'), orden: nuevaOrdenSchema })
+  z.object({ nombre: z.literal('guardarGrupo'), grupo: grupoDeVariantesSchema }),
+  z.object({ nombre: z.literal('eliminarGrupo'), id: idSchema }),
+  z.object({ nombre: z.literal('guardarVariante'), variante: varianteSchema }),
+  z.object({ nombre: z.literal('eliminarVariante'), id: idSchema }),
+  z.object({ nombre: z.literal('crearOrden'), orden: nuevaOrdenSchema }),
+  z.object({
+    nombre: z.literal('cambiarEstado'),
+    id: idSchema,
+    /** `pending` no es un destino: una orden nace ahi (README 5.20). */
+    estado: z.enum(['preparing', 'ready', 'cancelled']),
+    motivo: z.string().trim().min(1).max(200).optional()
+  })
 ]);
 
 export type Escritura = z.infer<typeof escrituraSchema>;
 
-export type ResultadoEscritura = { ok: true; id?: string } | { ok: false; motivo: string };
+export type ResultadoEscritura =
+  | {
+      ok: true;
+      id?: string;
+      numero?: string;
+      /**
+       * EL TICKET RECIEN ARMADO, para que el proceso principal lo mande a la
+       * cola de impresion. Viaja de vuelta en vez de imprimirse aca porque
+       * `escrituras.ts` no conoce Electron a proposito: recibe una base con
+       * tres funciones y por eso se puede probar sin levantar nada.
+       */
+      ticket?: TicketDocument;
+    }
+  | { ok: false; motivo: string };
 
 /**
  * LO QUE LA PANTALLA NO PUEDE SABER, y por eso se le pasa a `aplicar` desde
@@ -92,6 +132,8 @@ export interface ContextoDeOrden {
   deviceId: string;
   employeeId: string;
   employeeName: string;
+  /** Para la matriz de permisos: anular pasa por ella (README 5.8). */
+  employeeRole: string;
   /** Ya calculado con el reloj CORREGIDO (README 5.5). */
   businessDay: string;
   createdAt: string;
@@ -226,6 +268,11 @@ export async function aplicar(
         return { ok: false, motivo: 'No se pudo saber quién está cobrando.' };
       }
       return crearOrden(db, escritura.orden, contexto);
+    case 'cambiarEstado':
+      if (contexto === undefined) {
+        return { ok: false, motivo: 'No se pudo saber quién está en la caja.' };
+      }
+      return cambiarEstado(db, escritura, contexto, ahora);
     case 'guardarCategoria':
       return guardarCategoria(db, escritura.categoria);
     case 'guardarProducto':
@@ -240,6 +287,14 @@ export async function aplicar(
       return eliminarCategoria(db, escritura.id, ahora);
     case 'restaurarCategoria':
       return revivir(db, 'categories', escritura.id);
+    case 'guardarGrupo':
+      return guardarGrupo(db, escritura.grupo);
+    case 'eliminarGrupo':
+      return apagarVariante(db, 'variant_groups', escritura.id, ahora);
+    case 'guardarVariante':
+      return guardarVariante(db, escritura.variante);
+    case 'eliminarVariante':
+      return apagarVariante(db, 'variants', escritura.id, ahora);
   }
 }
 
@@ -317,6 +372,78 @@ async function revivir(
 ): Promise<ResultadoEscritura> {
   await db.writeTransaction(async (tx) => {
     await tx.execute(`UPDATE ${tabla} SET is_active = 1, deleted_at = NULL WHERE id = ?`, [id]);
+  });
+  return { ok: true };
+}
+
+/* --------------------------------------------------------------------------
+   LAS VARIANTES: TAMAÑOS Y AGREGADOS.
+   -------------------------------------------------------------------------- */
+
+/**
+ * Un grupo de variantes. El producto tiene que existir y no estar borrado.
+ *
+ * Es la misma revision que hace `guardarProducto` con la categoria, por la
+ * misma razon: la clave foranea de Postgres lo frenaria, pero recien al SUBIR
+ * —o sea en el buzon, horas despues—. Aca se puede decir que paso mientras la
+ * persona todavia esta mirando el formulario.
+ */
+async function guardarGrupo(db: BaseEscribible, g: GrupoDeVariantes): Promise<ResultadoEscritura> {
+  return db.writeTransaction(async (tx) => {
+    const producto = await tx.getAll<{ deleted_at: string | null }>(
+      'SELECT deleted_at FROM products WHERE id = ?',
+      [g.productoId]
+    );
+    if (producto.length === 0) {
+      return { ok: false as const, motivo: 'Ese producto ya no existe.' };
+    }
+    if (producto[0]?.deleted_at != null) {
+      return { ok: false as const, motivo: 'Ese producto está borrado.' };
+    }
+
+    await guardar(tx, 'variant_groups', g.id, columnasDeGrupo(g));
+    return { ok: true as const };
+  });
+}
+
+async function guardarVariante(db: BaseEscribible, v: Variante): Promise<ResultadoEscritura> {
+  return db.writeTransaction(async (tx) => {
+    const grupo = await tx.getAll<{ deleted_at: string | null }>(
+      'SELECT deleted_at FROM variant_groups WHERE id = ?',
+      [v.grupoId]
+    );
+    if (grupo.length === 0) {
+      return { ok: false as const, motivo: 'Ese grupo ya no existe.' };
+    }
+    if (grupo[0]?.deleted_at != null) {
+      return { ok: false as const, motivo: 'Ese grupo está borrado.' };
+    }
+
+    await guardar(tx, 'variants', v.id, columnasDeVariante(v));
+    return { ok: true as const };
+  });
+}
+
+/**
+ * El borrado suave de una variante o de un grupo: UNA sola columna.
+ *
+ * No es `apagar`: alla `is_active` y `deleted_at` se escriben juntas porque en
+ * products son dos cosas distintas —"se acabo hoy" y "ya no se vende"—. Una
+ * variante no se acaba: o esta en la carta o no esta.
+ *
+ * Borrar un grupo NO borra sus variantes, y no hace falta: `gruposDelProducto`
+ * ya no lo pregunta, asi que sus variantes quedan inalcanzables. Marcarlas una
+ * por una serian N operaciones mas en la cola para el mismo resultado, y cada
+ * una es un elemento que puede terminar en el buzon.
+ */
+async function apagarVariante(
+  db: BaseEscribible,
+  tabla: 'variant_groups' | 'variants',
+  id: string,
+  ahora: string
+): Promise<ResultadoEscritura> {
+  await db.writeTransaction(async (tx) => {
+    await tx.execute(`UPDATE ${tabla} SET deleted_at = ? WHERE id = ?`, [ahora, id]);
   });
   return { ok: true };
 }
@@ -430,7 +557,21 @@ async function crearOrden(
     const yaEsta = await tx.getAll<{ id: string }>('SELECT id FROM orders WHERE id = ?', [
       nueva.id
     ]);
-    if (yaEsta.length > 0) return { ok: true as const, id: nueva.id };
+    if (yaEsta.length > 0) {
+      // Ya estaba: se devuelve el numero que YA tiene, no uno nuevo. Un
+      // reintento tiene que poder repetir el mismo numero en voz alta.
+      const suyo = await tx.getAll<{ seq: number }>('SELECT seq FROM orders WHERE id = ?', [
+        nueva.id
+      ]);
+      const seqViejo = suyo[0]?.seq;
+      return {
+        ok: true as const,
+        id: nueva.id,
+        ...(typeof seqViejo === 'number'
+          ? { numero: numeroVisible(contexto.deviceId, seqViejo) }
+          : {})
+      };
+    }
 
     const seq = await siguienteSeq(tx, contexto.deviceId, contexto.businessDay);
     const shiftId = await turnoAbierto(tx);
@@ -485,17 +626,18 @@ async function crearOrden(
 
     // El ticket se arma con la orden YA cuadrada y con el numero ya asignado.
     const nombres = Object.fromEntries(nueva.items.map((i) => [i.id, i.nombre]));
+    const ticket = armarTicket(conTotal as CreateOrderPayload, {
+      numero: numeroVisible(contexto.deviceId, seq),
+      empleado: contexto.employeeName,
+      negocio: contexto.negocio,
+      ...(contexto.local === undefined ? {} : { local: contexto.local }),
+      nombresPorLinea: nombres,
+      paperWidth: contexto.paperWidth,
+      ...(contexto.pie === undefined ? {} : { pie: contexto.pie })
+    });
     const orden: CreateOrderPayload = {
       ...conTotal,
-      ticketDocument: armarTicket(conTotal as CreateOrderPayload, {
-        numero: `${contexto.deviceId}-${String(seq).padStart(3, '0')}`,
-        empleado: contexto.employeeName,
-        negocio: contexto.negocio,
-        ...(contexto.local === undefined ? {} : { local: contexto.local }),
-        nombresPorLinea: nombres,
-        paperWidth: contexto.paperWidth,
-        ...(contexto.pie === undefined ? {} : { pie: contexto.pie })
-      }) as unknown as Record<string, unknown>
+      ticketDocument: ticket as unknown as Record<string, unknown>
     };
 
     // EL MISMO schema que valida el RPC, corriendo ANTES de escribir nada. Una
@@ -512,7 +654,12 @@ async function crearOrden(
     }
 
     await escribirLaOrden(tx, leida.data);
-    return { ok: true as const, id: nueva.id };
+    return {
+      ok: true as const,
+      id: nueva.id,
+      numero: numeroVisible(contexto.deviceId, seq),
+      ticket
+    };
   });
 }
 
@@ -603,3 +750,138 @@ async function escribirLaOrden(tx: Transaccion, orden: CreateOrderPayload): Prom
     );
   }
 }
+
+/* ==========================================================================
+   AVANZAR Y ANULAR: TRES FILAS QUE SON UNA SOLA OPERACION.
+
+   README 5.12 y 5.20. Se escribe en la replica y `agrupar` las rearma en una
+   llamada a `change_order_status`:
+
+     el rastro       INSERT en order_status_history   (su id ES la idempotencia)
+     el parche       UPDATE de orders                 (el estado, y el motivo)
+     la devolucion   INSERT en cash_movements payout  (solo si se pago efectivo)
+
+   Las tres en la MISMA transaccion, por lo mismo que la orden entera: una
+   anulacion a medias es una orden anulada con la plata todavia cobrada, o al
+   reves.
+   ========================================================================== */
+
+async function cambiarEstado(
+  db: BaseEscribible,
+  que: { id: string; estado: 'preparing' | 'ready' | 'cancelled'; motivo?: string | undefined },
+  contexto: ContextoDeOrden,
+  ahora: string
+): Promise<ResultadoEscritura> {
+  return db.writeTransaction(async (tx) => {
+    const filas = await tx.getAll<{ status: string; total: number }>(
+      'SELECT status, total FROM orders WHERE id = ?',
+      [que.id]
+    );
+    const orden = filas[0];
+    if (orden === undefined) return { ok: false as const, motivo: 'Esa orden ya no está.' };
+
+    /*
+     * LA MISMA PUERTA QUE EL SERVIDOR. `canTransition` es la tabla del README
+     * 5.20 y su espejo vive en el RPC. Comprobarlo aca no es redundante: sin
+     * esto, tocar "Anular" dos veces encola dos anulaciones, la segunda la
+     * rechaza el servidor, y el rechazo aparece en el buzon a las once de la
+     * noche en vez de en la pantalla, ahora.
+     */
+    if (!canTransition(orden.status, que.estado, contexto.employeeRole)) {
+      return {
+        ok: false as const,
+        motivo:
+          orden.status === que.estado
+            ? 'Esa orden ya está así.'
+            : `Una orden ${enPalabras(orden.status)} no puede pasar a ${enPalabras(que.estado)}.`
+      };
+    }
+
+    if (que.estado !== 'cancelled') {
+      await tx.execute('UPDATE orders SET status = ? WHERE id = ?', [que.estado, que.id]);
+      await rastrear(tx, que.id, que.estado, contexto, ahora);
+      return { ok: true as const, id: que.id };
+    }
+
+    const motivo = (que.motivo ?? '').trim();
+    if (motivo === '') {
+      return { ok: false as const, motivo: 'Una anulación sin motivo no deja rastro.' };
+    }
+
+    /*
+     * EL EFECTIVO QUE SALE DEL CAJON. Solo el efectivo: un SINPE devuelto no
+     * sale de la caja, y anotarlo descuadraria el arqueo por el monto de la
+     * devolucion (README 5.12).
+     */
+    const enEfectivo = await tx.getAll<{ suma: number | null }>(
+      "SELECT sum(amount) AS suma FROM order_payments WHERE order_id = ? AND method = 'cash'",
+      [que.id]
+    );
+    const efectivo = enEfectivo[0]?.suma ?? 0;
+
+    if (efectivo > 0) {
+      const turno = await turnoAbierto(tx);
+      if (turno === null) {
+        // Se dice ACA, con la persona mirando, en vez de dejar que lo rechace
+        // el servidor: "el dinero que sale de la caja siempre deja rastro" no
+        // admite un caso sin rastro, y sin turno no hay donde anotarlo.
+        return {
+          ok: false as const,
+          motivo: 'Hay efectivo que devolver y la caja está cerrada. Abrila primero.'
+        };
+      }
+      await tx.execute(
+        'INSERT INTO cash_movements (id, shift_id, kind, amount, reason, order_id, created_at) ' +
+          'VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [
+          uuidV7(),
+          turno,
+          'payout',
+          -efectivo,
+          `Devolución por anular la orden: ${motivo}`,
+          que.id,
+          ahora
+        ]
+      );
+    }
+
+    await tx.execute(
+      'UPDATE orders SET status = ?, cancelled_by = ?, cancel_reason = ? WHERE id = ?',
+      ['cancelled', contexto.employeeId, motivo, que.id]
+    );
+    await rastrear(tx, que.id, 'cancelled', contexto, ahora);
+    return { ok: true as const, id: que.id };
+  });
+}
+
+/**
+ * La fila del rastro. Su id ES la clave de idempotencia del cambio (README
+ * 5.17): en un UPDATE no nace ningun id nuevo.
+ *
+ * `changed_by` sale del contexto y no de la pantalla, igual que `applied_by` en
+ * un descuento: un rastro que la pantalla elige se puede escribir a nombre de
+ * otra persona.
+ */
+async function rastrear(
+  tx: Transaccion,
+  ordenId: string,
+  estado: string,
+  contexto: ContextoDeOrden,
+  ahora: string
+): Promise<void> {
+  await tx.execute(
+    'INSERT INTO order_status_history (id, order_id, status, changed_by, changed_at) ' +
+      'VALUES (?, ?, ?, ?, ?)',
+    [uuidV7(), ordenId, estado, contexto.employeeId, ahora]
+  );
+}
+
+/** Los estados, como se dicen en el mostrador. */
+const ESTADOS: Record<string, string> = {
+  pending: 'pendiente',
+  preparing: 'en preparación',
+  ready: 'lista',
+  cancelled: 'anulada'
+};
+
+const enPalabras = (estado: string): string => ESTADOS[estado] ?? estado;

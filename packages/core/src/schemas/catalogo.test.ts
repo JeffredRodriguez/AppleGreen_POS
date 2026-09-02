@@ -5,10 +5,16 @@ import {
   columnasDeProducto,
   estaEnElMenu,
   filaDeCategoriaSchema,
+  filaDeGrupoSchema,
   filaDeProductoSchema,
+  filaDeVarianteSchema,
+  grupoDeVariantesSchema,
+  gruposDelProducto,
+  loQueFaltaElegir,
   productoSchema,
   seMuestraLaCategoria
 } from './catalogo.js';
+import type { GrupoDeVariantes, Variante } from './catalogo.js';
 
 const ID = '01930000-5555-7000-8000-000000000001';
 const OTRO = '01930000-5555-7000-8000-000000000002';
@@ -190,5 +196,149 @@ describe('que se ve al tomar orden', () => {
     });
     expect(leido.eliminado).toBe(true);
     expect(estaEnElMenu(leido)).toBe(false);
+  });
+});
+
+/* ==========================================================================
+   LAS VARIANTES.
+   ========================================================================== */
+
+const GRUPO_TAM = '01930000-6666-7000-8000-000000000001';
+const GRUPO_EXTRA = '01930000-6666-7000-8000-000000000002';
+
+const grupo = (id: string, cambios: Partial<GrupoDeVariantes> = {}): GrupoDeVariantes => ({
+  id,
+  productoId: ID,
+  nombre: 'Tamaño',
+  min: 1,
+  max: 1,
+  eliminado: false,
+  ...cambios
+});
+
+const variante = (id: string, grupoId: string, cambios: Partial<Variante> = {}): Variante => ({
+  id,
+  grupoId,
+  nombre: 'Grande',
+  delta: 500,
+  eliminado: false,
+  ...cambios
+});
+
+describe('el contrato de un grupo', () => {
+  it('un grupo que pide mas de lo que deja elegir se rechaza', () => {
+    const leido = grupoDeVariantesSchema.safeParse(grupo(GRUPO_TAM, { min: 2, max: 1 }));
+    expect(leido.success).toBe(false);
+  });
+
+  it('opcional y de varias es valido: los agregados', () => {
+    expect(grupoDeVariantesSchema.safeParse(grupo(GRUPO_EXTRA, { min: 0, max: 5 })).success).toBe(
+      true
+    );
+  });
+
+  /** "sin queso −200" es una variante legitima y su delta es negativo de verdad. */
+  it('el delta puede ser negativo', () => {
+    const leida = filaDeVarianteSchema.parse({
+      id: GRUPO_TAM,
+      group_id: GRUPO_EXTRA,
+      name: 'Sin queso',
+      price_delta: -200,
+      deleted_at: null
+    });
+    expect(leida.delta).toBe(-200);
+  });
+
+  it('el borrado suave llega marcado desde la replica', () => {
+    const leido = filaDeGrupoSchema.parse({
+      id: GRUPO_TAM,
+      product_id: ID,
+      name: 'Tamaño',
+      min: 1,
+      max: 1,
+      deleted_at: '2026-09-02T10:00:00.000Z'
+    });
+    expect(leido.eliminado).toBe(true);
+  });
+});
+
+describe('las preguntas de un producto', () => {
+  const grupos = [
+    grupo(GRUPO_EXTRA, { nombre: 'Agregados', min: 0, max: 3 }),
+    grupo(GRUPO_TAM, { nombre: 'Tamaño', min: 1, max: 1 })
+  ];
+  const variantes = [
+    variante('01930000-7777-7000-8000-000000000001', GRUPO_TAM, { nombre: 'Grande', delta: 500 }),
+    variante('01930000-7777-7000-8000-000000000002', GRUPO_TAM, { nombre: 'Pequeño', delta: -300 }),
+    variante('01930000-7777-7000-8000-000000000003', GRUPO_EXTRA, { nombre: 'Queso', delta: 400 })
+  ];
+
+  /**
+   * El tamaño se elige antes que los agregados: el agregado se piensa sobre un
+   * plato que ya se decidio. Sale del `min` y no de una columna de orden.
+   */
+  it('lo obligatorio se pregunta primero', () => {
+    const armados = gruposDelProducto(grupos, variantes, ID);
+    expect(armados.map((g) => g.grupo.nombre)).toEqual(['Tamaño', 'Agregados']);
+  });
+
+  it('las variantes salen de la mas barata a la mas cara', () => {
+    const [tamano] = gruposDelProducto(grupos, variantes, ID);
+    expect(tamano?.variantes.map((v) => v.nombre)).toEqual(['Pequeño', 'Grande']);
+  });
+
+  /** Un grupo obligatorio sin respuestas dejaria el producto imposible de agregar. */
+  it('un grupo sin variantes vivas no se pregunta', () => {
+    const armados = gruposDelProducto(
+      grupos,
+      variantes.map((v) => (v.grupoId === GRUPO_EXTRA ? { ...v, eliminado: true } : v)),
+      ID
+    );
+    expect(armados.map((g) => g.grupo.nombre)).toEqual(['Tamaño']);
+  });
+
+  it('un grupo borrado no se pregunta', () => {
+    const armados = gruposDelProducto(
+      grupos.map((g) => (g.id === GRUPO_TAM ? { ...g, eliminado: true } : g)),
+      variantes,
+      ID
+    );
+    expect(armados.map((g) => g.grupo.nombre)).toEqual(['Agregados']);
+  });
+
+  it('los grupos de otro producto no se cuelan', () => {
+    expect(gruposDelProducto(grupos, variantes, OTRO)).toEqual([]);
+  });
+});
+
+describe('que le falta a una eleccion', () => {
+  const armados = [
+    { grupo: grupo(GRUPO_TAM, { nombre: 'Tamaño', min: 1, max: 1 }), variantes: [] },
+    { grupo: grupo(GRUPO_EXTRA, { nombre: 'Agregados', min: 0, max: 2 }), variantes: [] }
+  ];
+
+  it('sin el obligatorio, lo dice con el nombre del grupo', () => {
+    expect(loQueFaltaElegir(armados, [])).toBe('Falta elegir tamaño.');
+  });
+
+  it('con el obligatorio puesto, ya se puede agregar', () => {
+    expect(loQueFaltaElegir(armados, [{ groupId: GRUPO_TAM }])).toBe(null);
+  });
+
+  it('pasarse del maximo se dice con el maximo', () => {
+    expect(
+      loQueFaltaElegir(armados, [
+        { groupId: GRUPO_TAM },
+        { groupId: GRUPO_EXTRA },
+        { groupId: GRUPO_EXTRA },
+        { groupId: GRUPO_EXTRA }
+      ])
+    ).toBe('En agregados se eligen hasta 2.');
+  });
+
+  it('en un grupo de uno solo lo dice en singular', () => {
+    expect(loQueFaltaElegir(armados, [{ groupId: GRUPO_TAM }, { groupId: GRUPO_TAM }])).toBe(
+      'En tamaño se elige una sola.'
+    );
   });
 });

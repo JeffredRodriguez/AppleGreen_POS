@@ -2,7 +2,14 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { columnasDeCategoria, columnasDeProducto, filaDeProductoSchema, uuidV7 } from '@agk/core';
+import {
+  columnasDeCategoria,
+  columnasDeGrupo,
+  columnasDeProducto,
+  columnasDeVariante,
+  filaDeProductoSchema,
+  uuidV7
+} from '@agk/core';
 import { agrupar } from '../sync/agrupar.js';
 import type { OperacionCruda } from '../sync/agrupar.js';
 import { peticionDeCrudo } from '../sync/conector.js';
@@ -372,5 +379,169 @@ describe.skipIf(process.env['E2E'] !== '1')('el catalogo contra dev', () => {
     const token = await entrar();
     expect(await bajarSiFalta(DESTINO, token, carpeta, '../../fuera.webp')).toBe(false);
     expect(await bajarSiFalta(DESTINO, token, carpeta, 'products/../../fuera.webp')).toBe(false);
+  });
+
+  /* ==========================================================================
+     LOS TAMAÑOS Y LOS AGREGADOS.
+
+     Las tablas existen desde F1 y sus policies desde `arreglos_de_la_revision`,
+     pero NADIE las habia escrito nunca: hasta F4 no habia pantalla. Un camino
+     que no se recorrio no esta probado — es exactamente lo que le paso al
+     bucket de fotos, que tenia cero policies y nadie lo sabia.
+     ========================================================================== */
+
+  it('un grupo y sus variantes suben por el mismo camino que el conector', async () => {
+    const token = await entrar();
+
+    const cat = uuidV7();
+    const prod = uuidV7();
+    const grupo = uuidV7();
+    const variante = uuidV7();
+
+    await subir(
+      {
+        op: 'PUT',
+        table: 'categories',
+        id: cat,
+        opData: columnasDeCategoria({
+          id: cat,
+          nombre: 'Sonda de variantes',
+          orden: 97,
+          activa: true,
+          eliminada: false
+        }) as unknown as Record<string, unknown>
+      },
+      token
+    );
+    await subir(
+      {
+        op: 'PUT',
+        table: 'products',
+        id: prod,
+        opData: columnasDeProducto({
+          id: prod,
+          categoriaId: cat,
+          nombre: 'Sonda de variantes',
+          precio: 1000,
+          foto: null,
+          disponible: true,
+          activo: true,
+          eliminado: false
+        }) as unknown as Record<string, unknown>
+      },
+      token
+    );
+
+    const puesto = await subir(
+      {
+        op: 'PUT',
+        table: 'variant_groups',
+        id: grupo,
+        opData: columnasDeGrupo({
+          id: grupo,
+          productoId: prod,
+          nombre: 'Tamaño',
+          min: 1,
+          max: 1,
+          eliminado: false
+        }) as unknown as Record<string, unknown>
+      },
+      token
+    );
+    expect(puesto.status).toBeLessThan(300);
+
+    // Un delta NEGATIVO es legitimo: "sin queso −200" baja el precio.
+    const puesta = await subir(
+      {
+        op: 'PUT',
+        table: 'variants',
+        id: variante,
+        opData: columnasDeVariante({
+          id: variante,
+          grupoId: grupo,
+          nombre: 'Sin queso',
+          delta: -200,
+          eliminado: false
+        }) as unknown as Record<string, unknown>
+      },
+      token
+    );
+    expect(puesta.status).toBeLessThan(300);
+
+    const guardada = (await leer('variants', variante, token)) as { price_delta: number }[];
+    expect(guardada[0]?.price_delta).toBe(-200);
+
+    // EL BORRADO SUAVE. Es la razon de la migracion: sin `deleted_at` un tamaño
+    // cargado por error se quedaba para siempre en el selector del mostrador.
+    const apagado = await subir(
+      {
+        op: 'PATCH',
+        table: 'variant_groups',
+        id: grupo,
+        opData: { deleted_at: new Date().toISOString() }
+      },
+      token
+    );
+    expect(apagado.status).toBeLessThan(300);
+
+    const despues = (await leer('variant_groups', grupo, token)) as {
+      deleted_at: string | null;
+    }[];
+    expect(despues[0]?.deleted_at).not.toBeNull();
+  });
+
+  /** El CHECK de la migracion, contra el servidor y no contra el schema de Zod. */
+  it('el servidor frena un grupo que pide mas de lo que deja elegir', async () => {
+    const token = await entrar();
+    const cat = uuidV7();
+    const prod = uuidV7();
+    const grupo = uuidV7();
+
+    await subir(
+      {
+        op: 'PUT',
+        table: 'categories',
+        id: cat,
+        opData: columnasDeCategoria({
+          id: cat,
+          nombre: 'Sonda de rango',
+          orden: 96,
+          activa: true,
+          eliminada: false
+        }) as unknown as Record<string, unknown>
+      },
+      token
+    );
+    await subir(
+      {
+        op: 'PUT',
+        table: 'products',
+        id: prod,
+        opData: columnasDeProducto({
+          id: prod,
+          categoriaId: cat,
+          nombre: 'Sonda de rango',
+          precio: 1000,
+          foto: null,
+          disponible: true,
+          activo: true,
+          eliminado: false
+        }) as unknown as Record<string, unknown>
+      },
+      token
+    );
+
+    const rechazado = await subir(
+      {
+        op: 'PUT',
+        table: 'variant_groups',
+        id: grupo,
+        opData: { product_id: prod, name: 'Imposible', min: 3, max: 1 }
+      },
+      token
+    );
+
+    expect(rechazado.status).toBe(400);
+    expect(await rechazado.text()).toMatch(/variant_groups_rango_sano/);
   });
 });

@@ -84,14 +84,15 @@ export function olvidarElDispositivo(): void {
   recordado = null;
 }
 
-/**
- * EL NUMERO VISIBLE. `K1` + 42 -> `K1-042`.
+/*
+ * EL NUMERO VISIBLE —`K1-042`— VIVE EN `@agk/core`.
  *
- * Tres digitos con ceros adelante para que los numeros del dia se ordenen y se
- * lean parejos en el papel. Pasado el 999 sigue creciendo en vez de truncar:
- * mil ordenes en un dia es imposible en este negocio, y truncar produciria dos
- * ordenes con el mismo numero, que es peor que un numero largo.
+ * Estaba aca y se movio: este archivo importa `electron` para saber donde
+ * guardar `dispositivo.json`, y quien arma el numero es `escrituras.ts`, que a
+ * proposito no toca Electron —recibe la base como parametro para poder
+ * probarse con tres funciones—. Importarlo desde aca le habria metido el
+ * `electron` entero adentro.
+ *
+ * Es ademas una funcion pura sobre la identidad de una orden, que es
+ * exactamente lo que `@agk/core/ids` guarda.
  */
-export function numeroVisible(deviceId: string, seq: number): string {
-  return `${deviceId}-${String(seq).padStart(3, '0')}`;
-}

@@ -14,8 +14,8 @@ import { useEffect, useState } from 'react';
 import type { ZodType } from 'zod';
 
 interface PuenteDeDatos {
-  suscribir: (nombre: string) => Promise<unknown>;
-  desuscribir: (nombre: string) => Promise<unknown>;
+  suscribir: (nombre: string, parametros?: readonly unknown[]) => Promise<unknown>;
+  desuscribir: (nombre: string, parametros?: readonly unknown[]) => Promise<unknown>;
   alCambiar: (escuchar: (aviso: unknown) => void) => () => void;
   escribir: (operacion: unknown) => Promise<unknown>;
   subirFoto: (bytes: Uint8Array) => Promise<unknown>;
@@ -28,7 +28,23 @@ function puente(): PuenteDeDatos | undefined {
   return enGlobal as PuenteDeDatos;
 }
 
-export type NombreDeConsulta = 'categorias' | 'productos';
+/**
+ * Los nombres que el proceso principal acepta. Se escriben otra vez aca —y no
+ * se importan de `electron/datos/consultas.ts`— porque el renderer no puede
+ * ver el codigo del main: son dos procesos distintos y el preload es la unica
+ * costura. La lista corta es lo que hace que el desajuste se note al compilar
+ * y no al abrir la pantalla.
+ */
+export type NombreDeConsulta =
+  | 'categorias'
+  | 'productos'
+  | 'gruposDeVariantes'
+  | 'variantes'
+  | 'ordenesDelDia'
+  | 'ticketDeLaOrden';
+
+/** El mismo arreglo siempre: uno nuevo por render reiniciaria el efecto. */
+const SIN_PARAMETROS: readonly unknown[] = [];
 
 /**
  * TRES ESTADOS Y NO DOS.
@@ -45,6 +61,7 @@ export type Consulta<T> =
 /** Lo que manda el main cuando algo cambio. */
 interface Aviso {
   nombre?: unknown;
+  parametros?: unknown;
   filas?: unknown;
 }
 
@@ -55,8 +72,22 @@ interface Aviso {
  * mostraria lo que habia al abrirla y el producto que otra PC acaba de crear
  * no aparece hasta que alguien navegue a otro lado y vuelva.
  */
-export function useConsulta<T>(nombre: NombreDeConsulta, fila: ZodType<T>): Consulta<T> {
+export function useConsulta<T>(
+  nombre: NombreDeConsulta,
+  fila: ZodType<T>,
+  parametros: readonly unknown[] = SIN_PARAMETROS
+): Consulta<T> {
   const [consulta, setConsulta] = useState<Consulta<T>>({ estado: 'cargando' });
+
+  /*
+   * LOS PARAMETROS ENTRAN AL EFECTO COMO TEXTO.
+   *
+   * Un arreglo nuevo en cada render —`['2026-09-02']` escrito en el JSX— es una
+   * dependencia distinta cada vez, y el efecto se desuscribiria y volveria a
+   * suscribirse en bucle. Comparados por su serializacion, dos listas con los
+   * mismos valores son la misma.
+   */
+  const firma = JSON.stringify(parametros);
 
   useEffect(() => {
     const p = puente();
@@ -80,13 +111,16 @@ export function useConsulta<T>(nombre: NombreDeConsulta, fila: ZodType<T>): Cons
     // hasta el proximo.
     const desenchufar = p.alCambiar((aviso) => {
       if (!vivo) return;
-      const { nombre: cual, filas } = (aviso ?? {}) as Aviso;
-      if (cual !== nombre) return;
+      const { nombre: cual, parametros: suyos, filas } = (aviso ?? {}) as Aviso;
+      // El nombre no alcanza: dos pantallas pueden estar mirando la MISMA
+      // consulta con distinto argumento —el ticket de dos ordenes— y sin
+      // comparar los parametros cada una se quedaria con las filas de la otra.
+      if (cual !== nombre || JSON.stringify(suyos ?? []) !== firma) return;
       setConsulta({ estado: 'listo', filas: leer(filas) });
     });
 
     void p
-      .suscribir(nombre)
+      .suscribir(nombre, JSON.parse(firma) as unknown[])
       .then((respuesta) => {
         if (!vivo) return;
         const r = respuesta as { ok?: unknown; filas?: unknown; motivo?: unknown };
@@ -96,7 +130,7 @@ export function useConsulta<T>(nombre: NombreDeConsulta, fila: ZodType<T>): Cons
             motivo:
               r.motivo === 'sin-replica'
                 ? 'La base local todavía no abrió.'
-                : 'No se pudo consultar el catálogo.'
+                : 'No se pudo hacer esa consulta.'
           });
           return;
         }
@@ -104,20 +138,27 @@ export function useConsulta<T>(nombre: NombreDeConsulta, fila: ZodType<T>): Cons
       })
       .catch((causa: unknown) => {
         console.error('[datos] no se pudo suscribir a', nombre, causa);
-        if (vivo) setConsulta({ estado: 'sin-datos', motivo: 'No se pudo consultar el catálogo.' });
+        if (vivo) setConsulta({ estado: 'sin-datos', motivo: 'No se pudo hacer esa consulta.' });
       });
 
     return () => {
       vivo = false;
       desenchufar();
-      void p.desuscribir(nombre);
+      void p.desuscribir(nombre, JSON.parse(firma) as unknown[]);
     };
-  }, [nombre, fila]);
+  }, [nombre, fila, firma]);
 
   return consulta;
 }
 
-export type ResultadoDeEscritura = { ok: true } | { ok: false; motivo: string };
+/**
+ * `numero` solo viene al cobrar: es el numero VISIBLE de la orden —`K1-042`—,
+ * y lo asigna el proceso principal adentro de la transaccion que la escribe.
+ * Sin el, el mostrador no tiene como decir a quien llamar.
+ */
+export type ResultadoDeEscritura =
+  | { ok: true; numero?: string }
+  | { ok: false; motivo: string };
 
 /**
  * Escribe una operacion del catalogo.
@@ -131,8 +172,14 @@ export async function escribir(operacion: unknown): Promise<ResultadoDeEscritura
   if (p === undefined) return { ok: false, motivo: 'No hay proceso principal detrás.' };
 
   try {
-    const r = (await p.escribir(operacion)) as { ok?: unknown; motivo?: unknown };
-    if (r.ok === true) return { ok: true };
+    const r = (await p.escribir(operacion)) as {
+      ok?: unknown;
+      motivo?: unknown;
+      numero?: unknown;
+    };
+    if (r.ok === true) {
+      return typeof r.numero === 'string' ? { ok: true, numero: r.numero } : { ok: true };
+    }
     return { ok: false, motivo: typeof r.motivo === 'string' ? r.motivo : 'No se pudo guardar.' };
   } catch (causa) {
     console.error('[datos] fallo la escritura', causa);
@@ -175,4 +222,88 @@ export function urlDeFoto(llave: string | null): string | null {
   const archivo = llave.split('/').pop();
   if (archivo === undefined || archivo === '') return null;
   return `agk-img://fotos/${archivo}`;
+}
+
+/* ==========================================================================
+   LA IMPRESION.
+
+   Cuatro verbos y ninguno es "imprimir esta orden nueva": eso lo dispara el
+   proceso principal cuando la venta queda escrita. Si la pantalla pudiera
+   pedirlo, un ticket podria salir sin que exista la orden detras.
+   ========================================================================== */
+
+interface PuenteDeImpresion {
+  estadoDeImpresion: () => Promise<unknown>;
+  elegirImpresora: (tipo: string) => Promise<unknown>;
+  reimprimir: (ordenId: string) => Promise<unknown>;
+  abrirLosTickets: () => Promise<unknown>;
+}
+
+function impresion(): PuenteDeImpresion | undefined {
+  const enGlobal = (globalThis as { agk?: unknown }).agk;
+  if (typeof enGlobal !== 'object' || enGlobal === null) return undefined;
+  if (typeof (enGlobal as PuenteDeImpresion).estadoDeImpresion !== 'function') return undefined;
+  return enGlobal as PuenteDeImpresion;
+}
+
+export interface EstadoDeImpresion {
+  tipo: string;
+  nombre: string;
+  esperando: number;
+  carpeta: string;
+}
+
+/** `undefined` en el navegador: el banco no imprime. */
+export async function estadoDeImpresion(): Promise<EstadoDeImpresion | undefined> {
+  const p = impresion();
+  if (p === undefined) return undefined;
+  try {
+    const r = (await p.estadoDeImpresion()) as Partial<EstadoDeImpresion>;
+    return {
+      tipo: typeof r.tipo === 'string' ? r.tipo : 'ninguna',
+      nombre: typeof r.nombre === 'string' ? r.nombre : 'Sin impresora',
+      esperando: typeof r.esperando === 'number' ? r.esperando : 0,
+      carpeta: typeof r.carpeta === 'string' ? r.carpeta : ''
+    };
+  } catch (causa) {
+    console.error('[impresion] no se pudo leer el estado', causa);
+    return undefined;
+  }
+}
+
+export async function elegirImpresora(tipo: string): Promise<ResultadoDeEscritura> {
+  const p = impresion();
+  if (p === undefined) return { ok: false, motivo: 'No hay proceso principal detrás.' };
+  try {
+    const r = (await p.elegirImpresora(tipo)) as { ok?: unknown; motivo?: unknown };
+    if (r.ok === true) return { ok: true };
+    return {
+      ok: false,
+      motivo: typeof r.motivo === 'string' ? r.motivo : 'No se pudo cambiar la impresora.'
+    };
+  } catch (causa) {
+    console.error('[impresion] no se pudo elegir', causa);
+    return { ok: false, motivo: 'No se pudo cambiar la impresora.' };
+  }
+}
+
+/** Vuelve a mandar el ticket GUARDADO con la orden, no uno recalculado. */
+export async function reimprimir(ordenId: string): Promise<ResultadoDeEscritura> {
+  const p = impresion();
+  if (p === undefined) return { ok: false, motivo: 'La impresión necesita la aplicación.' };
+  try {
+    const r = (await p.reimprimir(ordenId)) as { ok?: unknown; motivo?: unknown };
+    if (r.ok === true) return { ok: true };
+    return {
+      ok: false,
+      motivo: typeof r.motivo === 'string' ? r.motivo : 'No se pudo reimprimir.'
+    };
+  } catch (causa) {
+    console.error('[impresion] no se pudo reimprimir', causa);
+    return { ok: false, motivo: 'No se pudo reimprimir.' };
+  }
+}
+
+export function abrirLosTickets(): void {
+  void impresion()?.abrirLosTickets();
 }

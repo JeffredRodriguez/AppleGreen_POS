@@ -38,11 +38,16 @@ contextBridge.exposeInMainWorld('agk', {
      unico proceso que carga codigo de la red.
      ------------------------------------------------------------------------ */
 
-  /** Mirar una consulta. La primera tanda vuelve en la respuesta. */
-  suscribir: (nombre: string): Promise<unknown> =>
-    ipcRenderer.invoke('datos:suscribir', nombre),
-  desuscribir: (nombre: string): Promise<unknown> =>
-    ipcRenderer.invoke('datos:desuscribir', nombre),
+  /**
+   * Mirar una consulta. La primera tanda vuelve en la respuesta.
+   *
+   * `parametros` son los valores de los `?` del SQL — nunca el SQL. El main los
+   * valida de a uno contra el schema que la consulta declara.
+   */
+  suscribir: (nombre: string, parametros?: readonly unknown[]): Promise<unknown> =>
+    ipcRenderer.invoke('datos:suscribir', nombre, parametros ?? []),
+  desuscribir: (nombre: string, parametros?: readonly unknown[]): Promise<unknown> =>
+    ipcRenderer.invoke('datos:desuscribir', nombre, parametros ?? []),
 
   /**
    * Enterarse de los cambios. Devuelve como dejar de escuchar — sin eso, cada
@@ -60,5 +65,19 @@ contextBridge.exposeInMainWorld('agk', {
 
   /** Los bytes de un webp ya recortado. Devuelve la llave en el bucket. */
   subirFoto: (bytes: Uint8Array): Promise<unknown> =>
-    ipcRenderer.invoke('fotos:subir', bytes)
+    ipcRenderer.invoke('fotos:subir', bytes),
+
+  /* ------------------------------------------------------------------------
+     LA IMPRESION. Cuatro verbos: mirar, elegir, reimprimir y abrir la carpeta.
+
+     Imprimir una orden NUEVA no esta aca a proposito: eso lo dispara el main
+     cuando la venta queda escrita. Si la pantalla pudiera pedirlo, un ticket
+     podria salir sin que exista la orden.
+     ------------------------------------------------------------------------ */
+  estadoDeImpresion: (): Promise<unknown> => ipcRenderer.invoke('impresion:estado'),
+  elegirImpresora: (tipo: string): Promise<unknown> =>
+    ipcRenderer.invoke('impresion:elegir', tipo),
+  reimprimir: (ordenId: string): Promise<unknown> =>
+    ipcRenderer.invoke('impresion:reimprimir', ordenId),
+  abrirLosTickets: (): Promise<unknown> => ipcRenderer.invoke('impresion:abrirCarpeta')
 });

@@ -17,6 +17,7 @@ import type { Sesion } from '../src/app/sesion';
 import { Comparacion } from '../src/app/Ajustes';
 import { EditorDeCategoria, EditorDeProducto, ListaDeCatalogo } from '../src/features/products';
 import { Mostrador } from '../src/features/take-order';
+import { TableroDeOrdenes } from '../src/features/orders';
 import { Catalogo } from './Catalogo';
 import { LoginEjemplo } from './LoginEjemplo';
 import { VistaEjemplo } from './VistaEjemplo';
@@ -90,6 +91,85 @@ const PRODUCTOS_DE_MUESTRA = [
   { id: 'bbbbbbbb-0000-7000-8000-000000000004', categoriaId: FUERTES, nombre: 'Chifrijo del que ya no se hace', precio: 3800, foto: null, disponible: true, activo: false, eliminado: true },
   /* El huerfano: su categoria no esta en la lista de arriba. */
   { id: 'bbbbbbbb-0000-7000-8000-000000000005', categoriaId: 'cccccccc-0000-7000-8000-000000000009', nombre: 'Producto sin categoría', precio: 900, foto: null, disponible: true, activo: true, eliminado: false }
+];
+
+/* El café lleva tamaño (obligatorio) y agregados (hasta dos): es el producto
+   que abre la eleccion de variantes. El casado no tiene ninguno y entra al
+   carrito de un toque — los dos caminos, visibles uno al lado del otro. */
+const CAFE = 'bbbbbbbb-0000-7000-8000-000000000001';
+const G_TAM = 'dddddddd-0000-7000-8000-000000000001';
+const G_EXTRA = 'dddddddd-0000-7000-8000-000000000002';
+
+const GRUPOS_DE_MUESTRA = [
+  { id: G_TAM, productoId: CAFE, nombre: 'Tamaño', min: 1, max: 1, eliminado: false },
+  { id: G_EXTRA, productoId: CAFE, nombre: 'Agregados', min: 0, max: 2, eliminado: false }
+];
+
+const VARIANTES_DE_MUESTRA = [
+  { id: 'eeeeeeee-0000-7000-8000-000000000001', grupoId: G_TAM, nombre: 'Pequeño', delta: -300, eliminado: false },
+  { id: 'eeeeeeee-0000-7000-8000-000000000002', grupoId: G_TAM, nombre: 'Mediano', delta: 0, eliminado: false },
+  { id: 'eeeeeeee-0000-7000-8000-000000000003', grupoId: G_TAM, nombre: 'Grande', delta: 500, eliminado: false },
+  { id: 'eeeeeeee-0000-7000-8000-000000000004', grupoId: G_EXTRA, nombre: 'Leche de almendra', delta: 400, eliminado: false },
+  { id: 'eeeeeeee-0000-7000-8000-000000000005', grupoId: G_EXTRA, nombre: 'Sin azúcar', delta: 0, eliminado: false }
+];
+
+/* El tablero con los tres estados y una anulada: es lo que hay que poder mirar
+   en las dos paletas, porque los tonos de la espera son casi todo el diseño. */
+const AHORA_DEL_BANCO = Date.parse('2026-09-02T18:00:00.000Z');
+const haceMinutos = (m: number): string =>
+  new Date(AHORA_DEL_BANCO - m * 60_000).toISOString();
+
+const ORDENES_DE_MUESTRA = [
+  {
+    id: 'ffffffff-0000-7000-8000-000000000001',
+    numero: 'K1-004',
+    tipo: 'dine_in' as const,
+    estado: 'pending' as const,
+    cliente: null,
+    total: 4950,
+    creadaEn: haceMinutos(2),
+    motivoDeAnulacion: null
+  },
+  {
+    id: 'ffffffff-0000-7000-8000-000000000002',
+    numero: 'K1-003',
+    tipo: 'pickup' as const,
+    estado: 'pending' as const,
+    cliente: 'Doña Marta, la del abarrote de la esquina',
+    total: 12300,
+    creadaEn: haceMinutos(23),
+    motivoDeAnulacion: null
+  },
+  {
+    id: 'ffffffff-0000-7000-8000-000000000003',
+    numero: 'K1-002',
+    tipo: 'dine_in' as const,
+    estado: 'preparing' as const,
+    cliente: null,
+    total: 3800,
+    creadaEn: haceMinutos(12),
+    motivoDeAnulacion: null
+  },
+  {
+    id: 'ffffffff-0000-7000-8000-000000000004',
+    numero: 'K1-001',
+    tipo: 'delivery' as const,
+    estado: 'ready' as const,
+    cliente: 'Jafet',
+    total: 2400,
+    creadaEn: haceMinutos(75),
+    motivoDeAnulacion: null
+  },
+  {
+    id: 'ffffffff-0000-7000-8000-000000000005',
+    numero: 'K1-000',
+    tipo: 'dine_in' as const,
+    estado: 'cancelled' as const,
+    cliente: null,
+    total: 1500,
+    creadaEn: haceMinutos(120),
+    motivoDeAnulacion: 'Se cayó o se dañó'
+  }
 ];
 
 export function Banco() {
@@ -224,9 +304,19 @@ export function Banco() {
             <Mostrador
               categorias={CATEGORIAS_DE_MUESTRA}
               productos={PRODUCTOS_DE_MUESTRA}
+              grupos={GRUPOS_DE_MUESTRA}
+              variantes={VARIANTES_DE_MUESTRA}
               alCobrar={() =>
                 Promise.resolve({ ok: false, motivo: 'El banco no cobra de verdad.' })
               }
+            />
+          ) : vista === 'orders' ? (
+            <TableroDeOrdenes
+              ordenes={ORDENES_DE_MUESTRA}
+              ahora={AHORA_DEL_BANCO}
+              alAvanzar={() => undefined}
+              alAnular={() => undefined}
+              alReimprimir={() => undefined}
             />
           ) : vista === 'products' && editando === 'producto' ? (
             <EditorDeProducto

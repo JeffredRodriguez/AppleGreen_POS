@@ -10,6 +10,7 @@ import {
   reconciliarElDia
 } from '../sync/replica.js';
 import { abrirElPuenteDeDatos, cerrarElPuenteDeDatos } from '../datos/puente.js';
+import { abrirElPuenteDeImpresion } from '../printing/puente.js';
 import {
   abrirElEsquemaDeFotos,
   abrirElPuenteDeFotos,
@@ -217,6 +218,7 @@ app.whenReady().then(() => {
   abrirElEsquemaDeFotos();
   abrirElPuenteDeDatos();
   abrirElPuenteDeFotos();
+  abrirElPuenteDeImpresion();
 
   crearVentana();
 

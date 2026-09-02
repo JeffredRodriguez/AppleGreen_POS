@@ -123,12 +123,14 @@ model Product {
 }
 
 model VariantGroup {
-  id        String @id @db.Uuid
-  productId String @map("product_id") @db.Uuid
+  id        String    @id @db.Uuid
+  productId String    @map("product_id") @db.Uuid
   name      String
   /// Cuantas se pueden elegir. min 1 = obligatorio.
   min       Int
   max       Int
+  /// Borrado suave: no hay policy de DELETE en ninguna tabla.
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
 
   product  Product   @relation(fields: [productId], references: [id])
   variants Variant[]
@@ -138,11 +140,13 @@ model VariantGroup {
 }
 
 model Variant {
-  id         String @id @db.Uuid
-  groupId    String @map("group_id") @db.Uuid
+  id         String    @id @db.Uuid
+  groupId    String    @map("group_id") @db.Uuid
   name       String
   /// Puede ser negativo: una variante "sin nada" que baja el precio.
-  priceDelta Int    @map("price_delta")
+  priceDelta Int       @map("price_delta")
+  /// Borrado suave: no hay policy de DELETE en ninguna tabla.
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(6)
 
   group VariantGroup @relation(fields: [groupId], references: [id])
 

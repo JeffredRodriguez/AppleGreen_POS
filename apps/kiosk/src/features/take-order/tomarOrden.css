@@ -100,6 +100,21 @@
   color: var(--dinero);
 }
 
+/* El precio y, cuando el producto tiene tamaños o agregados, la marca de que
+   el toque va a preguntar algo. Sin la marca, la pantalla que se abre es una
+   sorpresa — y una sorpresa cuesta más que el paso. */
+.producto-pie {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+.producto-elige {
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
+
 /* --- La orden ------------------------------------------------------------ */
 .mostrador-orden {
   position: sticky;
@@ -202,7 +217,10 @@
   color: var(--txt);
 }
 
-/* --- El formulario de descuento ------------------------------------------ */
+/* --- El descuento --------------------------------------------------------
+   Cada botón es un descuento entero con su monto ya calculado escrito
+   encima: lo que se ve antes de tocar es exactamente lo que va a pasar.
+   -------------------------------------------------------------------------- */
 .descuento {
   display: grid;
   gap: 10px;
@@ -211,9 +229,40 @@
   border-radius: var(--r-control);
   background: var(--sup-base);
 }
-.descuento-tipo {
+
+.descuento-sobre,
+.descuento-rapidos,
+.descuento-acciones {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
+}
+.descuento-acciones {
+  justify-content: end;
+}
+
+/* Los rápidos son botones de dos pisos: qué es arriba, cuánto abajo. */
+.descuento-rapidos .boton {
+  flex-direction: column;
+  gap: 0;
+  line-height: 1.15;
+  padding-block: 6px;
+  height: auto;
+  min-height: var(--d-toque);
+}
+.descuento-cuanto {
+  font-size: 11px;
+  color: var(--txt-tenue);
+}
+
+.descuento-base {
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
+
+.descuento-mano {
+  display: grid;
+  gap: 10px;
 }
 .descuento-select {
   display: grid;
@@ -233,11 +282,6 @@
   border-radius: var(--r-control);
   min-height: var(--d-toque);
   padding: 0 8px;
-}
-.descuento-acciones {
-  display: flex;
-  justify-content: end;
-  gap: 6px;
 }
 
 /* --- La cuenta ----------------------------------------------------------- */
@@ -260,6 +304,73 @@
 .orden-total dt {
   font-size: var(--d-texto);
   color: var(--txt-fuerte);
+}
+
+/* ============================================================================
+   ELEGIR TAMAÑO Y AGREGADOS.
+
+   Ocupa la columna del catálogo y deja la orden a la vista: se elige mirando
+   lo que ya se lleva.
+   ============================================================================ */
+
+.eleccion {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.eleccion-encabezado {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.eleccion-encabezado h2 {
+  font-family: var(--fuente-titulo);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+}
+
+.eleccion-grupos {
+  display: grid;
+  gap: 14px;
+}
+.eleccion-grupo h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--fuente-titulo);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+  margin-bottom: 6px;
+}
+/* Si hay que elegir o no, dicho al lado del nombre del grupo y no como un
+   asterisco: el asterisco hay que saber qué significa. */
+.eleccion-regla {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--txt-tenue);
+}
+.eleccion-opciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.eleccion-acciones {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: 8px;
+}
+.eleccion-falta {
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--txt-tenue);
 }
 
 /* ============================================================================
@@ -291,15 +402,21 @@
   gap: 14px;
 }
 .cobro-metodos,
-.cobro-atajos {
+.cobro-billetes {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
 }
-.cobro-monto {
+
+.cobro-efectivo,
+.cobro-exacto {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
   gap: 10px;
+}
+
+.cobro-listo {
+  font-size: 14px;
+  color: var(--txt-tenue);
 }
 
 .cobro-pagos {
@@ -319,10 +436,11 @@
   border-top: 1px solid var(--bor-sutil);
 }
 
-/* LO QUE FALTA. Es el número que decide si el cobro cuadra, y por eso es el
-   más grande de la pantalla. En cero exacto cambia de tono: la igualdad es
-   exacta, no aproximada (README 5.15). */
-.cobro-falta {
+/* LO QUE FALTA. Es el número que decide si el cobro cuadra, y por eso va
+   arriba de todo y es el más grande de la pantalla. En cero exacto cambia de
+   tono: la igualdad es exacta, no aproximada (README 5.15). */
+.cobro-falta,
+.cobro-vuelto {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -335,8 +453,18 @@
 .cobro-falta[data-cuadra='si'] {
   background: color-mix(in oklab, var(--ok) 14%, transparent);
 }
-.cobro-falta .cifra {
+/* EL VUELTO sin vuelto no se apaga: se queda en cero. Un recuadro que aparece
+   y desaparece mueve todo lo de abajo justo cuando se está tecleando. */
+.cobro-vuelto[data-hay='no'] {
+  background: var(--sup-base);
+  color: var(--txt-tenue);
+}
+.cobro-falta .cifra,
+.cobro-vuelto .cifra {
   color: var(--dinero-total);
+}
+.cobro-vuelto[data-hay='no'] .cifra {
+  color: var(--txt-tenue);
 }
 
 .cobro-acciones {

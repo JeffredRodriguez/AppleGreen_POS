@@ -71,3 +71,20 @@ export function uuidV7(ahora: number = Date.now(), azar: FuenteDeAzar = azarDelS
     `${hex(versionYAzar, 4)}-${hex(varianteYAzar, 4)}-${cola}`
   );
 }
+
+/**
+ * EL NUMERO VISIBLE DE UNA ORDEN. `K1` + 42 -> `K1-042`.
+ *
+ * No hay columna `number` (README 7): el numero es `device_id` + `seq`, y esta
+ * es la unica forma de armarlo. Lo lee en voz alta quien atiende y lo lleva
+ * impreso el ticket, asi que las dos mitades del sistema tienen que producir
+ * exactamente el mismo texto.
+ *
+ * Tres digitos con ceros adelante para que los numeros del dia se ordenen y se
+ * lean parejos en el papel. Pasado el 999 sigue creciendo en vez de truncar:
+ * mil ordenes en un dia es imposible en este negocio, y truncar produciria dos
+ * ordenes con el mismo numero, que es peor que un numero largo.
+ */
+export function numeroVisible(deviceId: string, seq: number): string {
+  return `${deviceId}-${String(seq).padStart(3, '0')}`;
+}

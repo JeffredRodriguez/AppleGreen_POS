@@ -102,6 +102,41 @@ Descuentos:
 Con enteros, `Σ pagos == total` es una igualdad de verdad. Es la razón por la que esa
 decisión de tipo vale más que cualquier test que podríamos haber escrito para compensarla.
 
+El efectivo y su vuelto:
+
+```
+✓ un billete más grande que la cuenta paga la cuenta y devuelve el resto
+✓ pagar justo no deja vuelto
+✓ pagar de menos entra tal cual y no devuelve nada (es un pago parcial)
+✓ lo aplicado nunca pasa de lo que se debía, para que Σ pagos == total siga exacto
+✓ las sugerencias son el monto justo primero, después los billetes que alcanzan
+✓ incluye el millar de arriba, que no es ningún billete: ₡3 712 se paga con ₡4 000
+```
+
+**El cuarto es el que arregla un bug real.** ₡5 000 sobre una cuenta de ₡4 950 anotaba el
+billete entero como pago, la resta daba −50, y la pantalla decía "se pasó" con el botón de
+cobrar apagado — una venta de todos los días que el sistema no dejaba hacer. Y guardar el
+billete descuadraría el arqueo **todas las noches** por el vuelto de cada venta (README §5.22).
+
+### `printing/aTexto.ts`
+
+La maqueta del papel. Se prueba acá y no mirando un PDF porque los dos adaptadores —la vista
+previa de hoy y el ESC/POS de cuando llegue el hardware— tienen que sacar **el mismo papel**.
+
+```
+✓ 58 mm son 32 columnas y 80 mm son 48
+✓ ningún renglón pasa del ancho del papel, en los dos anchos
+✓ el monto queda pegado a la derecha
+✓ con una etiqueta larguísima se recorta la ETIQUETA, nunca el monto
+✓ envolver parte por palabras; una palabra que no cabe se parte
+✓ el número va arriba, que es lo que se lee en voz alta
+✓ las variantes y las notas van sangradas bajo su línea
+✓ el pago dividido sale como dos renglones
+```
+
+El segundo es el que importa: la grilla no se estira, y un renglón de más ancho corre el monto
+de lugar en todos los de abajo.
+
 ### `promotions/apply.ts`
 
 El evaluador del motor (README §5.16). Función pura: carrito + promos + instante → descuentos.
@@ -232,8 +267,8 @@ Todo `.ts` de feature que no sea React. Ejemplos concretos:
 
 | Archivo | Qué prueba |
 |---|---|
-| `orders/boardMerge.ts` | Mezcla del tablero: local pendiente + servidor, sin duplicar ni perder |
-| `orders/priority.ts` | Orden del tablero por antigüedad y estado |
+| `orders/tablero.ts` | El orden del tablero —por estado y después la más vieja arriba, porque al revés la que lleva veinte minutos se hunde sola a medida que entran otras—, el tono de la espera, y que el siguiente paso salga de la tabla de transiciones de `@agk/core` y no de una copia |
+| `printing/cola.ts` | De a uno y en orden; que lo reintentable se reintente y lo que no va a funcionar nunca no; que se rinda sin quedarse trabada, y que una excepción del adaptador no deje de imprimir todo lo que venga detrás |
 | `take-order/carrito.ts` | Agregar, quitar, cambiar cantidad, variantes, **misma línea vs. línea nueva**, y los descuentos: que un porcentaje de línea use la línea como base y no el subtotal —con una sola línea los dos números coinciden, así que la prueba fácil no lo encuentra— y que sacar una línea se lleve sus descuentos, o el total puede quedar negativo |
 | `cash/expected.ts` | `expected = apertura + ventas_en_efectivo + Σ movimientos`, **para mostrar** mientras el turno está abierto; el que se guarda lo calcula `close_shift` |
 | `reports/dateRange.ts` | Rangos preestablecidos (hoy, ayer, semana, mes) sobre día de negocio |
@@ -469,6 +504,58 @@ El tercero es el que parece de más y no lo es: leer el `max(seq)` fuera de la t
 que dos cobros seguidos saquen el mismo número, y el índice único del servidor rechaza el
 segundo **con la venta ya cobrada**.
 
+### Avanzar y anular una orden (§5.12, §5.20)
+
+```
+✓ avanzar escribe el UPDATE y su fila de rastro, en la misma transacción
+✓ un salto que la tabla de transiciones no permite se frena en el cliente
+✓ tocar dos veces el mismo botón lo dice, en vez de encolar dos cambios
+✓ anular sin motivo no escribe nada
+✓ anular una pagada por SINPE no mueve la caja
+✓ anular una pagada en efectivo saca la plata de la caja, en negativo
+✓ sin caja abierta, una anulación con efectivo no se puede hacer
+✓ el rastro se firma con el empleado de la SESIÓN
+```
+
+Y del lado de `agrupar`, que es donde las tres filas se vuelven una llamada:
+
+```
+✓ avanzar sale como UNA llamada a change_order_status
+✓ anular con devolución sale como UNA sola llamada, con el payout adentro
+✓ un parche de estado sin su fila de rastro se rechaza
+✓ un PATCH que toca el total de una orden se rechaza
+✓ una devolución sin su anulación vuelve a add_cash_movement
+✓ una orden recién creada que trae su propio rastro se rechaza
+```
+
+**El segundo de esa lista es el que evita el peor caso.** Subir las tres filas por separado
+serían tres llamadas que se pueden cortar entre medio: una orden anulada sin devolver la plata,
+o la plata devuelta con la orden todavía cobrada.
+
+Y contra dev, en `anulacionReal.test.ts` —porque hay cosas del servidor que no se pueden deducir
+leyendo el cliente—:
+
+```
+✓ la tabla de transiciones del servidor es la misma, no una que se le parece
+✓ el reenvío del mismo cambio contesta alreadyExisted, no anula dos veces
+✓ una anulación sin motivo se rechaza del otro lado también
+✓ anular una pagada por SINPE no escribe ningún cash_movement
+✓ sin caja abierta, la anulación con efectivo se rechaza
+✓ el payout queda en el turno ABIERTO, en negativo
+✓ close_shift: apertura + efectivo − devolución == lo esperado
+```
+
+**El último es el que justifica el archivo.** La orden anulada aporta +₡1 000 al efectivo y
+−₡1 000 a los movimientos: su par suma cero dentro del arqueo. Eso son tres números que hay que
+ver, no una lectura de código.
+
+*(Los montos absolutos no se afirman: al abrir, el turno adopta las órdenes huérfanas del mismo
+día de negocio (§5.6), y en dev hay las que dejaron otras pruebas. Lo que se afirma es la
+identidad del arqueo y el par de esta orden.)*
+
+**El último parece de más y no lo es.** La fila de rastro de una orden nueva la escribe
+`create_order` del lado del servidor; una local llegaría duplicada al bajar.
+
 ### El catálogo (§5.21)
 
 ```
@@ -571,6 +658,17 @@ lentos y frágiles; se reservan para lo que ninguna otra capa cubre.
 Corren de noche y antes de cada release. **No bloquean PRs**: un E2E intermitente que frena
 merges se termina desactivando, y ahí se pierde del todo.
 
+**El primero ya existe, sin Playwright.** `printing/ordenDeF4.test.ts` es la salida de F4 escrita
+como prueba: toma la orden en una réplica PowerSync real que **nunca se conecta**, le aplica el
+2x1, la paga con efectivo y SINPE, comprueba que `Σ pagos == total` es exacto, rearma el agregado
+desde la cola del motor de sync para demostrar que se podría subir, y **levanta el binario de
+Electron que trae el proyecto** para sacar el PDF y confirmar que el archivo empieza con `%PDF-`.
+
+Esa última parte no es adorno: comprobar el HTML solamente no diría nada sobre si Chromium sabe
+paginar `@page { size: 80mm auto }`, que es justo lo que se puede romper. Y usa **las mismas
+opciones de `printToPDF`** que el adaptador —viven en una constante compartida— porque una
+prueba que imprime distinto no prueba nada sobre lo que sale en el mostrador.
+
 ---
 
 ## 10. Capa 8 — Resiliencia
@@ -650,8 +748,8 @@ Ninguna fase cierra sin sus tests. No es una fase de testing al final: es parte 
 | **F0** | CI en verde; `dependency-cruiser` configurado y fallando ante una violación de prueba |
 | **F1** | Capa 1 completa (`money`, `time`, `roles`) + paridad de schema |
 | **F2** | Capa 6 completa, incluidos el cierre diferido y el token vencido, **y el día simulado de `diaSimulado.test.ts` cerrando en cero** |
-| **F3** | Lógica de catálogo, **y `catalogoReal.test.ts` contra dev**: el camino entero —subir, frenar lo inválido, borrar suave, foto de ida y vuelta— sin carrito, que todavía no existe |
-| **F4** | `cart`, `discounts`, `boardMerge`, `priority`; E2E n.º 1, 2 y 5 |
+| **F3** | Lógica de catálogo, **y `catalogoReal.test.ts` contra dev**: el camino entero —subir, frenar lo inválido, borrar suave, foto de ida y vuelta, y los grupos de variantes con su CHECK de rango— sin carrito, que todavía no existe |
+| **F4** | `carrito` (con el 2x1 calculado), `tablero`, `cola` de impresión, `aTexto`, avanzar y anular; **`anulacionReal.test.ts`** contra dev; **y `ordenDeF4.test.ts`**: la orden con 2x1 y pago dividido, tomada offline, anulada offline, con su PDF generado por Electron de verdad |
 | **F5** | `expected`, adopción de huérfanas, `promotions/apply`, `dateRange`, `grouping`, `series`; E2E n.º 3 y 4 |
 | **F6** | Libreto de resiliencia completo, en la PC real del negocio |
 

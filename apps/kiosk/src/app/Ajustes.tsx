@@ -3,13 +3,19 @@ import { Boton, Cifra, Estado, Panel } from '@agk/ui-glass';
 import { formatearColones } from '@agk/core';
 import { reconciliarElDia } from './puente.js';
 import type { Informe, ResultadoReconciliacion } from './puente.js';
+import {
+  abrirLosTickets,
+  elegirImpresora,
+  estadoDeImpresion
+} from '../shared/datos/index.js';
+import type { EstadoDeImpresion } from '../shared/datos/index.js';
 
 /**
  * AJUSTES — y por ahora, la reconciliación del día.
  *
  * README 8: "Acá nace el panel de Ajustes, porque diagnóstico y reconciliación
- * necesitan dónde vivir". Esto es ese nacimiento, con una sola sección. La
- * impresora llega en F4, las actualizaciones en F6 y la gestión de empleados en
+ * necesitan dónde vivir". Nació con la reconciliación en F2 y en F4 se le sumó
+ * la impresora. Las actualizaciones llegan en F6 y la gestión de empleados en
  * F5, cada una con su feature.
  *
  * La reconciliación es la única pieza que DEMUESTRA que no se perdió nada
@@ -203,6 +209,111 @@ export function Ajustes() {
           </Estado>
         )}
       </section>
+
+      <Impresora />
     </div>
+  );
+}
+
+/**
+ * LA IMPRESORA SE ELIGE ACÁ, nunca hardcodeada (README 5.7).
+ *
+ * Dos opciones hoy porque hay dos adaptadores: ninguna —el `NoopPrinter`, que
+ * registra el ticket y sigue— y la vista previa en PDF, que existe para poder
+ * mirar hoy el papel que la térmica va a escribir cuando llegue. El
+ * `EscPosPrinter` se suma a esta lista y a nada más el día que compren el
+ * hardware; el resto del sistema no se entera.
+ */
+const IMPRESORAS: { valor: string; texto: string; explicacion: string }[] = [
+  {
+    valor: 'ninguna',
+    texto: 'Sin impresora',
+    explicacion: 'El ticket queda guardado con la orden y se puede reimprimir después.'
+  },
+  {
+    valor: 'pdf',
+    texto: 'Vista previa PDF',
+    explicacion: 'Guarda cada ticket como PDF, del ancho del rollo. Para probar sin la térmica.'
+  }
+];
+
+function Impresora() {
+  const [estado, setEstado] = useState<EstadoDeImpresion | undefined>(undefined);
+  const [sinPuente, setSinPuente] = useState(false);
+  const [aviso, setAviso] = useState('');
+
+  const mirar = (): void => {
+    void estadoDeImpresion().then((r) => {
+      setSinPuente(r === undefined);
+      setEstado(r);
+    });
+  };
+
+  useEffect(mirar, []);
+
+  if (sinPuente) {
+    return (
+      <section className="impresora">
+        <h2>Impresora</h2>
+        <Panel>
+          <p>La impresión necesita la aplicación de escritorio.</p>
+        </Panel>
+      </section>
+    );
+  }
+
+  return (
+    <section className="impresora">
+      <h2>Impresora</h2>
+
+      {aviso === '' ? null : (
+        <Estado forma="barra" tono="error">
+          <span>{aviso}</span>
+        </Estado>
+      )}
+
+      <Panel>
+        <div className="impresora-cuerpo">
+          {IMPRESORAS.map((i) => (
+            <label className="impresora-opcion" key={i.valor}>
+              <input
+                type="radio"
+                name="impresora"
+                checked={estado?.tipo === i.valor}
+                onChange={() => {
+                  setAviso('');
+                  void elegirImpresora(i.valor).then((r) => {
+                    if (r.ok) mirar();
+                    else setAviso(r.motivo);
+                  });
+                }}
+              />
+              <span>
+                <strong>{i.texto}</strong>
+                <span className="impresora-explicacion">{i.explicacion}</span>
+              </span>
+            </label>
+          ))}
+
+          {/* Cuántos esperan: impresora apagada ≠ ticket perdido (README 5.7),
+              y esta es la única forma de ver que la cola está haciendo algo. */}
+          {estado === undefined || estado.esperando === 0 ? null : (
+            <Estado forma="barra" tono="aviso">
+              <span>
+                {estado.esperando === 1
+                  ? 'Hay 1 ticket esperando a la impresora.'
+                  : `Hay ${String(estado.esperando)} tickets esperando a la impresora.`}
+              </span>
+            </Estado>
+          )}
+
+          {estado?.tipo === 'pdf' ? (
+            <Boton variante="fantasma" onClick={abrirLosTickets}>
+              Abrir la carpeta de tickets
+            </Boton>
+          ) : null}
+        </div>
+      </Panel>
+    </section>
   );
 }

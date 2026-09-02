@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   formatearColones,
   lineTotal,
+  loQueSeAplica,
   maxDiscountFor,
   orderTotals,
   paymentsBalance,
   percentDiscountAmount,
   subtotalOf,
+  sugerenciasDeEfectivo,
   sumOfAmounts,
-  unitPriceWithVariants
+  unitPriceWithVariants,
+  vuelto
 } from './money.js';
 import type { LineaCobrable } from './money.js';
 
@@ -251,5 +254,66 @@ describe('escribir un monto para una persona', () => {
     // Redondear al mostrar taparia justo el bug que importa: un `real` que se
     // colo en una columna de dinero.
     expect(() => formatearColones(99.5)).toThrow();
+  });
+});
+
+/* ==========================================================================
+   EL EFECTIVO Y SU VUELTO.
+   ========================================================================== */
+
+describe('el vuelto', () => {
+  /**
+   * EL CASO QUE ROMPIA EL COBRO: ₡5 000 sobre una cuenta de ₡4 950.
+   *
+   * Antes se registraba el billete entero, la resta daba −50 y la pantalla
+   * decia "se paso" con el boton de cobrar apagado — una venta normal que el
+   * sistema no dejaba hacer.
+   */
+  it('un billete mas grande que la cuenta paga la cuenta y devuelve el resto', () => {
+    expect(loQueSeAplica(5000, 4950)).toBe(4950);
+    expect(vuelto(5000, 4950)).toBe(50);
+  });
+
+  it('pagar justo no deja vuelto', () => {
+    expect(loQueSeAplica(4950, 4950)).toBe(4950);
+    expect(vuelto(4950, 4950)).toBe(0);
+  });
+
+  /** Pagar de menos es un pago parcial, no un vuelto negativo. */
+  it('pagar de menos entra tal cual y no devuelve nada', () => {
+    expect(loQueSeAplica(1000, 4950)).toBe(1000);
+    expect(vuelto(1000, 4950)).toBe(0);
+  });
+
+  /**
+   * LO QUE ENTRA A LA CAJA ES LO QUE SE GUARDA. `close_shift` suma los
+   * `amount` de los pagos en efectivo para calcular lo esperado: si se guardara
+   * el billete, el arqueo pediria ₡50 que se le devolvieron al cliente, y la
+   * caja no cuadraria todas las noches por el vuelto de cada venta.
+   */
+  it('lo aplicado nunca pasa de lo que se debia, para que Σ pagos == total', () => {
+    const total = 4950;
+    const pagos = [loQueSeAplica(5000, total)];
+    expect(paymentsBalance(pagos, total)).toBe(true);
+  });
+});
+
+describe('con que se paga', () => {
+  it('primero el monto justo, despues los billetes que alcanzan', () => {
+    expect(sugerenciasDeEfectivo(4950)).toEqual([4950, 5000, 10000, 20000]);
+  });
+
+  /** ₡3 712 se paga con ₡4 000 mucho mas seguido que con un billete de ₡5 000. */
+  it('incluye el millar de arriba, que no es ningun billete', () => {
+    expect(sugerenciasDeEfectivo(3712)).toEqual([3712, 4000, 5000, 10000]);
+  });
+
+  it('un monto que ya es un billete no se repite', () => {
+    expect(sugerenciasDeEfectivo(5000)).toEqual([5000, 10000, 20000]);
+  });
+
+  /** Una cortesia del 100% deja el total en cero, y ahi no hay nada que sugerir. */
+  it('en cero no sugiere nada', () => {
+    expect(sugerenciasDeEfectivo(0)).toEqual([]);
   });
 });

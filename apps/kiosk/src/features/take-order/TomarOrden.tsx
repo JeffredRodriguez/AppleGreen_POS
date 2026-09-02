@@ -1,5 +1,11 @@
 import { Panel } from '@agk/ui-glass';
-import { categoriaSchema, productoSchema, uuidV7 } from '@agk/core';
+import {
+  categoriaSchema,
+  grupoDeVariantesSchema,
+  productoSchema,
+  uuidV7,
+  varianteSchema
+} from '@agk/core';
 import type { NuevaOrden } from '@agk/core';
 import { escribir, useConsulta } from '../../shared/datos/index.js';
 import { Mostrador } from './Mostrador.js';
@@ -22,6 +28,14 @@ import './tomarOrden.css';
 export function TomarOrden() {
   const categorias = useConsulta('categorias', categoriaSchema);
   const productos = useConsulta('productos', productoSchema);
+  /*
+   * Los grupos y las variantes se piden ENTERAS, una sola vez. Son unas pocas
+   * decenas de filas para todo el negocio, y una suscripcion por producto en
+   * la pantalla donde se toca un producto distinto cada pocos segundos cuesta
+   * mucho mas que tenerlas todas en memoria.
+   */
+  const grupos = useConsulta('gruposDeVariantes', grupoDeVariantesSchema);
+  const variantes = useConsulta('variantes', varianteSchema);
 
   if (categorias.estado === 'cargando' || productos.estado === 'cargando') {
     return (
@@ -52,6 +66,13 @@ export function TomarOrden() {
       <Mostrador
         categorias={categorias.filas}
         productos={productos.filas}
+        /*
+         * Si las variantes todavia no cargaron, se vende SIN ellas en vez de
+         * frenar la pantalla: un producto se agrega igual con su precio de
+         * lista, y el catalogo es lo unico sin lo cual no se puede vender.
+         */
+        grupos={grupos.estado === 'listo' ? grupos.filas : []}
+        variantes={variantes.estado === 'listo' ? variantes.filas : []}
         alCobrar={(carrito, ordenId, pagos) => cobrar(carrito, ordenId, pagos)}
       />
     </div>
@@ -103,5 +124,8 @@ async function cobrar(
   };
 
   const r = await escribir({ nombre: 'crearOrden', orden });
-  return r.ok ? { ok: true } : { ok: false, motivo: r.motivo };
+  if (!r.ok) return { ok: false, motivo: r.motivo };
+  // El numero visible —`K1-042`— lo asigno el proceso principal adentro de la
+  // transaccion. Es lo que se dice en voz alta cuando la orden esta lista.
+  return r.numero === undefined ? { ok: true } : { ok: true, numero: r.numero };
 }

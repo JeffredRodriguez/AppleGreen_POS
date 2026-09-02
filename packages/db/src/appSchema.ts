@@ -55,12 +55,14 @@ export const COLUMNAS: Record<string, Record<string, TipoLocal>> = {
     product_id: 'text',
     name: 'text',
     min: 'integer',
-    max: 'integer'
+    max: 'integer',
+    deleted_at: 'text'
   },
   variants: {
     group_id: 'text',
     name: 'text',
-    price_delta: 'integer'
+    price_delta: 'integer',
+    deleted_at: 'text'
   },
 
   // --- Empleados ------------------------------------------------------------

@@ -1,0 +1,159 @@
+/* ============================================================================
+   ÓRDENES — el tablero del día.
+
+   Se mira de lejos y entre dos cosas: lo que hay que empezar arriba, el número
+   grande, y hace cuánto que espera al lado. Nada que haya que estudiar.
+   ============================================================================ */
+
+.ordenes {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  max-width: 900px;
+}
+
+.ordenes h1 {
+  font-family: var(--fuente-titulo);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+}
+
+.ordenes-encabezado {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ordenes-resumen {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+
+/* --- Una orden ----------------------------------------------------------- */
+.orden-fila {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  gap: 12px;
+}
+@media (max-width: 780px) {
+  .orden-fila {
+    grid-template-columns: 1fr auto;
+  }
+}
+
+.orden-fila-quien {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+/* El número es lo que se lee en voz alta: es lo más grande de la fila. */
+.orden-fila-numero {
+  font-family: var(--fuente-cifra, inherit);
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--txt-fuerte);
+  font-variant-numeric: tabular-nums;
+}
+.orden-fila-cliente {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+
+/* HACE CUÁNTO. Cambia de tono cuando la espera se vuelve un problema — y solo
+   en las que esperan algo: una orden lista puede llevar media hora hecha. */
+.orden-fila-cuando {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+.orden-fila-cuando[data-tono='aviso'] {
+  color: var(--avi);
+}
+.orden-fila-cuando[data-tono='error'] {
+  color: var(--err);
+}
+
+.orden-fila .cifra {
+  color: var(--dinero);
+}
+
+.orden-fila-acciones {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: end;
+}
+
+/* --- Anular -------------------------------------------------------------- */
+.orden-anular {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bor-encuentro);
+  font-size: 13px;
+  color: var(--txt);
+}
+.orden-anular-motivos {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* --- Las anuladas -------------------------------------------------------- */
+/* Se ven, y no en gris de castigo: el rastro es el control (README 5.12). */
+.ordenes-anuladas {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bor-sutil);
+}
+.ordenes-anuladas h2 {
+  font-family: var(--fuente-titulo);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-tenue);
+}
+.orden-anulada {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 3px 0;
+}
+.orden-anulada .orden-fila-numero {
+  font-size: 15px;
+  color: var(--txt-tenue);
+}
+
+/* --- Qué lleva la orden --------------------------------------------------- */
+/* El ticket guardado, con los MISMOS renglones que imprime la térmica: quien
+   anula está mirando el papel que el cliente tiene en la mano. */
+.orden-detalle {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bor-encuentro);
+}
+.orden-detalle-vacio {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+.orden-detalle-papel {
+  font-family: 'Consolas', 'DejaVu Sans Mono', monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--txt);
+  white-space: pre;
+  overflow-x: auto;
+  margin: 0;
+}

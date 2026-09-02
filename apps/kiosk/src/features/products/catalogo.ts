@@ -29,6 +29,27 @@ export function precioDesdeTexto(texto: string): number | null {
 }
 
 /**
+ * EL DELTA DE UNA VARIANTE, que SI puede ser negativo.
+ *
+ * "Sin queso −200" es una variante legitima: baja el precio de la unidad. Por
+ * eso no alcanza con `precioDesdeTexto`, que tira todo lo que no sea digito y
+ * convertiria −200 en 200 — una variante que resta plata guardada como una que
+ * la suma, sin ningun error a la vista.
+ *
+ * Acepta los dos guiones: el del teclado (`-`) y el que la pantalla imprime
+ * (`−`, el signo menos de verdad). Quien copia y pega de la lista escribe el
+ * segundo sin saberlo.
+ */
+export function deltaDesdeTexto(texto: string): number | null {
+  const negativo = /^\s*[-−]/.test(texto);
+  const digitos = texto.replace(/\D/g, '');
+  if (digitos === '') return null;
+  const numero = Number(digitos);
+  if (!Number.isSafeInteger(numero)) return null;
+  return negativo ? -numero : numero;
+}
+
+/**
  * Buscar por nombre, sin que las tildes estorben.
  *
  * Quien busca "cafe" tiene que encontrar "Café". `normalize('NFD')` separa la

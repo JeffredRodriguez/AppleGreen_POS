@@ -18,7 +18,10 @@ const ID = {
   pago: '01930000-3333-7000-8000-000000000004',
   dcto: '01930000-3333-7000-8000-000000000005',
   producto: '01930000-3333-7000-8000-000000000006',
-  empleado: '01930000-3333-7000-8000-000000000007'
+  empleado: '01930000-3333-7000-8000-000000000007',
+  rastro: '01930000-3333-7000-8000-000000000008',
+  payout: '01930000-3333-7000-8000-000000000009',
+  turno: '01930000-3333-7000-8000-00000000000a'
 };
 
 /** Las seis operaciones que produce guardar UNA orden en la replica local. */
@@ -275,17 +278,135 @@ describe('lo que NUNCA sube por CRUD', () => {
     expect(agrupar([parche]).rechazos).toHaveLength(1);
   });
 
-  it('order_status_history sigue sin RPC: no se sube por CRUD', () => {
-    // create_order la escribe del lado del servidor. Avanzar y anular son
-    // operaciones aparte y llegan con el tablero en F4.
-    const rastro: OperacionCruda = {
-      op: 'PUT',
-      table: 'order_status_history',
-      id: ID.orden,
-      opData: { order_id: ID.orden, status: 'preparing' }
-    };
+  /**
+   * La fila del rastro de una orden RECIEN CREADA la escribe `create_order` del
+   * lado del servidor. Una local llegaria duplicada al bajar.
+   */
+  it('una orden nueva que trae su propio rastro se rechaza', () => {
+    const cola: OperacionCruda[] = [
+      ...colaDeUnaOrden(),
+      {
+        op: 'PUT',
+        table: 'order_status_history',
+        id: ID.rastro,
+        opData: { order_id: ID.orden, status: 'preparing', changed_at: CUANDO }
+      }
+    ];
 
-    expect(agrupar([rastro]).rechazos[0]?.motivo).toMatch(/todavia no tiene su RPC/);
+    const { rechazos } = agrupar(cola);
+    expect(rechazos[0]?.motivo).toMatch(/no escribe su propio rastro/);
+  });
+});
+
+/* ==========================================================================
+   AVANZAR Y ANULAR: la quinta puerta.
+   ========================================================================== */
+
+const CUANDO = '2026-09-02T18:00:00.000Z';
+
+describe('cambiar el estado de una orden', () => {
+  const rastro = (status: string): OperacionCruda => ({
+    op: 'PUT',
+    table: 'order_status_history',
+    id: ID.rastro,
+    opData: { order_id: ID.orden, status, changed_by: ID.empleado, changed_at: CUANDO }
+  });
+
+  const parche = (opData: Record<string, unknown>): OperacionCruda => ({
+    op: 'PATCH',
+    table: 'orders',
+    id: ID.orden,
+    opData
+  });
+
+  const devolucion: OperacionCruda = {
+    op: 'PUT',
+    table: 'cash_movements',
+    id: ID.payout,
+    opData: {
+      shift_id: ID.turno,
+      kind: 'payout',
+      amount: -9900,
+      reason: 'Devolución por anular la orden: se cayó',
+      order_id: ID.orden,
+      created_at: CUANDO
+    }
+  };
+
+  it('avanzar sale como UNA llamada a change_order_status', () => {
+    const { trabajos, rechazos } = agrupar([parche({ status: 'preparing' }), rastro('preparing')]);
+
+    expect(rechazos).toEqual([]);
+    expect(trabajos).toHaveLength(1);
+    const [trabajo] = trabajos;
+    expect(trabajo?.tipo).toBe('rpc');
+    if (trabajo?.tipo !== 'rpc') return;
+    expect(trabajo.funcion).toBe('change_order_status');
+    // El id del RASTRO, no el de la orden: es la clave de idempotencia.
+    expect(trabajo.payload).toMatchObject({ id: ID.rastro, orderId: ID.orden, status: 'preparing' });
+  });
+
+  /**
+   * LAS TRES FILAS SALEN COMO UNA SOLA LLAMADA. Subirlas por separado deja el
+   * caso de la orden anulada sin devolver la plata —o la plata devuelta con la
+   * orden todavia cobrada—, y entre las dos llamadas se puede cortar la luz.
+   */
+  it('anular con devolucion sale como UNA sola llamada, con el payout adentro', () => {
+    const { trabajos, rechazos } = agrupar([
+      devolucion,
+      parche({ status: 'cancelled', cancelled_by: ID.empleado, cancel_reason: 'se cayó' }),
+      rastro('cancelled')
+    ]);
+
+    expect(rechazos).toEqual([]);
+    expect(trabajos).toHaveLength(1);
+    const [trabajo] = trabajos;
+    if (trabajo?.tipo !== 'rpc') throw new Error('deberia ser un rpc');
+    expect(trabajo.funcion).toBe('change_order_status');
+    expect(trabajo.payload).toMatchObject({
+      status: 'cancelled',
+      reason: 'se cayó',
+      payoutId: ID.payout
+    });
+  });
+
+  it('una anulacion sin motivo no cumple el contrato', () => {
+    const { trabajos, rechazos } = agrupar([parche({ status: 'cancelled' }), rastro('cancelled')]);
+
+    expect(trabajos).toEqual([]);
+    expect(rechazos[0]?.motivo).toMatch(/motivo/i);
+  });
+
+  /** Sin la fila del rastro no hay clave de idempotencia: el reintento anularia dos veces. */
+  it('un parche de estado sin su rastro se rechaza', () => {
+    const { trabajos, rechazos } = agrupar([parche({ status: 'preparing' })]);
+
+    expect(trabajos).toEqual([]);
+    expect(rechazos[0]?.motivo).toMatch(/order_status_history/);
+  });
+
+  /**
+   * EL PATCH DE ESTADO ES LA UNICA EXCEPCION, y solo por esas tres columnas.
+   * Cualquier otra es una venta reescrita despues de cobrada.
+   */
+  it('un PATCH que toca el total de una orden se rechaza', () => {
+    const { trabajos, rechazos } = agrupar([parche({ status: 'ready', total: 1 })]);
+
+    expect(trabajos).toEqual([]);
+    expect(rechazos[0]?.motivo).toMatch(/no se reescribe/);
+  });
+
+  /**
+   * Un payout con `order_id` cuya anulacion no vino en esta tanda sigue su
+   * camino de siempre: es un movimiento de caja como cualquier otro.
+   */
+  it('una devolucion sin su anulacion vuelve a add_cash_movement', () => {
+    const { trabajos, rechazos } = agrupar([devolucion]);
+
+    expect(rechazos).toEqual([]);
+    const [trabajo] = trabajos;
+    if (trabajo?.tipo !== 'rpc') throw new Error('deberia ser un rpc');
+    expect(trabajo.funcion).toBe('add_cash_movement');
   });
 });
 

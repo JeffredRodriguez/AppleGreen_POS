@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { uuidV7 } from './ids.js';
+import { numeroVisible, uuidV7 } from './ids.js';
 import { idSchema } from './schemas/vocabulary.js';
 
 const ceros = (): Uint8Array => new Uint8Array(10);
@@ -65,5 +65,20 @@ describe('uuidV7', () => {
   it('mil seguidos no repiten ninguno', () => {
     const vistos = new Set(Array.from({ length: 1000 }, () => uuidV7()));
     expect(vistos.size).toBe(1000);
+  });
+});
+
+describe('el numero visible de una orden', () => {
+  it('rellena a tres digitos para que se lean parejos', () => {
+    expect(numeroVisible('K1', 42)).toBe('K1-042');
+    expect(numeroVisible('K1', 7)).toBe('K1-007');
+  });
+
+  /**
+   * Truncar produciria dos ordenes con el mismo numero en el mismo dia, que es
+   * peor que un numero de cuatro digitos.
+   */
+  it('pasado el 999 sigue creciendo en vez de truncar', () => {
+    expect(numeroVisible('K2', 1000)).toBe('K2-1000');
   });
 });

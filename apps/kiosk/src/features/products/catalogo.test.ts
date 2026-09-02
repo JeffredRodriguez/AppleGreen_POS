@@ -4,6 +4,7 @@ import {
   agrupar,
   buscar,
   cuantosEnElMenu,
+  deltaDesdeTexto,
   hayCatalogo,
   huerfanos,
   precioDesdeTexto,
@@ -161,5 +162,35 @@ describe('si hay catalogo para vender', () => {
 
   it('con categorias pero todo agotado, no', () => {
     expect(hayCatalogo([bebidas], [producto(2, bebidas.id, { disponible: false })])).toBe(false);
+  });
+});
+
+describe('el delta de una variante', () => {
+  /**
+   * `precioDesdeTexto` tira todo lo que no sea digito, asi que convertiria
+   * −200 en 200: una variante que RESTA plata guardada como una que la suma,
+   * sin ningun error a la vista. Por eso el delta tiene su propia lectura.
+   */
+  it('conserva el signo, que precioDesdeTexto perderia', () => {
+    expect(deltaDesdeTexto('-200')).toBe(-200);
+    expect(precioDesdeTexto('-200')).toBe(200);
+  });
+
+  /** El de la pantalla es el menos de verdad, no el guion del teclado. */
+  it('acepta el signo menos que imprime la lista', () => {
+    expect(deltaDesdeTexto('−200')).toBe(-200);
+  });
+
+  it('sin signo suma', () => {
+    expect(deltaDesdeTexto('500')).toBe(500);
+  });
+
+  it('el punto de los miles no lo parte', () => {
+    expect(deltaDesdeTexto('1.500')).toBe(1500);
+  });
+
+  it('sin digitos no hay numero', () => {
+    expect(deltaDesdeTexto('')).toBe(null);
+    expect(deltaDesdeTexto('-')).toBe(null);
   });
 });

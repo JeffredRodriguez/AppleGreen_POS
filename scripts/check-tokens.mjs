@@ -13,6 +13,19 @@ import { join, relative, sep } from 'node:path';
 const RAIZ = process.cwd();
 const CAPA_PRIMITIVOS = join('packages', 'ui-glass', 'src', 'tokens', 'primitivos.css');
 
+/**
+ * LO QUE NO ES INTERFAZ: el papel.
+ *
+ * El ticket de la impresora termica es tinta negra sobre papel blanco. No tiene
+ * tema al que responder, no lo mira nadie en una pantalla, y sus dos colores no
+ * son una decision de diseño: son el papel y la tinta.
+ *
+ * La excepcion es de UN archivo y no de su carpeta, a proposito: si alguien
+ * clava un color en el adaptador de la impresora —o en cualquier otro sitio de
+ * `electron/`— la regla lo sigue viendo. Lo cuida un caso de prueba de abajo.
+ */
+const FUERA_DEL_TEMA = [join('apps', 'kiosk', 'electron', 'printing', 'paginaDelTicket.ts')];
+
 // #hex, rgb(), hsl(), y funciones de color con literales
 const COLOR_CRUDO = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\s*\(/g;
 const OKLCH_LITERAL = /\bokl(?:ch|ab)\s*\(([^)]*)\)/g;
@@ -39,7 +52,9 @@ function revisar(raiz) {
   for (const dir of objetivo) {
     for (const archivo of archivos(dir, ['.css', '.tsx', '.ts', '.html'])) {
       const rel = relative(raiz, archivo);
-      const esPrimitivos = rel.split('/').join(sep) === CAPA_PRIMITIVOS;
+      const ruta = rel.split('/').join(sep);
+      const esPrimitivos = ruta === CAPA_PRIMITIVOS;
+      const esPapel = FUERA_DEL_TEMA.includes(ruta);
       // Los comentarios se vacian ANTES de mirar, conservando los saltos de
       // linea para que los numeros de linea sigan siendo los del archivo. Sin
       // esto el chequeo se dispara con el comentario que documenta de donde
@@ -52,7 +67,7 @@ function revisar(raiz) {
         const n = i + 1;
 
         // 1. Ningun color crudo fuera de los primitivos.
-        if (!esPrimitivos) {
+        if (!esPrimitivos && !esPapel) {
           for (const m of linea.matchAll(COLOR_CRUDO)) {
             problemas.push(`${rel}:${n}  color crudo '${m[0]}' — usa un token semantico`);
           }
@@ -106,7 +121,12 @@ const CASOS = [
     texto: '.y { color: oklch(0.7 0.14 134); }\n' },
   { nombre: 'rgba en un tsx',
     archivo: 'apps/kiosk/src/shared/__violacion.tsx',
-    texto: 'export const x = { border: "1px solid rgba(255,255,255,.1)" };\n' }
+    texto: 'export const x = { border: "1px solid rgba(255,255,255,.1)" };\n' },
+  // La excepcion del papel es de UN archivo, no de su carpeta: en el resto de
+  // printing/ la regla tiene que seguir viendo.
+  { nombre: 'hex en el resto de printing/',
+    archivo: 'apps/kiosk/electron/printing/__violacion.ts',
+    texto: 'export const x = "#ff0000";\n' }
 ];
 
 let fallos = 0;

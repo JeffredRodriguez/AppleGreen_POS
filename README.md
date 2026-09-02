@@ -144,10 +144,14 @@ codeKiosk/
 │     │  ├─ imagenes/            # las fotos del menú (§5.21)
 │     │  │  ├─ almacen.ts        # subir, bajar y encontrar sin red
 │     │  │  └─ puente.ts         # el esquema agk-img:// y la subida
-│     │  ├─ printing/
+│     │  ├─ printing/            # el puerto de impresión (§5.7)
+│     │  │  ├─ paginaDelTicket.ts # el HTML del rollo, puro
+│     │  │  ├─ cola.ts            # de a uno, en orden, con reintento
+│     │  │  ├─ puente.ts          # elegir impresora y reimprimir
 │     │  │  ├─ NoopPrinter.ts
 │     │  │  ├─ PdfPreviewPrinter.ts
 │     │  │  └─ EscPosPrinter.ts   # llega con el hardware
+│     │  ├─ dispositivo.ts        # quién es esta computadora: K1
 │     │  ├─ clockOffset.ts        # deriva del reloj del sistema
 │     │  └─ updater.ts
 │     └─ src/                     # renderer
@@ -221,14 +225,22 @@ una función y un `expect`.
 
 ```
 packages/core/src/
-├─ money.ts             # totales, impuestos, redondeo, descuentos
+├─ money.ts             # totales, descuentos, vuelto, sugerencias de billete
 ├─ time.ts              # businessDayOf(), BUSINESS_TZ, corte de día
-├─ ids.ts               # uuidV7(): el id que genera el cliente (§5.17)
+├─ ids.ts               # uuidV7() y numeroVisible(): K1-042 (§5.17, §7)
 ├─ roles.ts             # matriz de permisos
+├─ transitions.ts       # la tabla de estados de una orden (§5.20)
 ├─ printing/
 │  ├─ TicketDocument.ts # estructura de datos del ticket
-│  └─ PrinterPort.ts    # interface del puerto
+│  ├─ PrinterPort.ts    # interface del puerto
+│  ├─ armarTicket.ts    # del agregado al documento, todo resuelto
+│  └─ aTexto.ts         # el documento renglón por renglón (§5.7)
 └─ schemas/             # Zod compartido cliente/servidor
+   ├─ catalogo.ts       # categorías, productos y sus variantes
+   ├─ nuevaOrden.ts     # lo que la pantalla puede saber de una venta
+   ├─ tablero.ts        # el modelo de lectura de Órdenes, y anular
+   ├─ order.ts          # el agregado completo que valida el RPC
+   └─ caja.ts           # abrir, mover, cerrar
 ```
 
 Es el paquete que se define primero (F1) y el que congela los contratos para que B y C
@@ -502,6 +514,26 @@ Cuatro decisiones que se toman ahora, no después:
 Costo hoy: aproximadamente un día. Costo de agregarlo después sin el puerto: reescribir la
 vista de orden.
 
+**Aterrizó en F4**, con una pieza que no estaba en la lista y resultó ser la que sostiene todo
+lo demás: `@agk/core/printing/aTexto.ts`, que arma el ticket **renglón por renglón**. Una
+impresora térmica no dibuja: escribe caracteres en una grilla de ancho fijo —32 columnas en el
+papel de 58 mm, 48 en el de 80—, y esa maqueta tiene que ser **una sola** para los dos
+adaptadores. Si cada uno maquetara por su cuenta, la vista previa mostraría un ticket que nadie
+va a imprimir nunca, y el día que llegue el hardware habría que descubrir de nuevo dónde caen
+los cortes de línea. Con los renglones resueltos en `@agk/core`, el PDF los pinta en una fuente
+monoespaciada, el ESC/POS los va a mandar tal cual, y la maqueta se prueba con `expect`.
+
+El `PdfPreviewPrinter` imprime con `@page { size: 80mm auto }` y `preferCSSPageSize`. Un rollo
+térmico no tiene alto: sale el papel que haga falta. Con una página de alto fijo, un ticket de
+tres líneas saldría con veinte centímetros de blanco y uno de veinte líneas saldría partido en
+dos hojas — que en un rollo significa un corte a la mitad de la cuenta.
+
+Y **cobrar no espera al papel**: `encolar` devuelve al instante. La venta ya se escribió y la
+orden ya tiene su número; que el ticket tarde diez segundos no puede tener a alguien parado
+frente a la caja. Después de cinco intentos la cola se rinde y lo dice fuerte en el log — sin
+perder nada, porque el `TicketDocument` está guardado con la orden y el tablero puede volver a
+mandarlo.
+
 ### 5.8 Roles y PIN
 
 Dos roles: `owner` y `employee`. Login por PIN contra la edge function `auth-pin` (portada
@@ -641,6 +673,27 @@ queda en `OrderStatusHistory`.
 **Por qué:** sin anulación, el único recurso del dueño ante un error es no hacer nada, y los
 números del día quedan mal para siempre. Sin rastro del reembolso, el arqueo no cuadra y
 nadie sabe por qué.
+
+**Aterrizó en F4** como `change_order_status`, la quinta puerta a las tablas de dinero (§5.11) —
+la misma función avanza y anula, porque la parte difícil (la tabla de transiciones, el rastro, el
+bloqueo de la fila) es idéntica y lo único que agrega `cancelled` es la devolución. Tres cosas
+que se decidieron ahí y no son obvias:
+
+- **La clave de idempotencia es la fila del rastro.** En un UPDATE no nace ningún id nuevo, así
+  que el id que manda el cliente es el de `order_status_history`. Sin eso, un reintento de la
+  cola anularía dos veces y devolvería la plata dos veces.
+- **Solo se devuelve el EFECTIVO.** Un SINPE devuelto no sale del cajón, y anotarlo
+  descuadraría el arqueo por el monto de la devolución.
+- **`close_shift` no cambió.** Sigue sumando los pagos en efectivo de todas las órdenes del
+  turno, anuladas incluidas — la plata entró de verdad— y el `payout`, que es negativo, la saca.
+  Sumar la entrada y restar la salida da el cajón que hay. Excluir la orden *y* anotar el payout
+  restaría dos veces. Comprobado contra dev: apertura ₡10 000 + ventas ₡1 000 − movimientos
+  ₡1 000 = esperado ₡10 000.
+
+El payout va al turno **abierto hoy**, no al turno en que se cobró: la plata sale del cajón en
+el momento de devolverla. Por eso, si hay efectivo que devolver y no hay caja abierta, la
+anulación se rechaza con esas palabras — "el dinero que sale de la caja siempre deja rastro" no
+admite un caso sin rastro.
 
 ### 5.13 Primer arranque
 
@@ -1065,6 +1118,54 @@ Corre en el trabajo de cada día (§5.18) y treinta segundos después de que alg
 foto — ese retraso es para que la cola alcance a subir la fila; si no alcanzó porque no había
 red, la recoge la próxima vez.
 
+### 5.22 El cobro, el vuelto y las variantes
+
+Tres cosas que estaban mal pensadas en la primera versión de Tomar Orden y se rehicieron
+después de una prueba de mostrador de dos minutos. Vale escribirlas porque las tres son de la
+misma familia: **el modelo estaba bien y la pantalla lo exponía crudo**.
+
+**El efectivo se comporta distinto de todo lo demás.** Con un billete, el número que entra no es
+el número que se cobra: quien paga entrega ₡5 000 por una cuenta de ₡4 950 y se lleva ₡50. La
+pantalla anotaba el billete entero como pago, la resta daba −50, decía *"se pasó"* y apagaba el
+botón de cobrar — una venta de todos los días que el sistema no dejaba hacer. Ahora el campo
+pregunta **con cuánto paga**: la orden recibe lo que le tocaba (`loQueSeAplica`) y el resto se
+muestra como **vuelto**.
+
+`order_payments.amount` guarda **lo aplicado**, no lo entregado, y no hay columna de vuelto. El
+cajón termina con lo aplicado —entró el billete, salió el vuelto— y es exactamente lo que suma
+`close_shift`. Guardar el billete haría que el arqueo esperara ₡50 que ya no están, y la caja no
+cuadraría **todas las noches** por el vuelto de cada venta. El vuelto no es un dato que se
+pierda: es uno que se deduce, y lo que hace falta de él pasa en el mostrador, no en el libro de
+ventas.
+
+**SINPE y tarjeta no tienen campo de monto.** El SINPE lo hace el cliente desde su teléfono y la
+tarjeta la pasa el empleado en el datáfono, los dos por el monto exacto: no existe el "pago de
+más" ahí, así que teclearlo solo agrega una forma de equivocarse. Un toque y cubren lo que
+falte. Para dividir —"mil en efectivo y el resto por SINPE"— se anota primero el efectivo, que
+es la parte que puede ser cualquier número.
+
+**El descuento pedía cuatro decisiones para hacer un 2x1**: tipo, valor, motivo y sobre qué — y
+el valor había que sacarlo a mano, el precio de la unidad por cuántos pares hay en la línea. Una
+cuenta mental con gente esperando es una cuenta que sale mal. Ahora cada botón es un descuento
+entero **con su monto ya calculado escrito encima**, y el motivo sale del botón en vez de un
+desplegable que se queda en la primera opción todo el día: tocar "Cortesía" ya dice que fue una
+cortesía. Solo el camino a mano pregunta el motivo, porque ahí de verdad no se puede deducir.
+
+**Las variantes existían en la base desde F1 y no había pantalla.** `variant_groups` y `variants`
+bajaban a la réplica, tenían sus policies y nadie podía crear un tamaño. Se agregaron el editor
+(en el formulario del producto) y el selector (en el mostrador, solo para los productos que
+tienen preguntas que hacer: un café sin variantes se sigue agregando de un toque).
+
+Dos decisiones del modelo que se tomaron ahí:
+
+- **`deleted_at` en las dos tablas.** No había forma de sacar una variante cargada por error:
+  no hay policy de DELETE en ninguna tabla y `agrupar` rechaza el DELETE de todas. Se podía
+  crear y no se podía sacar.
+- **El orden de los grupos se deduce, no se configura.** Primero los obligatorios (`min` mayor),
+  porque el tamaño se elige antes que los agregados; dentro de cada uno, las variantes por
+  precio, que hace salir "Pequeño, Mediano, Grande" solo. Una columna de orden sería un campo
+  más en el formulario para llegar al mismo resultado.
+
 ---
 
 ## 6. Cómo funciona el offline
@@ -1127,8 +1228,8 @@ Category        id, name, sort_order, is_active, deleted_at?
 Product         id, category_id, name, price, image_url, is_available, is_active
                 (image_url guarda la LLAVE del objeto en el bucket privado
                  `menu`, no una URL: products/<uuid>.webp. Ver 5.21)
-VariantGroup    id, product_id, name, min, max
-Variant         id, group_id, name, price_delta
+VariantGroup    id, product_id, name, min, max, deleted_at
+Variant         id, group_id, name, price_delta, deleted_at
 
 Order           id (uuid v7), device_id, seq, order_source, order_type, status,
                 customer_name?, subtotal, discount_total, tax_total, total,
@@ -1314,6 +1415,23 @@ El id del dispositivo vive en `dispositivo.json`, junto a la sesión y al reloj,
 `K1`. Cuando llegue la segunda máquina hay que darle otro **antes** de que tome su primera
 orden; si no, el mismo índice único la frena y sus órdenes terminan en el buzón — un fallo
 ruidoso, no una venta perdida en silencio.
+
+**La salida está demostrada**, no afirmada: `electron/printing/ordenDeF4.test.ts` toma la orden
+en una réplica que nunca se conecta, le aplica el 2x1, la paga con efectivo y SINPE, comprueba
+que `Σ pagos == total` es exacto, rearma el agregado desde la cola del motor de sync para probar
+que se podría subir, y **levanta Electron de verdad** para sacar el PDF y confirmar que el
+archivo empieza con `%PDF-`. Sin esa última parte, "genera un PDF" sería una afirmación sobre
+código que nadie ejecutó nunca.
+
+**La segunda mitad de la fase corrigió la primera.** El cobro, los descuentos y las variantes se
+rehicieron después de una prueba de mostrador de dos minutos que encontró tres cosas mal
+pensadas — está contado en §5.22, porque las tres son de la misma familia y vale no repetirlas.
+
+Lo que la fase **agregó al puente de datos** y no estaba planeado: las consultas ahora aceptan
+**parámetros**. El tablero necesita las órdenes de un día, y sin `where` habría que traer las
+cien mil que existen para pintar las treinta de hoy. Los valores van por `?` —nunca
+interpolados— y además validados de a uno contra el schema que la consulta declara: es la misma
+regla de la lista cerrada de nombres, aplicada a lo que viaja adentro del SQL.
 
 ### F5 — Caja + Promociones + Dashboard + Reportes
 

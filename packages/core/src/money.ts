@@ -181,3 +181,67 @@ export function formatearColones(monto: Colones): string {
   revisarEntero(monto, 'el monto a mostrar');
   return FORMATO.format(monto);
 }
+
+/* ==========================================================================
+   EL EFECTIVO Y SU VUELTO.
+
+   Es la unica parte del cobro donde el numero que entra NO es el numero que se
+   guarda, y confundirlos es lo que hacia que pagar ₡5 000 una cuenta de ₡4 950
+   dijera "se paso" y no dejara cobrar.
+
+   Quien paga entrega un BILLETE. La orden recibe lo que le tocaba. La
+   diferencia vuelve a la mano del cliente y no es plata del negocio ni un
+   segundo pago: es el mismo pago, contado de otra forma.
+
+   Por eso `order_payments.amount` guarda lo APLICADO y no lo entregado. El
+   cajon termina con lo aplicado —entro el billete, salio el vuelto— y es
+   exactamente lo que suma `close_shift` para calcular `expected_amount`. Si se
+   guardara el billete, el arqueo esperaria ₡50 que ya no estan y la caja no
+   cuadraria todas las noches por el vuelto de cada venta.
+
+   Y por eso el vuelto no tiene columna: no es un dato que se pierda, es uno
+   que se deduce. Lo que se necesita de el —que la persona lo vea— pasa en el
+   mostrador, no en el libro de ventas.
+   ========================================================================== */
+
+/** Lo que hay que devolver. Nunca negativo: pagar de menos no es un vuelto. */
+export function vuelto(recibido: Colones, aCobrar: Colones): Colones {
+  revisarEntero(recibido, 'lo recibido');
+  revisarEntero(aCobrar, 'lo que se cobra');
+  return Math.max(0, recibido - aCobrar);
+}
+
+/**
+ * Lo que se registra como pago: lo entregado, pero nunca mas de lo que se
+ * debia. Es lo que hace que `Σ pagos == total` siga siendo una igualdad exacta
+ * aunque el billete sea mas grande que la cuenta.
+ */
+export function loQueSeAplica(recibido: Colones, aCobrar: Colones): Colones {
+  revisarEntero(recibido, 'lo recibido');
+  revisarEntero(aCobrar, 'lo que se cobra');
+  return Math.max(0, Math.min(recibido, aCobrar));
+}
+
+/** Los billetes que circulan en Costa Rica. Las monedas no hacen falta aca. */
+export const BILLETES: readonly Colones[] = [1000, 2000, 5000, 10000, 20000];
+
+/**
+ * CON QUE SE VA A PAGAR: los cuatro montos mas probables, para no teclear.
+ *
+ * El primero es el monto justo —la mitad de las veces se paga contado— y
+ * despues los billetes con los que se paga una cuenta de ese tamaño. Que sean
+ * botones y no un teclado numerico es lo que hace que un cobro sean dos toques.
+ *
+ * El redondeo al millar de arriba esta porque tambien se paga con billetes
+ * sueltos que ya no son un billete solo: una cuenta de ₡3 712 se paga con
+ * ₡4 000 mucho mas seguido que con ₡5 000.
+ */
+export function sugerenciasDeEfectivo(aCobrar: Colones): Colones[] {
+  revisarEntero(aCobrar, 'lo que se cobra');
+  if (aCobrar <= 0) return [];
+
+  const alMillar = Math.ceil(aCobrar / 1000) * 1000;
+  const candidatos = [aCobrar, alMillar, ...BILLETES.filter((b) => b > aCobrar)];
+
+  return [...new Set(candidatos)].sort((a, b) => a - b).slice(0, 4);
+}

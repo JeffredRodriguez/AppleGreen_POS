@@ -17,18 +17,23 @@
  * adentro de la respuesta hace que ese orden no exista.
  *
  * ────────────────────────────────────────────────────────────────────────────
- * UNA SUSCRIPCION POR VENTANA Y POR CONSULTA.
+ * UNA SUSCRIPCION POR VENTANA, POR CONSULTA Y POR PARAMETROS.
  *
- * La llave es `<id de la ventana>:<nombre>`, y suscribirse de nuevo REEMPLAZA
- * la anterior. Es lo que hace que recargar el renderer no acumule vigilantes:
- * en un recargado el `useEffect` de React no alcanza a limpiar nada —la pagina
- * se va sin avisar— y sin esto quedaria un `watch` corriendo por cada F5, cada
- * uno consultando SQLite para siempre.
+ * La llave es `<id de la ventana>:<nombre>:<parametros>`, y suscribirse de
+ * nuevo REEMPLAZA la anterior. Es lo que hace que recargar el renderer no
+ * acumule vigilantes: en un recargado el `useEffect` de React no alcanza a
+ * limpiar nada —la pagina se va sin avisar— y sin esto quedaria un `watch`
+ * corriendo por cada F5, cada uno consultando SQLite para siempre.
+ *
+ * Los parametros entran en la llave porque el ticket de la orden A y el de la
+ * orden B son la MISMA consulta con distinto argumento: sin ellos, abrir la
+ * segunda apagaria el vigilante de la primera — y, peor, las filas de una
+ * llegarian rotuladas con el nombre que la otra esta escuchando.
  * ────────────────────────────────────────────────────────────────────────────
  */
 import { ipcMain } from 'electron';
 import type { WebContents } from 'electron';
-import { CONSULTAS, esConsultaConocida, leerFilas } from './consultas.js';
+import { CONSULTAS, esConsultaConocida, leerFilas, leerParametros } from './consultas.js';
 import type { NombreDeConsulta } from './consultas.js';
 import { aplicar, escrituraSchema } from './escrituras.js';
 import type { ContextoDeOrden } from './escrituras.js';
@@ -38,6 +43,7 @@ import { offsetConocido } from '../clockOffset.js';
 import { idDelDispositivo } from '../dispositivo.js';
 import { leerSesion } from '../auth/sessionStore.js';
 import { recogerLasFotosDespues } from '../imagenes/puente.js';
+import { imprimirTicket } from '../printing/puente.js';
 
 /**
  * Cuanto espera el vigilante antes de volver a consultar.
@@ -55,7 +61,8 @@ interface Vigilante {
 
 const vigilantes = new Map<string, Vigilante>();
 
-const llave = (ventana: WebContents, nombre: string): string => `${String(ventana.id)}:${nombre}`;
+const llave = (ventana: WebContents, nombre: string, parametros: readonly unknown[]): string =>
+  `${String(ventana.id)}:${nombre}:${JSON.stringify(parametros)}`;
 
 function soltar(clave: string): void {
   const vigilante = vigilantes.get(clave);
@@ -73,7 +80,7 @@ function soltarLoDeLaVentana(ventana: WebContents): void {
 
 export type RespuestaDeSuscripcion =
   | { ok: true; filas: unknown[] }
-  | { ok: false; motivo: 'sin-replica' | 'consulta-desconocida' };
+  | { ok: false; motivo: 'sin-replica' | 'consulta-desconocida' | 'parametros-invalidos' };
 
 /**
  * La hora CORREGIDA, en ISO.
@@ -114,6 +121,7 @@ function contextoDeOrden(): ContextoDeOrden | null {
     deviceId: idDelDispositivo(),
     employeeId: sesion.empleadoId,
     employeeName: sesion.nombre,
+    employeeRole: sesion.rol,
     // El dia de negocio sale del reloj CORREGIDO y del corte de las 5 am: a
     // las 11 de la noche del martes la venta sigue siendo del martes, y a las
     // 2 de la mañana del miercoles tambien (README 5.5).
@@ -134,27 +142,35 @@ export function abrirElPuenteDeDatos(): void {
    */
   ipcMain.handle(
     'datos:suscribir',
-    async (evento, nombre: unknown): Promise<RespuestaDeSuscripcion> => {
+    async (evento, nombre: unknown, crudos: unknown): Promise<RespuestaDeSuscripcion> => {
       if (!esConsultaConocida(nombre)) {
         console.error('[datos] alguien pidio una consulta que no existe:', nombre);
         return { ok: false, motivo: 'consulta-desconocida' };
+      }
+
+      const consulta = CONSULTAS[nombre as NombreDeConsulta];
+      // Los valores tambien son frontera: van por `?` y ademas validados de a
+      // uno, para que un `business_day` inventado no llegue a la base.
+      const parametros = leerParametros(consulta, crudos);
+      if (parametros === null) {
+        console.error('[datos] parametros invalidos para', nombre, crudos);
+        return { ok: false, motivo: 'parametros-invalidos' };
       }
 
       const base = await baseLista();
       if (base === null) return { ok: false, motivo: 'sin-replica' };
 
       const ventana = evento.sender;
-      const clave = llave(ventana, nombre);
+      const clave = llave(ventana, nombre, parametros);
       soltar(clave); // un recargado no deja al anterior corriendo
 
-      const consulta = CONSULTAS[nombre as NombreDeConsulta];
       const cortar = new AbortController();
       vigilantes.set(clave, { cortar, ventana });
       ventana.once('destroyed', () => soltarLoDeLaVentana(ventana));
 
       base.watch(
         consulta.sql,
-        [],
+        parametros,
         {
           onResult: (resultado) => {
             if (ventana.isDestroyed()) {
@@ -163,6 +179,9 @@ export function abrirElPuenteDeDatos(): void {
             }
             ventana.send('datos:cambio', {
               nombre,
+              // Los parametros vuelven con las filas: es como la pantalla sabe
+              // que estas son las suyas y no las de otra orden abierta al lado.
+              parametros,
               // `resultado.array` y no `rows._array`: el segundo esta marcado
               // como deprecado en el SDK y devuelve `any[]`.
               filas: leerFilas(consulta, resultado.array, (motivo) =>
@@ -177,7 +196,7 @@ export function abrirElPuenteDeDatos(): void {
 
       // La primera tanda se consulta aca y no se espera del vigilante: ver la
       // cabecera del archivo.
-      const filas = await base.getAll(consulta.sql);
+      const filas = await base.getAll(consulta.sql, parametros);
       return {
         ok: true,
         filas: leerFilas(consulta, filas, (motivo) =>
@@ -187,8 +206,11 @@ export function abrirElPuenteDeDatos(): void {
     }
   );
 
-  ipcMain.handle('datos:desuscribir', (evento, nombre: unknown) => {
-    if (typeof nombre === 'string') soltar(llave(evento.sender, nombre));
+  ipcMain.handle('datos:desuscribir', (evento, nombre: unknown, crudos: unknown) => {
+    if (!esConsultaConocida(nombre)) return;
+    const parametros = leerParametros(CONSULTAS[nombre as NombreDeConsulta], crudos);
+    if (parametros === null) return;
+    soltar(llave(evento.sender, nombre, parametros));
   });
 
   /**
@@ -221,6 +243,20 @@ export function abrirElPuenteDeDatos(): void {
       // es lo que la hace segura con la cola de sync de por medio.
       if (hecho.ok && leida.data.nombre === 'guardarProducto') recogerLasFotosDespues();
 
+      /*
+       * EL TICKET SALE DESPUES DE QUE LA VENTA ESTA ESCRITA, y sin esperarlo.
+       * La orden ya esta en el disco y ya tiene su numero; que la impresora
+       * tarde —o que no haya ninguna— no puede tener a alguien parado frente a
+       * la caja (README 5.7).
+       */
+      if (hecho.ok && hecho.ticket !== undefined) imprimirTicket(hecho.ticket);
+
+      // El ticket no cruza el IPC: la pantalla no lo necesita y es lo mas
+      // pesado que devuelve esta llamada.
+      if (hecho.ok && hecho.ticket !== undefined) {
+        return { ok: true, ...(hecho.id === undefined ? {} : { id: hecho.id }),
+                 ...(hecho.numero === undefined ? {} : { numero: hecho.numero }) };
+      }
       return hecho;
     } catch (causa) {
       console.error('[datos] no se pudo escribir', leida.data.nombre, causa);

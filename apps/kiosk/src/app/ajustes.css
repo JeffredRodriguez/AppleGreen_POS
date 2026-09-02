@@ -103,3 +103,47 @@
   -webkit-user-select: text;
   word-break: break-all;
 }
+
+/* ============================================================================
+   LA IMPRESORA.
+
+   Se elige acá y nunca se hardcodea (README 5.7). El `EscPosPrinter` se suma a
+   esta lista el día que compren el hardware, y nada más cambia.
+   ============================================================================ */
+
+.impresora {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+}
+.impresora h2 {
+  font-family: var(--fuente-titulo);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+}
+
+.impresora-cuerpo {
+  display: grid;
+  gap: 12px;
+}
+
+.impresora-opcion {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 10px;
+  cursor: pointer;
+}
+.impresora-opcion > span {
+  display: grid;
+  gap: 2px;
+  color: var(--txt-fuerte);
+}
+/* Qué hace cada una, dicho al lado y no en una ayuda escondida: se elige una
+   vez y quien la elige no vuelve a leer esto nunca. */
+.impresora-explicacion {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}

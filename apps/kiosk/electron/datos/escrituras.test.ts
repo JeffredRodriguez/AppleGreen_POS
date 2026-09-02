@@ -340,6 +340,7 @@ const CONTEXTO = {
   deviceId: 'K1',
   employeeId: '01930000-7777-7000-8000-000000000001',
   employeeName: 'María Fernanda Rojas',
+  employeeRole: 'owner',
   businessDay: '2026-09-01',
   createdAt: '2026-09-01T18:30:00.000Z',
   clockOffsetMs: -381,
@@ -377,7 +378,7 @@ describe('crear una orden', () => {
 
     const r = await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
 
-    expect(r).toEqual({ ok: true, id: ORDEN });
+    expect(r).toMatchObject({ ok: true, id: ORDEN, numero: 'K1-001' });
     expect(inserts(hecho)).toEqual(['orders', 'order_items', 'order_payments']);
   });
 
@@ -427,11 +428,16 @@ describe('crear una orden', () => {
    * recargue en el medio, no puede producir dos ventas.
    */
   it('la misma orden dos veces no escribe dos veces', async () => {
-    const { db, hecho } = baseFalsa({ 'SELECT id FROM orders': [{ id: ORDEN }] });
+    const { db, hecho } = baseFalsa({
+      'SELECT id FROM orders': [{ id: ORDEN }],
+      'SELECT seq FROM orders': [{ seq: 7 }]
+    });
 
     const r = await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
 
-    expect(r).toEqual({ ok: true, id: ORDEN });
+    // EL MISMO NUMERO, no uno nuevo: quien reintenta tiene que poder repetir en
+    // voz alta el numero que ya dijo. Sale del `seq` que la orden YA tiene.
+    expect(r).toEqual({ ok: true, id: ORDEN, numero: 'K1-007' });
     expect(inserts(hecho)).toEqual([]);
   });
 
@@ -454,7 +460,7 @@ describe('crear una orden', () => {
     const { db, hecho } = baseFalsa();
     const r = await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
 
-    expect(r).toEqual({ ok: true, id: ORDEN });
+    expect(r).toMatchObject({ ok: true, id: ORDEN, numero: 'K1-001' });
     const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
     expect(cabecera?.params[13]).toBeNull();
   });
@@ -502,7 +508,7 @@ describe('los invariantes de la orden', () => {
       CONTEXTO
     );
 
-    expect(r).toEqual({ ok: true, id: ORDEN });
+    expect(r).toMatchObject({ ok: true, id: ORDEN, numero: 'K1-001' });
     expect(hecho.filter((h) => h.sql.startsWith('INSERT INTO order_payments'))).toHaveLength(2);
   });
 
@@ -531,7 +537,7 @@ describe('los invariantes de la orden', () => {
       CONTEXTO
     );
 
-    expect(r).toEqual({ ok: true, id: ORDEN });
+    expect(r).toMatchObject({ ok: true, id: ORDEN, numero: 'K1-001' });
     const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
     expect(cabecera?.params[7]).toBe(3000);
     expect(cabecera?.params[8]).toBe(500);
@@ -623,5 +629,303 @@ describe('el ticket que se guarda con la orden', () => {
     expect(ticket.employeeName).toBe('María Fernanda Rojas');
     expect(ticket.payments[0]?.method).toBe('Efectivo');
     expect(ticket.total).toBe(3000);
+  });
+});
+
+/* ==========================================================================
+   LAS VARIANTES.
+   ========================================================================== */
+
+const GRUPO = '01930000-aaaa-7000-8000-000000000001';
+const VAR = '01930000-aaaa-7000-8000-000000000002';
+
+const grupo = {
+  id: GRUPO,
+  productoId: PROD,
+  nombre: 'Tamaño',
+  min: 1,
+  max: 1,
+  eliminado: false
+};
+
+const varianteGrande = {
+  id: VAR,
+  grupoId: GRUPO,
+  nombre: 'Grande',
+  delta: 500,
+  eliminado: false
+};
+
+describe('los tamaños y los agregados', () => {
+  it('un grupo que pide mas de lo que deja elegir no cruza el puente', () => {
+    const leido = escrituraSchema.safeParse({
+      nombre: 'guardarGrupo',
+      grupo: { ...grupo, min: 3, max: 1 }
+    });
+    expect(leido.success).toBe(false);
+  });
+
+  it('guardar un grupo lo inserta con su producto', async () => {
+    const { db, hecho } = baseFalsa({ 'SELECT deleted_at FROM products': [{ deleted_at: null }] });
+
+    const r = await aplicar(db, { nombre: 'guardarGrupo', grupo });
+
+    expect(r).toEqual({ ok: true });
+    const escritura = hecho.find((h) => h.sql.startsWith('INSERT'));
+    expect(escritura?.sql).toMatch(/INSERT INTO variant_groups/);
+  });
+
+  /**
+   * La clave foranea de Postgres lo frenaria igual, pero recien AL SUBIR: seria
+   * un elemento del buzon horas despues, con la persona ya en su casa. Aca se
+   * dice mientras el formulario esta abierto.
+   */
+  it('no se le cuelga un grupo a un producto que no existe', async () => {
+    const { db, hecho } = baseFalsa();
+
+    const r = await aplicar(db, { nombre: 'guardarGrupo', grupo });
+
+    expect(r).toEqual({ ok: false, motivo: 'Ese producto ya no existe.' });
+    expect(hecho.some((h) => h.sql.startsWith('INSERT'))).toBe(false);
+  });
+
+  it('ni a un producto borrado', async () => {
+    const { db } = baseFalsa({
+      'SELECT deleted_at FROM products': [{ deleted_at: '2026-09-01T00:00:00.000Z' }]
+    });
+
+    const r = await aplicar(db, { nombre: 'guardarGrupo', grupo });
+
+    expect(r).toEqual({ ok: false, motivo: 'Ese producto está borrado.' });
+  });
+
+  it('una variante necesita su grupo vivo', async () => {
+    const { db } = baseFalsa({
+      'SELECT deleted_at FROM variant_groups': [{ deleted_at: '2026-09-01T00:00:00.000Z' }]
+    });
+
+    const r = await aplicar(db, { nombre: 'guardarVariante', variante: varianteGrande });
+
+    expect(r).toEqual({ ok: false, motivo: 'Ese grupo está borrado.' });
+  });
+
+  /** "Sin queso −200" es legitimo: el delta baja el precio de esa unidad. */
+  it('una variante con delta negativo se guarda tal cual', async () => {
+    const { db, hecho } = baseFalsa({
+      'SELECT deleted_at FROM variant_groups': [{ deleted_at: null }]
+    });
+
+    await aplicar(db, {
+      nombre: 'guardarVariante',
+      variante: { ...varianteGrande, nombre: 'Sin queso', delta: -200 }
+    });
+
+    const escritura = hecho.find((h) => h.sql.startsWith('INSERT'));
+    expect(escritura?.sql).toMatch(/INSERT INTO variants/);
+    expect(escritura?.params).toContain(-200);
+  });
+
+  /**
+   * BORRAR ES UNA SOLA COLUMNA. `variant_groups` NO tiene `is_active` —una
+   * variante no "se acaba hoy", o esta en la carta o no esta—, y un UPDATE que
+   * la nombrara subiria una columna que del otro lado no existe.
+   */
+  it('borrar un grupo solo toca deleted_at', async () => {
+    const { db, hecho } = baseFalsa();
+
+    await aplicar(db, { nombre: 'eliminarGrupo', id: GRUPO }, '2026-09-02T10:00:00.000Z');
+
+    const escritura = hecho.find((h) => h.sql.startsWith('UPDATE'));
+    expect(escritura?.sql).toBe('UPDATE variant_groups SET deleted_at = ? WHERE id = ?');
+    expect(escritura?.params).toEqual(['2026-09-02T10:00:00.000Z', GRUPO]);
+  });
+
+  it('borrar una variante tambien', async () => {
+    const { db, hecho } = baseFalsa();
+
+    await aplicar(db, { nombre: 'eliminarVariante', id: VAR }, '2026-09-02T10:00:00.000Z');
+
+    const escritura = hecho.find((h) => h.sql.startsWith('UPDATE'));
+    expect(escritura?.sql).toBe('UPDATE variants SET deleted_at = ? WHERE id = ?');
+  });
+
+  /** No hay policy de DELETE en ninguna tabla: el borrado del proyecto es suave. */
+  it('nunca se emite un DELETE', async () => {
+    const { db, hecho } = baseFalsa();
+
+    await aplicar(db, { nombre: 'eliminarGrupo', id: GRUPO });
+    await aplicar(db, { nombre: 'eliminarVariante', id: VAR });
+
+    expect(hecho.some((h) => h.sql.toUpperCase().includes('DELETE FROM'))).toBe(false);
+  });
+});
+
+/* ==========================================================================
+   AVANZAR Y ANULAR.
+   ========================================================================== */
+
+describe('cambiar el estado de una orden', () => {
+  const conEstado = (status: string, extra: Record<string, unknown[]> = {}) =>
+    baseFalsa({ 'SELECT status, total FROM orders': [{ status, total: 9900 }], ...extra });
+
+  it('avanzar escribe el UPDATE y su fila de rastro, en la misma transaccion', async () => {
+    const { db, hecho } = conEstado('pending');
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'preparing' },
+      '2026-09-02T18:00:00.000Z',
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: true, id: ORDEN });
+    expect(hecho.some((h) => h.sql === 'UPDATE orders SET status = ? WHERE id = ?')).toBe(true);
+    expect(hecho.some((h) => h.sql.startsWith('INSERT INTO order_status_history'))).toBe(true);
+  });
+
+  /**
+   * LA MISMA PUERTA QUE EL SERVIDOR. Sin esto, el rechazo del RPC aparece en el
+   * buzon a las once de la noche en vez de en la pantalla, ahora.
+   */
+  it('un salto que la tabla de transiciones no permite se frena aca', async () => {
+    const { db, hecho } = conEstado('ready');
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'preparing' },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r.ok).toBe(false);
+    expect(hecho.some((h) => h.sql.startsWith('UPDATE'))).toBe(false);
+  });
+
+  it('tocar dos veces el mismo boton lo dice, en vez de encolar dos cambios', async () => {
+    const { db } = conEstado('preparing');
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'preparing' },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: false, motivo: 'Esa orden ya está así.' });
+  });
+
+  it('anular sin motivo no escribe nada', async () => {
+    const { db, hecho } = conEstado('pending');
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', motivo: '   ' },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r.ok).toBe(false);
+    expect(hecho.some((h) => h.sql.startsWith('UPDATE'))).toBe(false);
+  });
+
+  /** Un SINPE devuelto no sale del cajon: anotarlo descuadraria el arqueo. */
+  it('anular una pagada por SINPE no mueve la caja', async () => {
+    const { db, hecho } = conEstado('pending', {
+      "method = 'cash'": [{ suma: 0 }]
+    });
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', motivo: 'se equivocaron' },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r.ok).toBe(true);
+    expect(hecho.some((h) => h.sql.startsWith('INSERT INTO cash_movements'))).toBe(false);
+    const parche = hecho.find((h) => h.sql.startsWith('UPDATE orders SET status = ?, cancelled_by'));
+    expect(parche?.params).toContain('se equivocaron');
+  });
+
+  it('anular una pagada en efectivo saca la plata de la caja, en negativo', async () => {
+    const { db, hecho } = conEstado('pending', {
+      "method = 'cash'": [{ suma: 9900 }],
+      'FROM cash_shifts WHERE closed_at IS NULL': [{ id: CAT }]
+    });
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', motivo: 'se cayó' },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r.ok).toBe(true);
+    const movimiento = hecho.find((h) => h.sql.startsWith('INSERT INTO cash_movements'));
+    expect(movimiento?.params).toContain('payout');
+    expect(movimiento?.params).toContain(-9900);
+  });
+
+  /**
+   * "El dinero que sale de la caja siempre deja rastro" (README 5.12) no admite
+   * un caso sin rastro: sin turno abierto no hay donde anotarlo, y la anulacion
+   * espera.
+   */
+  it('sin caja abierta, una anulacion con efectivo no se puede hacer', async () => {
+    const { db, hecho } = conEstado('pending', { "method = 'cash'": [{ suma: 9900 }] });
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', motivo: 'se cayó' },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({
+      ok: false,
+      motivo: 'Hay efectivo que devolver y la caja está cerrada. Abrila primero.'
+    });
+    expect(hecho.some((h) => h.sql.startsWith('INSERT'))).toBe(false);
+    expect(hecho.some((h) => h.sql.startsWith('UPDATE'))).toBe(false);
+  });
+
+  /** El rastro sale de la SESION, no de lo que diga la pantalla (README 5.8). */
+  it('el rastro se firma con el empleado de la sesion', async () => {
+    const { db, hecho } = conEstado('pending');
+
+    await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'preparing' },
+      undefined,
+      CONTEXTO
+    );
+
+    const rastro = hecho.find((h) => h.sql.startsWith('INSERT INTO order_status_history'));
+    expect(rastro?.params).toContain(CONTEXTO.employeeId);
+  });
+});
+
+/**
+ * EL TICKET VUELVE CON EL RESULTADO, y es lo que el proceso principal manda a
+ * la cola de impresion. Armarlo aca —y no en quien imprime— es lo que hace que
+ * el papel diga lo que se vendio HOY aunque se reimprima en un mes (README 5.7).
+ */
+describe('el ticket de la orden', () => {
+  it('sale armado junto con la venta, con su numero y sus pagos', async () => {
+    const { db } = baseFalsa();
+
+    const r = await aplicar(
+      db,
+      { nombre: 'crearOrden', orden: ordenSimple },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.ticket?.number).toBe('K1-001');
+    expect(r.ticket?.employeeName).toBe(CONTEXTO.employeeName);
+    expect(r.ticket?.paperWidth).toBe(CONTEXTO.paperWidth);
+    expect(r.ticket?.payments).toHaveLength(ordenSimple.payments.length);
   });
 });

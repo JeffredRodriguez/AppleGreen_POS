@@ -231,3 +231,172 @@ export const columnasDeProducto = (p: Producto): ColumnasDeProducto => ({
   is_available: p.disponible ? 1 : 0,
   is_active: p.activo ? 1 : 0
 });
+
+/* ==========================================================================
+   LAS VARIANTES: TAMAÑOS Y AGREGADOS.
+
+   Un grupo es una PREGUNTA que se le hace a quien compra ("¿de que tamaño?",
+   "¿que le agrego?") y sus variantes son las respuestas. `min` y `max` dicen
+   cuantas respuestas admite:
+
+     min 1, max 1   obligatorio y una sola:  el tamaño
+     min 0, max N   opcional y varias:       los agregados
+     min 0, max 1   opcional y una sola:     el tipo de leche
+
+   El delta PUEDE SER NEGATIVO —"sin queso −200" es legitimo— y por eso no
+   tiene el freno que si tiene `price`. Lo que protege el total es el piso en
+   cero de `unitPriceWithVariants`, con su espejo `greatest(0, ...)` en el RPC.
+   ========================================================================== */
+
+export const grupoDeVariantesSchema = z
+  .object({
+    id: idSchema,
+    productoId: idSchema,
+    nombre: nombreSchema,
+    /** 0 = se puede saltar. 1 o mas = hay que elegir. */
+    min: z.int().nonnegative(),
+    /** Cuantas se pueden elegir a la vez. Nunca menos de una. */
+    max: z.int().positive(),
+    eliminado: z.boolean()
+  })
+  .refine((g) => g.min <= g.max, {
+    message: 'no se puede pedir más de lo que se deja elegir',
+    path: ['min']
+  });
+
+export const varianteSchema = z.object({
+  id: idSchema,
+  grupoId: idSchema,
+  nombre: nombreSchema,
+  /** Lo que le suma —o le resta— al precio de la unidad. */
+  delta: z.int(),
+  eliminado: z.boolean()
+});
+
+export type GrupoDeVariantes = z.infer<typeof grupoDeVariantesSchema>;
+export type Variante = z.infer<typeof varianteSchema>;
+
+export const filaDeGrupoSchema = z
+  .object({
+    id: idSchema,
+    product_id: idSchema,
+    name: z.string(),
+    min: z.number().int(),
+    max: z.number().int(),
+    deleted_at: z.string().nullable()
+  })
+  .transform(
+    (f): GrupoDeVariantes => ({
+      id: f.id,
+      productoId: f.product_id,
+      nombre: f.name,
+      min: f.min,
+      max: f.max,
+      eliminado: f.deleted_at !== null
+    })
+  );
+
+export const filaDeVarianteSchema = z
+  .object({
+    id: idSchema,
+    group_id: idSchema,
+    name: z.string(),
+    price_delta: z.number().int(),
+    deleted_at: z.string().nullable()
+  })
+  .transform(
+    (f): Variante => ({
+      id: f.id,
+      grupoId: f.group_id,
+      nombre: f.name,
+      delta: f.price_delta,
+      eliminado: f.deleted_at !== null
+    })
+  );
+
+export interface ColumnasDeGrupo {
+  product_id: string;
+  name: string;
+  min: number;
+  max: number;
+}
+
+export interface ColumnasDeVariante {
+  group_id: string;
+  name: string;
+  price_delta: number;
+}
+
+export const columnasDeGrupo = (g: GrupoDeVariantes): ColumnasDeGrupo => ({
+  product_id: g.productoId,
+  name: g.nombre,
+  min: g.min,
+  max: g.max
+});
+
+export const columnasDeVariante = (v: Variante): ColumnasDeVariante => ({
+  group_id: v.grupoId,
+  name: v.nombre,
+  price_delta: v.delta
+});
+
+export interface GrupoConVariantes {
+  grupo: GrupoDeVariantes;
+  variantes: Variante[];
+}
+
+/**
+ * LAS PREGUNTAS DE UN PRODUCTO, EN EL ORDEN EN QUE SE HACEN.
+ *
+ * No hay columna de orden y no hace falta: el orden se DEDUCE de lo que
+ * significa cada grupo.
+ *
+ * Primero los obligatorios (`min` mayor), porque el tamaño se elige antes que
+ * los agregados —el agregado se piensa sobre un plato que ya se decidio—, y
+ * dentro de cada uno las variantes por precio: "Pequeño, Mediano, Grande" sale
+ * solo, sin que nadie tenga que numerarlas.
+ *
+ * Una columna de orden seria un campo mas en el formulario y una decision mas
+ * que tomar cada vez, para llegar al mismo resultado.
+ */
+export function gruposDelProducto(
+  grupos: readonly GrupoDeVariantes[],
+  variantes: readonly Variante[],
+  productoId: string
+): GrupoConVariantes[] {
+  return grupos
+    .filter((g) => g.productoId === productoId && !g.eliminado)
+    .sort((a, b) => b.min - a.min || a.nombre.localeCompare(b.nombre, 'es'))
+    .map((grupo) => ({
+      grupo,
+      variantes: variantes
+        .filter((v) => v.grupoId === grupo.id && !v.eliminado)
+        .sort((a, b) => a.delta - b.delta || a.nombre.localeCompare(b.nombre, 'es'))
+    }))
+    // Un grupo sin variantes vivas no es una pregunta: es una pantalla vacia
+    // que ademas no se podria contestar si fuera obligatorio.
+    .filter((g) => g.variantes.length > 0);
+}
+
+/**
+ * Que le falta a una eleccion para poder agregarse, o `null` si esta completa.
+ *
+ * Devuelve UNA frase y no una lista: quien esta en el mostrador arregla una
+ * cosa por vez, y una lista de tres reclamos arriba de la pantalla no dice
+ * cual toca ahora.
+ */
+export function loQueFaltaElegir(
+  grupos: readonly GrupoConVariantes[],
+  elegidas: readonly { groupId: string }[]
+): string | null {
+  for (const { grupo } of grupos) {
+    const cuantas = elegidas.filter((e) => e.groupId === grupo.id).length;
+    if (cuantas < grupo.min) return `Falta elegir ${grupo.nombre.toLocaleLowerCase('es')}.`;
+    if (cuantas > grupo.max) {
+      return grupo.max === 1
+        ? `En ${grupo.nombre.toLocaleLowerCase('es')} se elige una sola.`
+        : `En ${grupo.nombre.toLocaleLowerCase('es')} se eligen hasta ${String(grupo.max)}.`;
+    }
+  }
+  return null;
+}

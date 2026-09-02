@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Boton } from '@agk/ui-glass';
+import { businessDayOf } from '@agk/core';
 import { Ajustes } from './Ajustes.js';
 import { Conexion } from './Conexion.js';
 import { Fondo } from './Fondo.js';
@@ -7,6 +8,7 @@ import { Identidad } from './Identidad.js';
 import { Login } from './Login.js';
 import { Reloj } from './Reloj.js';
 import { VistaPendiente } from './VistaPendiente.js';
+import { Ordenes } from '../features/orders/index.js';
 import { Productos } from '../features/products/index.js';
 import { TomarOrden } from '../features/take-order/index.js';
 import { ITEMS_NAVEGACION } from './itemsNavegacion.js';
@@ -172,6 +174,12 @@ export function App() {
             <Productos />
           ) : vista === 'take-order' ? (
             <TomarOrden />
+          ) : vista === 'orders' ? (
+            /* El dia de negocio sale del reloj CORREGIDO y del corte de las 5
+               am (README 5.5): a las 11 de la noche del martes la orden sigue
+               siendo del martes. Se calcula aca, donde ya se conoce el offset,
+               y no adentro de la pantalla. */
+            <Ordenes dia={businessDayOf(new Date(Date.now() - (reloj?.offsetMs ?? 0)))} />
           ) : (
             <VistaPendiente id={vista} etiqueta={etiqueta} />
           )}

@@ -6,21 +6,25 @@
 // esperar a A (README 9). Lo que se exporta aca no se cambia sin avisar.
 
 export {
+  BILLETES,
   formatearColones,
   lineTotal,
+  loQueSeAplica,
   maxDiscountFor,
   orderTotals,
   paymentsBalance,
   percentDiscountAmount,
   subtotalOf,
+  sugerenciasDeEfectivo,
   sumOfAmounts,
-  unitPriceWithVariants
+  unitPriceWithVariants,
+  vuelto
 } from './money.js';
 export type { Colones, LineaCobrable, TotalesDeOrden } from './money.js';
 
 export { BUSINESS_DAY_CUTOFF_HOUR, BUSINESS_TZ, businessDayOf } from './time.js';
 
-export { uuidV7 } from './ids.js';
+export { numeroVisible, uuidV7 } from './ids.js';
 export type { FuenteDeAzar } from './ids.js';
 
 export { AREAS, CAPABILITIES, ROLES, areasFor, can, canSee, isRole } from './roles.js';
@@ -34,6 +38,14 @@ export type { OrderStatus } from './transitions.js';
 // esperan a que A termine para escribir sus pantallas.
 export { PAPER_WIDTHS } from './printing/TicketDocument.js';
 export { armarTicket } from './printing/armarTicket.js';
+export {
+  aDosColumnas,
+  centrar,
+  columnas,
+  envolver,
+  renglonesDelTicket,
+  textoDelTicket
+} from './printing/aTexto.js';
 export type { DatosDelTicket } from './printing/armarTicket.js';
 export type {
   PaperWidth,
@@ -102,21 +114,45 @@ export {
   RUTA_DE_FOTO,
   categoriaSchema,
   columnasDeCategoria,
+  columnasDeGrupo,
   columnasDeProducto,
+  columnasDeVariante,
   estaEnElMenu,
   filaDeCategoriaSchema,
+  filaDeGrupoSchema,
   filaDeProductoSchema,
+  filaDeVarianteSchema,
+  grupoDeVariantesSchema,
+  gruposDelProducto,
+  loQueFaltaElegir,
   nombreSchema,
   productoSchema,
   rutaDeFotoSchema,
-  seMuestraLaCategoria
+  seMuestraLaCategoria,
+  varianteSchema
 } from './schemas/catalogo.js';
 export type {
   Categoria,
   ColumnasDeCategoria,
+  ColumnasDeGrupo,
   ColumnasDeProducto,
-  Producto
+  ColumnasDeVariante,
+  GrupoConVariantes,
+  GrupoDeVariantes,
+  Producto,
+  Variante
 } from './schemas/catalogo.js';
+
+export {
+  MOTIVOS_DE_ANULACION,
+  cambioDeEstadoPayloadSchema,
+  esperaEnElMostrador,
+  filaDeOrdenSchema,
+  filaDeTicketSchema,
+  minutosDeEspera,
+  totalVendido
+} from './schemas/tablero.js';
+export type { CambioDeEstadoPayload, OrdenDelTablero } from './schemas/tablero.js';
 
 export {
   descuentoNuevoSchema,

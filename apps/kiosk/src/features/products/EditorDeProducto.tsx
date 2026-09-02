@@ -4,6 +4,7 @@ import { formatearColones, productoSchema } from '@agk/core';
 import type { Categoria, Producto } from '@agk/core';
 import { escribir, subirFoto, urlDeFoto } from '../../shared/datos/index.js';
 import { RecorteDeFoto } from './RecorteDeFoto.js';
+import { VariantesDelProducto } from './VariantesDelProducto.js';
 import { precioDesdeTexto } from './catalogo.js';
 
 /**
@@ -222,6 +223,12 @@ export function EditorDeProducto({
           </div>
         </div>
       </Panel>
+
+      {/* Las variantes se guardan SOLAS, con su propio boton, y no con el
+          formulario de arriba: son filas de otras dos tablas, y meterlas en el
+          mismo "Guardar los cambios" haria que cancelar el producto tuviera
+          que deshacer escrituras que ya se encolaron. */}
+      <VariantesDelProducto productoId={producto.id} guardado={!esNuevo} />
 
       <div className="editor-acciones">
         <Boton variante="fantasma" onClick={alTerminar}>
