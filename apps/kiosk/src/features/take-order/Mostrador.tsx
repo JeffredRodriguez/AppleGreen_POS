@@ -20,7 +20,12 @@ import {
   agregar,
   aplicarDescuento,
   cambiarCantidad,
+  TIPOS_DEL_MOSTRADOR,
+  cambiarNota,
   carritoVacio,
+  clienteDeLaOrden,
+  ponerCliente,
+  ponerTipo,
   precioDeUnaUnidad,
   quitar,
   quitarDescuento,
@@ -95,6 +100,8 @@ export function Mostrador({
    * por la que este activa.
    */
   const [buscado, setBuscado] = useState('');
+  /** La linea cuya nota se esta escribiendo, si hay una. */
+  const [notando, setNotando] = useState<string | null>(null);
   /**
    * El id de la orden se genera AL ENTRAR al cobro y no al confirmar: si el
    * primer intento falla y alguien vuelve a darle, tiene que ser el mismo id.
@@ -113,6 +120,17 @@ export function Mostrador({
 
   const cuenta = totales(carrito);
 
+  /*
+   * LA FOTO DE LA LINEA SE BUSCA, NO SE CONGELA.
+   *
+   * El nombre y el precio SI se congelan al agregar —son lo que se vendió— pero
+   * la foto no es un dato de la venta: es cómo se reconoce el producto mientras
+   * el carrito está abierto. Guardarla en la línea la haría viajar hasta la
+   * orden escrita sin que nadie la use.
+   */
+  const fotoDelProducto = (productoId: string): string | null =>
+    productos.find((p) => p.id === productoId)?.foto ?? null;
+
   const meter = (p: Producto, elegidas: readonly VarianteElegida[] = []): void => {
     setCarrito((c) =>
       agregar(c, {
@@ -125,16 +143,22 @@ export function Mostrador({
   };
 
   if (cobrando !== null) {
+    const cliente = clienteDeLaOrden(carrito);
     return (
       <Cobro
         total={cuenta.total}
+        /* El nombre acompaña al cobro: quien cobra ve a quién le está
+           cobrando, y es el mismo texto que va a salir en el papel. */
+        {...(cliente === undefined ? {} : { cliente })}
         alVolver={() => setCobrando(null)}
         alConfirmar={async (pagos, vueltoTotal) => {
           const r = await alCobrar(carrito, cobrando, pagos);
           if (r.ok) {
+            // El nombre se lee ANTES de vaciar: el acuse es lo único que queda
+            // en pantalla, y es con lo que se llama la orden.
+            setUltima(acuse(r.numero, vueltoTotal, cliente));
             setCarrito(carritoVacio());
             setCobrando(null);
-            setUltima(acuse(r.numero, vueltoTotal));
           }
           return r;
         }}
@@ -238,15 +262,38 @@ export function Mostrador({
               {ultima === '' ? null : <span className="orden-ultima">{ultima}</span>}
             </header>
 
+            {/* PARA COMER AQUÍ O PARA LLEVAR. Se elige antes de agregar nada,
+                que es cuando la persona lo dice, y sale impreso en el ticket.
+                Hasta ahora el mostrador mandaba siempre "para comer aquí". */}
+            <div className="orden-tipo" role="tablist" aria-label="Cómo se lleva">
+              {TIPOS_DEL_MOSTRADOR.map((t) => (
+                <Boton
+                  key={t.valor}
+                  variante={carrito.tipo === t.valor ? 'normal' : 'fantasma'}
+                  onClick={() => setCarrito((c) => ponerTipo(c, t.valor))}
+                >
+                  {t.texto}
+                </Boton>
+              ))}
+            </div>
+
             {carrito.lineas.length === 0 ? (
               <p className="orden-vacia">Tocá un producto para empezar.</p>
             ) : (
               <ul className="orden-lineas">
                 {carrito.lineas.map((l) => (
                   <li className="orden-linea" key={l.id}>
+                    <FotoDeLinea foto={fotoDelProducto(l.productoId)} />
+
+                    {/* LOS ± SE VEN COMO BOTONES. En `fantasma` quedaban en
+                        texto tenue sin borde: dos símbolos de un carácter con
+                        3,3:1 de contraste, que es el gesto que más se repite
+                        una vez que la orden está armada. Se leen como control
+                        porque lo son. La × sí se queda tenue: sacar una línea
+                        no se invita, se permite. */}
                     <div className="orden-linea-cantidad">
                       <Boton
-                        variante="fantasma"
+                        variante="normal"
                         onClick={() => setCarrito((c) => cambiarCantidad(c, l.id, l.cantidad - 1))}
                         aria-label={`Quitar uno de ${l.nombre}`}
                       >
@@ -254,7 +301,7 @@ export function Mostrador({
                       </Boton>
                       <Cifra>{String(l.cantidad)}</Cifra>
                       <Boton
-                        variante="fantasma"
+                        variante="normal"
                         onClick={() => setCarrito((c) => cambiarCantidad(c, l.id, l.cantidad + 1))}
                         aria-label={`Agregar uno de ${l.nombre}`}
                       >
@@ -269,12 +316,43 @@ export function Mostrador({
                           {l.variantes.map((v) => v.name).join(' · ')}
                         </span>
                       )}
-                      {l.notas === undefined ? null : (
-                        <span className="orden-linea-detalle">{l.notas}</span>
-                      )}
                       <span className="orden-linea-detalle">
                         {formatearColones(precioDeUnaUnidad(l))} c/u
                       </span>
+
+                      {/* LA NOTA PARA LA COCINA. Cerrada es una línea de texto
+                          tenue, no un campo: un formulario por producto llenaría
+                          la orden de cajas vacías. Abierta se escribe y se
+                          guarda tecla por tecla — no hay botón de guardar
+                          porque no hay nada que confirmar. */}
+                      {notando === l.id ? (
+                        <input
+                          className="orden-linea-nota"
+                          value={l.notas ?? ''}
+                          autoFocus
+                          maxLength={60}
+                          placeholder="sin cebolla, para llevar…"
+                          aria-label={`Nota para ${l.nombre}`}
+                          onChange={(evento) => {
+                            setCarrito((c) => cambiarNota(c, l.id, evento.target.value));
+                          }}
+                          onBlur={() => setNotando(null)}
+                          onKeyDown={(evento) => {
+                            if (evento.key === 'Enter' || evento.key === 'Escape') {
+                              setNotando(null);
+                            }
+                          }}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="orden-linea-nota-abrir"
+                          data-tiene={l.notas === undefined ? 'no' : 'si'}
+                          onClick={() => setNotando(l.id)}
+                        >
+                          {l.notas ?? 'Agregar una nota'}
+                        </button>
+                      )}
                     </div>
 
                     <Cifra>{formatearColones(totalDeLaLinea(l))}</Cifra>
@@ -313,6 +391,24 @@ export function Mostrador({
                   </li>
                 ))}
               </ul>
+            )}
+
+            {carrito.lineas.length === 0 ? null : (
+              /* EL NOMBRE, ENTRE LO QUE PIDIERON Y EL TOTAL. Se pregunta
+                 mientras se arma la orden, que es cuando la persona está
+                 enfrente; en la pantalla de cobro ya se fue a buscar la plata.
+                 Vacío es válido: con el número de orden alcanza. */
+              <div className="orden-cliente">
+                <Campo
+                  etiqueta="¿A nombre de quién? (opcional)"
+                  value={carrito.cliente ?? ''}
+                  maxLength={40}
+                  placeholder="Para llamar la orden"
+                  onChange={(evento) => {
+                    setCarrito((c) => ponerCliente(c, evento.target.value));
+                  }}
+                />
+              </div>
             )}
 
             <Descuento
@@ -378,17 +474,49 @@ const nombreDeLaLinea = (carrito: Carrito, lineaId: string): string =>
   carrito.lineas.find((l) => l.id === lineaId)?.nombre ?? 'una línea';
 
 /**
- * EL ACUSE DEL COBRO: el numero para llamar y el vuelto para entregar.
+ * EL ACUSE DEL COBRO: a quien llamar, con que numero, y cuanto vuelto darle.
  *
- * Son las dos cosas que hay que hacer inmediatamente despues de cobrar, y las
- * dos se olvidan si la pantalla ya se limpio. Decir "se cobró" y nada mas es
+ * Son las tres cosas que hay que hacer inmediatamente despues de cobrar, y las
+ * tres se olvidan si la pantalla ya se limpio. Decir "se cobró" y nada mas es
  * lo mismo que no decir nada.
  */
-function acuse(numero: string | undefined, vueltoTotal: Colones): string {
+function acuse(
+  numero: string | undefined,
+  vueltoTotal: Colones,
+  cliente: string | undefined
+): string {
   const cual = numero === undefined ? 'la orden' : numero;
+  const quien = cliente === undefined ? '' : ` para ${cliente}`;
   return vueltoTotal === 0
-    ? `Se cobró ${cual}`
-    : `Se cobró ${cual} · vuelto ${formatearColones(vueltoTotal)}`;
+    ? `Se cobró ${cual}${quien}`
+    : `Se cobró ${cual}${quien} · vuelto ${formatearColones(vueltoTotal)}`;
+}
+
+/**
+ * LA FOTO DE UNA LINEA DEL CARRITO.
+ *
+ * Chiquita y al lado del nombre: sirve para confirmar de un vistazo que lo que
+ * entró es lo que pidieron, que es el error que más caro sale — se descubre
+ * cuando el plato ya está en la mesa equivocada.
+ *
+ * Un producto sin foto muestra su hueco en vez de correr la columna: si la
+ * imagen apareciera y desapareciera, cada línea quedaría a un ancho distinto y
+ * la lista dejaría de leerse de arriba abajo.
+ */
+function FotoDeLinea({ foto }: { foto: string | null }) {
+  const [sinBajar, setSinBajar] = useState(false);
+  const direccion = foto === null || sinBajar ? null : urlDeFoto(foto);
+
+  return direccion === null ? (
+    <span className="orden-linea-foto orden-linea-foto-hueca" aria-hidden="true" />
+  ) : (
+    <img
+      className="orden-linea-foto"
+      src={direccion}
+      alt=""
+      onError={() => setSinBajar(true)}
+    />
+  );
 }
 
 /**

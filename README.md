@@ -1220,6 +1220,61 @@ guardar. Un formulario que abre en rojo regaña a alguien que todavía no hizo n
 **Y los campos de números no dejan teclear una letra.** Validar después y regañar es peor que no
 aceptarla; el punto sí se acepta, porque en Costa Rica "1.500" son mil quinientos colones.
 
+#### El clic que no decidía nada
+
+El cobro tenía un botón de más. Escribir ₡2 000 para una cuenta de ₡1 700 no encendía nada:
+había que tocar **"Recibir ₡2 000"** y recién después "Confirmar el cobro". Dos botones seguidos
+que significan lo mismo, en el gesto que más se repite en todo el día.
+
+Ahora **lo que está escrito ya cuenta**. La aritmética entera vive en `armarElCobro`
+(`take-order/carrito.ts`, capa 3 de TESTING): recibe el total, los pagos ya anotados, el método
+y lo tecleado, y devuelve el faltante, el vuelto y la lista de pagos que se van a escribir. La
+pantalla solo la dibuja — un error en esa cuenta no se ve como un error, se ve como un cobro
+equivocado.
+
+Las dos formas de pago se comportan distinto, y esa diferencia es el dominio:
+
+- **En efectivo** el monto lo elige quien paga. Entra el billete, se aplica `loQueSeAplica`
+  —nunca más de lo que se debe— y la diferencia es vuelto. Los botones de billetes **llenan el
+  campo** en vez de anotar un pago: un toque y el cobro cuadra.
+- **En SINPE y tarjeta** el monto NO lo elige la pantalla: lo manda el cliente desde su teléfono
+  o lo pasa el datáfono, siempre exacto. El pago en curso es el faltante entero **apenas se
+  toca la pestaña**, sin teclear nada — y ahí no puede haber vuelto, así que el recuadro del
+  vuelto ni se dibuja.
+
+Lo único que se anota aparte es el **efectivo parcial** —"mil en efectivo y el resto por
+SINPE"—, y se anota solo al cambiar de pestaña, que es exactamente el gesto con el que se arma
+un pago dividido. Un efectivo que ya cubría todo se descarta al cambiar: es la asimetría que
+arregla el peor error que tenía la pantalla —escribir ₡5 000, ver que en realidad pagan por
+SINPE, y que los ₡5 000 siguieran ahí bloqueando el cobro—. Cambiar de pestaña ahí significa
+"no, se paga así", no "cobrale las dos".
+
+#### Tres cables conectados de punta a punta, sin interruptor
+
+Buscando otra cosa aparecieron tres columnas que viajaban enteras por el schema, la réplica, el
+motor de sync y el papel, y que **la pantalla no tenía cómo llenar**. No fallaban: mentían en
+silencio.
+
+| Columna | Qué pasaba | Dónde se llena ahora |
+| --- | --- | --- |
+| `orders.order_type` | El mostrador mandaba siempre `dine_in`: **todos los tickets para llevar decían "Para comer aquí"** | Dos botones arriba de la orden |
+| `orders.customer_name` | Nunca se escribía; el tablero tiene la columna para buscarlo y salía vacía | Campo opcional en el carrito |
+| `order_items.notes` | `aTexto` la imprime debajo de su línea: la cocina no se enteraba de ningún "sin cebolla" | Una línea por producto, en el carrito |
+
+`delivery` sigue **fuera** de la pantalla a propósito: no es algo que alguien elige en el
+mostrador, es un canal — cuando exista, la orden va a entrar por otro lado con ese tipo puesto.
+Que el schema acepte tres y la pantalla ofrezca dos es una decisión, y está escrita como prueba.
+
+La verificación de esto no es una afirmación: `ordenDeF4.test.ts` toma la venta con los tres
+puestos, comprueba las columnas en la réplica, comprueba que `agrupar` las sube en el mismo
+`create_order`, y **imprime el PDF del ticket que devolvió la venta** en vez de uno escrito a
+mano al lado — que era lo que hacía antes, y por eso no habría notado nada.
+
+**Y la foto del producto entró al carrito.** Es cómo se confirma de un vistazo que lo que entró
+es lo que pidieron; el error de mandar el plato equivocado se descubre cuando ya está en la mesa.
+No se congela en la línea —el nombre y el precio sí, son lo que se vendió— porque la foto no es
+un dato de la venta: se busca en el catálogo mientras el carrito está abierto.
+
 ---
 
 ## 6. Cómo funciona el offline
@@ -1480,6 +1535,9 @@ código que nadie ejecutó nunca.
 **La segunda mitad de la fase corrigió la primera.** El cobro, los descuentos y las variantes se
 rehicieron después de una prueba de mostrador de dos minutos que encontró tres cosas mal
 pensadas — está contado en §5.22, porque las tres son de la misma familia y vale no repetirlas.
+Las pasadas siguientes —el menú grande, los grupos repetidos, el clic de más en el cobro y las
+tres columnas que la pantalla no llenaba— están en §5.23. Ninguna de esas se veía leyendo el
+código: todas aparecieron usando la app con datos de verdad.
 
 Lo que la fase **agregó al puente de datos** y no estaba planeado: las consultas ahora aceptan
 **parámetros**. El tablero necesita las órdenes de un día, y sin `where` habría que traer las

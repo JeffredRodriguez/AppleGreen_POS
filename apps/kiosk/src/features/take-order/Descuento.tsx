@@ -149,7 +149,9 @@ export function Descuento({ carrito, alAplicar }: DescuentoProps) {
             value={valor}
             inputMode="numeric"
             autoFocus
-            onChange={(evento) => setValor(evento.target.value)}
+            /* Como en el cobro y en el catálogo: una letra en un monto se
+               frena al escribirla, no se avisa después. */
+            onChange={(evento) => setValor(evento.target.value.replace(/[^\d]/g, ''))}
           />
           <label className="descuento-select">
             <span>Motivo</span>
@@ -177,7 +179,7 @@ export function Descuento({ carrito, alAplicar }: DescuentoProps) {
                 })
               }
             >
-              Descontar {escrito > 0 ? formatearColones(escrito) : ''}
+              {escrito > 0 ? `Descontar ${formatearColones(escrito)}` : 'Escribí el monto'}
             </Boton>
           </div>
         </div>

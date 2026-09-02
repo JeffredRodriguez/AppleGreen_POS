@@ -175,6 +175,17 @@
   color: var(--ok);
 }
 
+/* Cómo se lleva. Dos botones, no un desplegable: son dos, se ven los dos, y
+   se cambia con un toque. */
+.orden-tipo {
+  display: flex;
+  gap: 6px;
+}
+.orden-tipo .boton {
+  flex: 1;
+  padding: 0 8px;
+}
+
 .orden-vacia {
   font-size: 14px;
   color: var(--txt-tenue);
@@ -188,10 +199,24 @@
 }
 .orden-linea {
   display: grid;
-  grid-template-columns: auto 1fr 6rem auto;
+  /* Foto, cantidad, qué es, cuánto, y sacarla. La foto es la columna más
+     angosta: está para reconocer, no para mirar. */
+  grid-template-columns: 2.25rem auto 1fr 5.25rem auto;
   align-items: center;
-  gap: 8px;
-  padding: 4px 0;
+  gap: 7px;
+  padding: 5px 0;
+}
+
+.orden-linea-foto {
+  width: 2.25rem;
+  height: 2.25rem;
+  object-fit: cover;
+  border-radius: var(--r-control);
+  background: var(--sup-base);
+}
+.orden-linea-foto-hueca {
+  display: block;
+  border: 1px dashed var(--bor-encuentro);
 }
 .orden-linea + .orden-linea {
   border-top: 1px solid var(--bor-sutil);
@@ -209,25 +234,75 @@
   text-align: center;
   color: var(--txt-fuerte);
 }
+/* Los ±  y la × son símbolos de un carácter dentro de una lista apretada: con
+   el ancho normal del botón se comían la mitad de la columna del nombre y
+   dejaban "Casado con p…". La ALTURA no se toca —sigue siendo `--d-toque`, que
+   es lo que hace que se puedan tocar con el dedo. */
+.orden-linea-cantidad .boton,
+.orden-linea > .boton {
+  padding: 0 8px;
+}
 
 .orden-linea-que {
   display: grid;
   gap: 1px;
   min-width: 0;
 }
+/* DOS LÍNEAS ANTES QUE UN NOMBRE CORTADO. "Casado con p…" obliga a abrir la
+   línea para saber qué se pidió, y en la densidad de kiosko —letra más grande,
+   misma columna— pasaba con nombres normales. La fila crece; la orden se lee. */
 .orden-linea-nombre {
   color: var(--txt-fuerte);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 .orden-linea-detalle {
   font-size: 12px;
   color: var(--txt-tenue);
 }
-.orden-linea .cifra {
+
+/* LA NOTA PARA LA COCINA. Cerrada parece texto —subrayado punteado, como algo
+   que se puede escribir— y no un botón más en una lista que ya tiene cuatro. */
+.orden-linea-nota-abrir {
+  justify-self: start;
+  font: inherit;
+  font-size: 12px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dashed var(--bor-encuentro);
+  background: none;
+  color: var(--txt-tenue);
+  text-align: left;
+  cursor: pointer;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.orden-linea-nota-abrir[data-tiene='si'] {
+  color: var(--txt);
+}
+.orden-linea-nota {
+  font: inherit;
+  font-size: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--bor-encuentro);
+  border-radius: var(--r-control);
+  background: var(--sup-base);
+  color: var(--txt-fuerte);
+}
+/* HIJA DIRECTA: sin el `>`, esta regla también alcanzaba a la cifra de la
+   cantidad —misma especificidad, va después— y la alineaba a la derecha contra
+   el `+`, tapando el `text-align: center` de arriba. */
+.orden-linea > .cifra {
   text-align: right;
   color: var(--dinero);
+}
+
+/* EL NOMBRE DEL CLIENTE. Es un dato de la orden, no un paso: se lee tenue y
+   ocupa una línea, entre lo que pidieron y lo que se cobra. */
+.orden-cliente > .campo label {
+  font-size: 12px;
 }
 
 .orden-descuentos {
@@ -491,6 +566,22 @@
   justify-content: space-between;
   gap: 12px;
 }
+.cobro-quien {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+/* A NOMBRE DE QUIÉN. Al lado del título: quien cobra ve a quién le cobra sin
+   volver a la orden. */
+.cobro-cliente {
+  font-size: 15px;
+  color: var(--txt-tenue);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cobro-encabezado h1 {
   font-family: var(--fuente-titulo);
   font-size: 30px;
@@ -519,6 +610,13 @@
 .cobro-listo {
   font-size: 14px;
   color: var(--txt-tenue);
+}
+
+/* EL EFECTIVO QUE NO ALCANZA. No es un error —un pago dividido es normal— así
+   que se dice qué falta hacer, no qué salió mal. */
+.cobro-parcial {
+  font-size: 13px;
+  color: var(--avi);
 }
 
 .cobro-pagos {

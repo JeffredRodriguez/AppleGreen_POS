@@ -9,6 +9,7 @@ import {
 import type { NuevaOrden } from '@agk/core';
 import { escribir, useConsulta } from '../../shared/datos/index.js';
 import { Mostrador } from './Mostrador.js';
+import { clienteDeLaOrden, notaDeLaLinea } from './carrito.js';
 import type { Carrito, PagoDelCobro, ResultadoDelCobro } from './carrito.js';
 import './tomarOrden.css';
 
@@ -91,21 +92,24 @@ async function cobrar(
   ordenId: string,
   pagos: PagoDelCobro[]
 ): Promise<ResultadoDelCobro> {
+  // El nombre se recorta acá y no al teclearlo: ver `ponerCliente`.
+  const cliente = clienteDeLaOrden(carrito);
   const orden: NuevaOrden = {
     id: ordenId,
     orderType: carrito.tipo,
-    ...(carrito.cliente === undefined || carrito.cliente === ''
-      ? {}
-      : { customerName: carrito.cliente }),
-    items: carrito.lineas.map((l) => ({
-      id: l.id,
-      productId: l.productoId,
-      nombre: l.nombre,
-      qty: l.cantidad,
-      unitPrice: l.precioUnitario,
-      variantSelection: l.variantes,
-      ...(l.notas === undefined || l.notas === '' ? {} : { notes: l.notas })
-    })),
+    ...(cliente === undefined ? {} : { customerName: cliente }),
+    items: carrito.lineas.map((l) => {
+      const nota = notaDeLaLinea(l);
+      return {
+        id: l.id,
+        productId: l.productoId,
+        nombre: l.nombre,
+        qty: l.cantidad,
+        unitPrice: l.precioUnitario,
+        variantSelection: l.variantes,
+        ...(nota === undefined ? {} : { notes: nota })
+      };
+    }),
     discounts: carrito.descuentos.map((d) => ({
       id: d.id,
       ...(d.lineaId === undefined ? {} : { orderItemId: d.lineaId }),

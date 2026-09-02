@@ -20,11 +20,13 @@
  * ────────────────────────────────────────────────────────────────────────────
  */
 import {
+  loQueSeAplica,
   maxDiscountFor,
   orderTotals,
   percentDiscountAmount,
   unitPriceWithVariants,
-  uuidV7
+  uuidV7,
+  vuelto
 } from '@agk/core';
 import type {
   Colones,
@@ -94,6 +96,64 @@ export const carritoVacio = (tipo: OrderType = 'dine_in'): Carrito => ({
   descuentos: [],
   tipo
 });
+
+/* ==========================================================================
+   COMO SE LLEVA LA ORDEN, Y A NOMBRE DE QUIEN.
+   ========================================================================== */
+
+/**
+ * PARA COMER AQUI O PARA LLEVAR.
+ *
+ * Ya viajaba entero —`order_type` esta en la tabla, en la fila del tablero y en
+ * el papel, donde `armarTicket` lo escribe como "Para comer aquí" o "Para
+ * llevar"— pero el mostrador mandaba SIEMPRE `dine_in`. O sea: todos los
+ * tickets de comida para llevar decian que era para comer ahi.
+ *
+ * `delivery` existe en el schema y NO esta en la pantalla a proposito: no es
+ * algo que alguien elige en el mostrador, es un canal — cuando exista, la orden
+ * va a entrar por otro lado con ese tipo puesto.
+ */
+export function ponerTipo(carrito: Carrito, tipo: OrderType): Carrito {
+  return { ...carrito, tipo };
+}
+
+/** Los dos que se eligen en el mostrador, con el nombre que se lee. */
+export const TIPOS_DEL_MOSTRADOR: readonly { valor: OrderType; texto: string }[] = [
+  { valor: 'dine_in', texto: 'Para comer aquí' },
+  { valor: 'pickup', texto: 'Para llevar' }
+];
+
+/* ==========================================================================
+   EL NOMBRE DEL CLIENTE.
+   ========================================================================== */
+
+/**
+ * A NOMBRE DE QUIEN VA LA ORDEN. Opcional, y por una razon concreta.
+ *
+ * El numero de orden —`K1-042`— alcanza para llamarla, pero en un mostrador
+ * donde hay tres personas esperando lo que funciona es el nombre: se grita
+ * "Marcela" y la orden llega a quien la pidio. Va al ticket (`aTexto` imprime
+ * "Cliente: ...") y a la fila del tablero, que es donde se busca cuando alguien
+ * pregunta por lo suyo.
+ *
+ * Se guarda TAL COMO SE ESCRIBE y se limpia recien al armar la orden: recortar
+ * en cada tecla haria imposible escribir un apellido, porque el espacio del
+ * medio desapareceria antes de la siguiente letra.
+ */
+export function ponerCliente(carrito: Carrito, nombre: string): Carrito {
+  const base: Carrito = {
+    lineas: carrito.lineas,
+    descuentos: carrito.descuentos,
+    tipo: carrito.tipo
+  };
+  return nombre === '' ? base : { ...base, cliente: nombre };
+}
+
+/** El nombre ya limpio, o `undefined` si no dieron ninguno. */
+export function clienteDeLaOrden(carrito: Carrito): string | undefined {
+  const limpio = (carrito.cliente ?? '').trim();
+  return limpio === '' ? undefined : limpio;
+}
 
 /* ==========================================================================
    LAS LINEAS.
@@ -190,6 +250,46 @@ export function cambiarCantidad(carrito: Carrito, lineaId: string, cantidad: num
       l.id === lineaId ? { ...l, cantidad: Math.floor(cantidad) } : l
     )
   };
+}
+
+/**
+ * LA NOTA DE UNA LINEA: "sin cebolla", "bien cocido", "para llevar".
+ *
+ * Es una instruccion para quien cocina, y ya viajaba entera —el schema la
+ * acepta, el RPC la guarda y `aTexto` la imprime debajo de su linea en el
+ * ticket— pero no habia por donde escribirla. Un cable conectado de punta a
+ * punta sin interruptor: la cocina no se enteraba de nada.
+ *
+ * Se guarda TAL COMO SE ESCRIBE y se limpia al armar la orden, igual que el
+ * nombre del cliente y por la misma razon.
+ *
+ * NO REUNE LINEAS. `agregar` junta dos lineas iguales porque tocar el mismo
+ * boton dos veces significa "dos"; dejar una nota igual a la de otra linea no
+ * significa eso, y juntarlas moveria la linea que se esta escribiendo debajo
+ * del cursor.
+ */
+export function cambiarNota(carrito: Carrito, lineaId: string, nota: string): Carrito {
+  return {
+    ...carrito,
+    lineas: carrito.lineas.map((l) => {
+      if (l.id !== lineaId) return l;
+      const base: LineaDelCarrito = {
+        id: l.id,
+        productoId: l.productoId,
+        nombre: l.nombre,
+        precioUnitario: l.precioUnitario,
+        variantes: l.variantes,
+        cantidad: l.cantidad
+      };
+      return nota === '' ? base : { ...base, notas: nota };
+    })
+  };
+}
+
+/** La nota ya recortada, o `undefined` si quedo en blanco. */
+export function notaDeLaLinea(linea: LineaDelCarrito): string | undefined {
+  const limpia = (linea.notas ?? '').trim();
+  return limpia === '' ? undefined : limpia;
 }
 
 /**
@@ -391,6 +491,86 @@ export interface PagoDelCobro {
 }
 
 export type ResultadoDelCobro = { ok: true; numero?: string } | { ok: false; motivo: string };
+
+/** Un pago, con el billete que lo produjo. Iguales salvo en efectivo con vuelto. */
+export interface PagoConVuelto {
+  pago: PagoDelCobro;
+  recibido: Colones;
+}
+
+/** Todo lo que la pantalla de cobro necesita saber, en un solo cálculo. */
+export interface CobroEnCurso {
+  /** Lo que falta ANTES del pago que se está armando: lo que cobra el panel. */
+  faltaAntes: Colones;
+  /** El pago que se está armando en este momento, si hay uno. */
+  enCurso: PagoConVuelto | null;
+  /** Los anotados más el que se arma. Es lo que se escribe al confirmar. */
+  pagos: PagoConVuelto[];
+  /** Cero EXACTO enciende el botón de confirmar (README 5.15). */
+  falta: Colones;
+  vueltoTotal: Colones;
+  /** El efectivo escrito no alcanza: hace falta un segundo método. */
+  parcial: boolean;
+}
+
+/**
+ * EL COBRO MIENTRAS SE ARMA, SIN TENER QUE ANOTARLO.
+ *
+ * La pantalla tenía un botón de más —"Recibir ₡2 000"— entre escribir el
+ * billete y confirmar el cobro, y no decidía nada: con el monto escrito ya no
+ * queda ninguna pregunta que hacer. Acá **lo escrito ya cuenta**, y de eso sale
+ * si el cobro cuadra.
+ *
+ * Las dos formas de pago se comportan distinto y esa diferencia es el dominio,
+ * no una simplificación:
+ *
+ *   - EN EFECTIVO el monto lo elige quien paga. Entra el billete, se aplica
+ *     `loQueSeAplica` —nunca más de lo que se debe— y la diferencia es vuelto.
+ *   - EN SINPE Y TARJETA el monto NO lo elige esta pantalla: el SINPE lo manda
+ *     el cliente y la tarjeta la pasa el datáfono, los dos por el monto exacto.
+ *     Por eso el pago en curso es el faltante entero apenas se elige la
+ *     pestaña, sin teclear nada, y por eso ahí no puede haber vuelto.
+ *
+ * `total === 0` —una cortesía del 100%— no arma ningún pago: se salda con un
+ * pago de cero que pone la pantalla, y `Σ pagos == total` sigue siendo exacto.
+ */
+export function armarElCobro(
+  total: Colones,
+  anotados: readonly PagoConVuelto[],
+  metodo: PaymentMethod,
+  recibido: Colones,
+  referencia = ''
+): CobroEnCurso {
+  const faltaAntes = Math.max(0, total - anotados.reduce((s, a) => s + a.pago.amount, 0));
+
+  const enCurso: PagoConVuelto | null =
+    total === 0 || faltaAntes === 0
+      ? null
+      : metodo === 'cash'
+        ? recibido > 0
+          ? { pago: { method: 'cash', amount: loQueSeAplica(recibido, faltaAntes) }, recibido }
+          : null
+        : {
+            pago: {
+              method: metodo,
+              amount: faltaAntes,
+              ...(referencia.trim() === '' ? {} : { referenceNumber: referencia.trim() })
+            },
+            recibido: faltaAntes
+          };
+
+  const pagos = enCurso === null ? [...anotados] : [...anotados, enCurso];
+  const falta = total - pagos.reduce((s, a) => s + a.pago.amount, 0);
+
+  return {
+    faltaAntes,
+    enCurso,
+    pagos,
+    falta,
+    vueltoTotal: pagos.reduce((s, a) => s + vuelto(a.recibido, a.pago.amount), 0),
+    parcial: enCurso !== null && metodo === 'cash' && falta > 0
+  };
+}
 
 /** Cuanto falta por pagar. Negativo significa que se paso. */
 export function loQueFaltaPagar(carrito: Carrito, pagos: readonly Colones[]): Colones {

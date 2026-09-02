@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { ORDER_STATUSES, ORDER_TYPES } from '@agk/core';
 import type { OrdenDelTablero } from '@agk/core';
 import {
+  COMO_SE_DICE,
   MINUTOS_DE_AVISO,
   MINUTOS_TARDE,
   armarElTablero,
@@ -112,5 +114,24 @@ describe('el siguiente paso', () => {
   it('una orden lista y una anulada no avanzan a ningun lado', () => {
     expect(siguientePaso('ready')).toBe(null);
     expect(siguientePaso('cancelled')).toBe(null);
+  });
+});
+
+/**
+ * TODO LO QUE LA FILA PUEDE DECIR, EN ESPAÑOL.
+ *
+ * `COMO_SE_DICE` es un `Record<string, string>` con `?? orden.estado` de
+ * respaldo: si falta una clave, la pantalla no se rompe — escribe `pickup` en
+ * el tablero y nadie se entera hasta que alguien lo lee. Por eso la lista se
+ * compara contra el vocabulario, que es de donde salen los valores.
+ */
+describe('COMO_SE_DICE', () => {
+  it('cubre todos los estados y todos los tipos de orden', () => {
+    for (const estado of ORDER_STATUSES) expect(COMO_SE_DICE[estado]).toBeDefined();
+    for (const tipo of ORDER_TYPES) {
+      // `dine_in` no se dibuja: es el caso normal, y decirlo en cada fila lo
+      // convierte en ruido. Los demás sí, así que tienen que tener nombre.
+      if (tipo !== 'dine_in') expect(COMO_SE_DICE[tipo]).toBeDefined();
+    }
   });
 });

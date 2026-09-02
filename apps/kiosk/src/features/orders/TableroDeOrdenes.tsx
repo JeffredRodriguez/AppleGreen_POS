@@ -99,6 +99,13 @@ export function TableroDeOrdenes({
               {orden.cliente === null ? null : (
                 <span className="orden-fila-cliente">{orden.cliente}</span>
               )}
+              {/* PARA LLEVAR SE DICE, PARA COMER AQUÍ NO. Es lo que cambia lo
+                  que hay que hacer al terminarla —empacar o emplatar— y decir
+                  el caso normal en cada fila lo convierte en ruido que se deja
+                  de leer, justo el día que una diga otra cosa. */}
+              {orden.tipo === 'dine_in' ? null : (
+                <span className="orden-fila-tipo">{COMO_SE_DICE[orden.tipo] ?? orden.tipo}</span>
+              )}
             </div>
 
             <Estado

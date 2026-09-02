@@ -7,6 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { AppSchema } from '@agk/db';
 import { paymentsBalance, uuidV7 } from '@agk/core';
 import { OPCIONES_DE_PDF, paginaDelTicket } from './paginaDelTicket.js';
+import type { TicketDocument } from '@agk/core';
 import { aplicar } from '../datos/escrituras.js';
 import type { ContextoDeOrden } from '../datos/escrituras.js';
 import { agrupar } from '../sync/agrupar.js';
@@ -63,10 +64,14 @@ const PRECIO = 4950;
 const DOS = PRECIO * 2;
 const REGALA_UNO = PRECIO;
 const TOTAL = DOS - REGALA_UNO;
+const CLIENTE = 'Marcela';
+const NOTA = 'sin hielo';
 const EN_EFECTIVO = 1000;
 const POR_SINPE = TOTAL - EN_EFECTIVO;
 
 let db: PowerSyncDatabase | null = null;
+/** El ticket que armo la venta. El PDF se imprime de ESTE, no de uno de mentira. */
+let ticketReal: TicketDocument | null = null;
 
 afterAll(async () => {
   try {
@@ -102,7 +107,17 @@ describe.runIf(corre)('la salida de F4: una orden con 2x1, pago dividido y su ti
     const lineaId = uuidV7();
     const orden = {
       id: uuidV7(),
-      orderType: 'dine_in' as const,
+      /*
+       * LAS TRES COSAS QUE EL MOSTRADOR NO PODIA MANDAR HASTA AHORA.
+       *
+       * El tipo, el nombre del cliente y la nota de la linea viajaban enteros
+       * por el schema, la replica, el motor de sync y el papel — pero la
+       * pantalla mandaba siempre `dine_in`, sin nombre y sin nota. Cables
+       * conectados de punta a punta sin interruptor. Van en ESTA prueba porque
+       * es la unica que los sigue hasta el PDF.
+       */
+      orderType: 'pickup' as const,
+      customerName: CLIENTE,
       items: [
         {
           id: lineaId,
@@ -110,7 +125,8 @@ describe.runIf(corre)('la salida de F4: una orden con 2x1, pago dividido y su ti
           nombre: 'Batido Verde',
           qty: 2,
           unitPrice: PRECIO,
-          variantSelection: []
+          variantSelection: [],
+          notes: NOTA
         }
       ],
       // EL 2x1: de cada dos se cobra una, y lo que se regala es lo que esa
@@ -137,6 +153,30 @@ describe.runIf(corre)('la salida de F4: una orden con 2x1, pago dividido y su ti
     if (!hecho.ok) return;
 
     expect(hecho.numero).toBe('K1-001');
+
+    /*
+     * EL PAPEL DICE LO QUE PASO. `armarTicket` traduce el tipo al español, y
+     * las tres columnas nuevas tienen que llegar hasta acá: si alguna se
+     * pierde en el camino, el ticket de un pedido para llevar sigue diciendo
+     * "Para comer aquí" y la cocina nunca se entera de la nota.
+     */
+    ticketReal = hecho.ticket ?? null;
+    expect(ticketReal?.orderType).toBe('Para llevar');
+    expect(ticketReal?.customerName).toBe(CLIENTE);
+    expect(ticketReal?.lines[0]?.notes).toBe(NOTA);
+
+    const [comoQuedo] = await db.getAll<{ customer_name: string | null; order_type: string }>(
+      'SELECT customer_name, order_type FROM orders WHERE id = ?',
+      [orden.id]
+    );
+    expect(comoQuedo?.customer_name).toBe(CLIENTE);
+    expect(comoQuedo?.order_type).toBe('pickup');
+
+    const [laLinea] = await db.getAll<{ notes: string | null }>(
+      'SELECT notes FROM order_items WHERE order_id = ?',
+      [orden.id]
+    );
+    expect(laLinea?.notes).toBe(NOTA);
 
     const [cabecera] = await db.getAll<{ total: number; discount_total: number; status: string }>(
       'SELECT total, discount_total, status FROM orders WHERE id = ?',
@@ -205,6 +245,10 @@ describe.runIf(corre)('la salida de F4: una orden con 2x1, pago dividido y su ti
     // descuentos. Es la regla que define el proyecto (README 5.1).
     expect(orden.payload.items).toHaveLength(1);
     expect(orden.payload.discounts).toHaveLength(1);
+    // Y lo que la pantalla acaba de aprender a mandar sube con ella.
+    expect(orden.payload.orderType).toBe('pickup');
+    expect(orden.payload.customerName).toBe(CLIENTE);
+    expect(orden.payload.items[0]?.notes).toBe(NOTA);
   });
 
   /**
@@ -301,29 +345,17 @@ describe.runIf(corre)('la salida de F4: una orden con 2x1, pago dividido y su ti
     const base = db;
     if (base === null) throw new Error('la base no se abrio');
 
-    const documento = {
-      number: 'K1-001',
-      issuedAt: CONTEXTO.createdAt,
-      businessDay: CONTEXTO.businessDay,
-      employeeName: CONTEXTO.employeeName,
-      orderType: 'Para comer aquí',
-      businessName: CONTEXTO.negocio,
-      ...(CONTEXTO.local === undefined ? {} : { businessLocation: CONTEXTO.local }),
-      lines: [
-        { name: 'Batido Verde', qty: 2, unitPrice: PRECIO, lineTotal: DOS }
-      ],
-      discounts: [{ reason: '2x1', amount: REGALA_UNO }],
-      payments: [
-        { method: 'Efectivo', amount: EN_EFECTIVO },
-        { method: 'SINPE', amount: POR_SINPE }
-      ],
-      subtotal: DOS,
-      discountTotal: REGALA_UNO,
-      taxTotal: 0,
-      total: TOTAL,
-      paperWidth: 80 as const,
-      ...(CONTEXTO.pie === undefined ? {} : { footer: CONTEXTO.pie })
-    };
+    /*
+     * EL DOCUMENTO ES EL DE LA VENTA, no uno escrito a mano acá.
+     *
+     * Antes esta prueba armaba un ticket de mentira con los mismos números:
+     * comprobaba que Chromium sabe paginar, pero no que lo que se imprime sea
+     * lo que se vendió. Ahora imprime el que devolvió `crearOrden` — con su
+     * "Para llevar", su cliente y su nota adentro.
+     */
+    const documento = ticketReal;
+    if (documento === null) throw new Error('la venta no dejo ticket');
+    expect(documento.paperWidth).toBe(80);
 
     const html = join(carpeta, 'ticket.html');
     const pdf = join(carpeta, 'ticket.pdf');

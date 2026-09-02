@@ -68,6 +68,16 @@
   color: var(--txt-tenue);
 }
 
+/* PARA LLEVAR. Solo aparece cuando NO es lo normal, así que cuando aparece hay
+   que verlo: se lee más fuerte que el nombre, no más tenue. */
+.orden-fila-tipo {
+  font-size: 13px;
+  color: var(--txt);
+  border: 1px solid var(--bor-encuentro);
+  border-radius: var(--r-control);
+  padding: 1px 8px;
+}
+
 /* HACE CUÁNTO. Cambia de tono cuando la espera se vuelve un problema — y solo
    en las que esperan algo: una orden lista puede llevar media hora hecha. */
 .orden-fila-cuando {

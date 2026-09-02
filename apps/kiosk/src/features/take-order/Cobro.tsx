@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Boton, Campo, Cifra, Estado, Panel } from '@agk/ui-glass';
-import { formatearColones, loQueSeAplica, sugerenciasDeEfectivo, vuelto } from '@agk/core';
+import { formatearColones, sugerenciasDeEfectivo, vuelto } from '@agk/core';
 import type { Colones } from '@agk/core';
-import type { PagoDelCobro, ResultadoDelCobro } from './carrito.js';
+import { armarElCobro } from './carrito.js';
+import type { PagoConVuelto, PagoDelCobro, ResultadoDelCobro } from './carrito.js';
 
 /**
  * COBRAR.
@@ -24,12 +25,28 @@ import type { PagoDelCobro, ResultadoDelCobro } from './carrito.js';
  * SINPE Y TARJETA NO TIENEN CAMPO DE MONTO, y no es simplificar de mas: el
  * SINPE lo hace el cliente desde su telefono y la tarjeta la pasa el empleado
  * en el datafono, los dos por el monto exacto. No existe el "pago de mas" ahi,
- * asi que teclearlo solo agrega una forma de equivocarse. Un toque y cubren lo
- * que falte.
+ * asi que teclearlo solo agrega una forma de equivocarse.
+ * ────────────────────────────────────────────────────────────────────────────
  *
- * Para dividir —"mil en efectivo y el resto por SINPE"— se anota primero el
- * efectivo, que es la parte que puede ser cualquier numero, y el otro metodo
- * se lleva el resto.
+ * ────────────────────────────────────────────────────────────────────────────
+ * NO HAY QUE "ANOTAR" EL PAGO: EL PAGO ES LO QUE SE VE.
+ *
+ * Habia un boton de mas —"Recibir ₡2 000"— entre escribir el billete y
+ * confirmar el cobro, y no decidia nada: con el monto escrito ya no queda
+ * ninguna pregunta que hacer. Dos botones seguidos que significan lo mismo se
+ * sienten como un tramite, y en el mostrador es el gesto que mas se repite en
+ * todo el dia.
+ *
+ * Ahora **lo que esta escrito ya cuenta**. `enCurso` es el pago que se esta
+ * armando en este momento —el billete tecleado, o el monto exacto si la
+ * pestaña es SINPE o tarjeta— y entra en la resta igual que los ya anotados.
+ * Escribir ₡2 000 sobre una cuenta de ₡1 700 deja el faltante en cero y
+ * enciende "Confirmar el cobro"; tocar SINPE lo enciende sin escribir nada,
+ * porque el monto de un SINPE no lo elige esta pantalla.
+ *
+ * Lo unico que queda anotado aparte es el EFECTIVO PARCIAL —"mil en efectivo y
+ * el resto por SINPE"—, y se anota solo al cambiar de pestaña, que es
+ * exactamente el gesto con el que se arma un pago dividido.
  * ────────────────────────────────────────────────────────────────────────────
  *
  * `Σ pagos == total` es una igualdad EXACTA (README 5.15) y este es el unico
@@ -49,63 +66,67 @@ const METODOS: { valor: Metodo; texto: string }[] = [
 
 const comoSeLlama = (m: Metodo): string => METODOS.find((x) => x.valor === m)?.texto ?? m;
 
-/** Un pago ya anotado, con el billete que lo produjo. */
-interface PagoAnotado {
-  pago: PagoDelCobro;
-  /** Lo que la persona entrego. Igual al monto salvo en efectivo con vuelto. */
-  recibido: Colones;
-}
-
 export interface CobroProps {
   total: Colones;
+  /** El nombre con el que se llamara la orden, si lo dieron. */
+  cliente?: string;
   alVolver: () => void;
   /** El vuelto viaja para que el acuse del mostrador lo pueda repetir. */
   alConfirmar: (pagos: PagoDelCobro[], vueltoTotal: Colones) => Promise<ResultadoDelCobro>;
 }
 
-export function Cobro({ total, alVolver, alConfirmar }: CobroProps) {
-  const [anotados, setAnotados] = useState<PagoAnotado[]>([]);
+export function Cobro({ total, cliente, alVolver, alConfirmar }: CobroProps) {
+  const [anotados, setAnotados] = useState<PagoConVuelto[]>([]);
   const [metodo, setMetodo] = useState<Metodo>('cash');
   const [conCuanto, setConCuanto] = useState('');
   const [referencia, setReferencia] = useState('');
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
 
-  const pagado = anotados.reduce((s, a) => s + a.pago.amount, 0);
-  const falta = total - pagado;
-  const vueltoTotal = anotados.reduce((s, a) => s + vuelto(a.recibido, a.pago.amount), 0);
-
   const escrito = Number(conCuanto.replace(/[^\d]/g, ''));
+  /*
+   * TODA LA ARITMETICA DEL COBRO VIVE EN `armarElCobro` (carrito.ts), no aca.
+   * Es la regla de siempre: un error en esta cuenta no se ve como un error, se
+   * ve como un cobro equivocado, asi que se prueba sin React de por medio.
+   */
+  const { faltaAntes, enCurso, pagos, falta, vueltoTotal, parcial } = armarElCobro(
+    total,
+    anotados,
+    metodo,
+    Number.isFinite(escrito) ? escrito : 0,
+    referencia
+  );
   const conCuantoPaga = Number.isFinite(escrito) ? escrito : 0;
-  // El vuelto de ESTE billete, antes de anotarlo: es el numero que se mira
-  // mientras se cuenta la plata.
-  const vueltoAhora = falta > 0 ? vuelto(conCuantoPaga, falta) : 0;
 
-  const anotar = (recibido: Colones, method: Metodo): void => {
-    if (falta <= 0 || recibido <= 0) return;
-    const amount = loQueSeAplica(recibido, falta);
-    setAnotados((antes) => [
-      ...antes,
-      {
-        pago: {
-          method,
-          amount,
-          ...(method !== 'cash' && referencia.trim() !== ''
-            ? { referenceNumber: referencia.trim() }
-            : {})
-        },
-        recibido
-      }
-    ]);
+  const cambiarMetodo = (nuevo: Metodo): void => {
+    // Tocar la pestaña que ya está puesta no es cambiar de método: sin esto,
+    // volver a tocar "Efectivo" anotaba el parcial y borraba lo escrito.
+    if (nuevo === metodo) return;
+    /*
+     * Cambiar de pestaña con un efectivo PARCIAL escrito lo deja anotado: es
+     * el gesto con el que se arma "mil en efectivo y el resto por SINPE".
+     *
+     * Uno que ya cubria todo se descarta, y esa asimetria es la que arregla el
+     * peor error que tenia esta pantalla: escribir ₡5 000, ver que en realidad
+     * pagan por SINPE, y que los ₡5 000 siguieran ahi bloqueando el cobro.
+     * Cambiar de pestaña ahi significa "no, se paga asi", no "cobrale las dos".
+     */
+    if (parcial && enCurso !== null) setAnotados((antes) => [...antes, enCurso]);
     setConCuanto('');
     setReferencia('');
     setError('');
+    setMetodo(nuevo);
   };
 
   return (
     <div className="cobro">
       <div className="cobro-encabezado">
-        <h1>Cobrar</h1>
+        <div className="cobro-quien">
+          <h1>Cobrar</h1>
+          {cliente === undefined || cliente === '' ? null : (
+            <span className="cobro-cliente">{cliente}</span>
+          )}
+        </div>
         <Cifra tamano="total">{formatearColones(total)}</Cifra>
       </div>
 
@@ -136,10 +157,7 @@ export function Cobro({ total, alVolver, alConfirmar }: CobroProps) {
               <Boton
                 key={m.valor}
                 variante={m.valor === metodo ? 'normal' : 'fantasma'}
-                onClick={() => {
-                  setMetodo(m.valor);
-                  setConCuanto('');
-                }}
+                onClick={() => cambiarMetodo(m.valor)}
               >
                 {m.texto}
               </Boton>
@@ -158,7 +176,7 @@ export function Cobro({ total, alVolver, alConfirmar }: CobroProps) {
             <p className="cobro-listo">
               Esta orden es una cortesía: no hay nada que cobrar. Queda registrada igual.
             </p>
-          ) : falta <= 0 ? (
+          ) : faltaAntes === 0 ? (
             <p className="cobro-listo">La orden está pagada. Confirmá el cobro.</p>
           ) : metodo === 'cash' ? (
             <div className="cobro-efectivo">
@@ -167,52 +185,74 @@ export function Cobro({ total, alVolver, alConfirmar }: CobroProps) {
                 value={conCuanto}
                 inputMode="numeric"
                 autoFocus
-                placeholder={String(falta)}
-                onChange={(evento) => setConCuanto(evento.target.value)}
+                /* NO el monto justo: un número gris adentro del campo se lee
+                   como un valor ya escrito, y ahora lo escrito cuadra el cobro
+                   solo. El monto justo está en el botón de al lado. */
+                placeholder="Lo que entrega"
+
+                /* Una letra en el monto no es un monto. Se filtra al escribir
+                   en vez de avisar después: acá no hay "después". */
+                onChange={(evento) => setConCuanto(evento.target.value.replace(/[^\d]/g, ''))}
               />
 
               {/* Los billetes con los que se paga una cuenta de este tamaño. El
-                  primero es el monto justo, que es la mitad de las veces. */}
+                  primero es el monto justo, que es la mitad de las veces. Tocar
+                  uno LLENA el campo: de ahí el cobro ya cuadra solo. */}
               <div className="cobro-billetes">
-                {sugerenciasDeEfectivo(falta).map((b) => (
-                  <Boton key={b} variante="fantasma" onClick={() => anotar(b, 'cash')}>
-                    {b === falta ? `Justo ${formatearColones(b)}` : formatearColones(b)}
+                {sugerenciasDeEfectivo(faltaAntes).map((b) => (
+                  <Boton
+                    key={b}
+                    variante={conCuantoPaga === b ? 'normal' : 'fantasma'}
+                    onClick={() => setConCuanto(String(b))}
+                  >
+                    {b === faltaAntes ? `Justo ${formatearColones(b)}` : formatearColones(b)}
                   </Boton>
                 ))}
               </div>
 
-              <div className="cobro-vuelto" data-hay={vueltoAhora > 0 ? 'si' : 'no'}>
-                <span>Vuelto</span>
-                <Cifra tamano="total">{formatearColones(vueltoAhora)}</Cifra>
-              </div>
-
-              <Boton
-                variante="normal"
-                ancho="completo"
-                disabled={!(conCuantoPaga > 0)}
-                onClick={() => anotar(conCuantoPaga, 'cash')}
-              >
-                {conCuantoPaga > 0
-                  ? `Recibir ${formatearColones(conCuantoPaga)}`
-                  : 'Escribí con cuánto paga'}
-              </Boton>
+              {parcial ? (
+                <p className="cobro-parcial">
+                  Con {formatearColones(conCuantoPaga)} quedan {formatearColones(falta)}. Elegí
+                  SINPE o Tarjeta para cubrirlos.
+                </p>
+              ) : null}
             </div>
           ) : (
             <div className="cobro-exacto">
               {/* Sin campo de monto: el cliente manda el SINPE y el empleado
                   pasa la tarjeta, los dos por el monto exacto. */}
+              <p className="cobro-listo">
+                {metodo === 'sinpe'
+                  ? `El cliente manda ${formatearColones(faltaAntes)} por SINPE.`
+                  : `Pasá ${formatearColones(faltaAntes)} en el datáfono.`}{' '}
+                Confirmá el cobro cuando entre.
+              </p>
               <Campo
                 etiqueta="Comprobante (si lo hay)"
                 value={referencia}
                 inputMode="numeric"
                 onChange={(evento) => setReferencia(evento.target.value)}
               />
-              <Boton variante="normal" ancho="completo" onClick={() => anotar(falta, metodo)}>
-                Cobrar {formatearColones(falta)} {metodo === 'sinpe' ? 'por SINPE' : 'con tarjeta'}
-              </Boton>
             </div>
           )}
 
+          {/* EL VUELTO. Uno solo para toda la pantalla: el vuelto nace del
+              efectivo y nada más, así que dos recuadros serían el mismo número
+              dos veces — y en SINPE o tarjeta ni siquiera puede existir, así
+              que ahí no se dibuja un cero que nunca va a cambiar. En efectivo
+              se queda aunque sea cero: un recuadro que aparece y desaparece
+              mueve todo lo de abajo justo mientras se teclea. */}
+          {total === 0 || (metodo !== 'cash' && vueltoTotal === 0) ? null : (
+            <div className="cobro-vuelto" data-hay={vueltoTotal > 0 ? 'si' : 'no'}>
+              <span>Vuelto</span>
+              <Cifra tamano="total">{formatearColones(vueltoTotal)}</Cifra>
+            </div>
+          )}
+
+          {/* LOS PAGOS YA ANOTADOS. Hoy solo llega acá el efectivo parcial de un
+              pago dividido —es lo único que `cambiarMetodo` anota— pero la
+              lista se dibuja por método porque es lo que la hace cierta si
+              mañana se divide de otra forma. */}
           {anotados.length === 0 ? null : (
             <ul className="cobro-pagos">
               {anotados.map((a, i) => (
@@ -236,13 +276,6 @@ export function Cobro({ total, alVolver, alConfirmar }: CobroProps) {
               ))}
             </ul>
           )}
-
-          {vueltoTotal === 0 ? null : (
-            <div className="cobro-vuelto" data-hay="si">
-              <span>Vuelto para el cliente</span>
-              <Cifra tamano="total">{formatearColones(vueltoTotal)}</Cifra>
-            </div>
-          )}
         </div>
       </Panel>
 
@@ -259,7 +292,7 @@ export function Cobro({ total, alVolver, alConfirmar }: CobroProps) {
             setError('');
             void alConfirmar(
               // El pago de cero de la cortesía: ver el bloque de arriba.
-              total === 0 ? [{ method: 'cash', amount: 0 }] : anotados.map((a) => a.pago),
+              total === 0 ? [{ method: 'cash', amount: 0 }] : pagos.map((a) => a.pago),
               vueltoTotal
             ).then((r) => {
               setOcupado(false);

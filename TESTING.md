@@ -570,6 +570,48 @@ identidad del arqueo y el par de esta orden.)*
 llegaba tal cual a la pantalla de productos cuando alguien escribía una letra en el precio. Un
 mensaje que no está en el idioma de quien lo lee no es un mensaje.
 
+### El cobro mientras se arma (§5.23)
+
+`armarElCobro` es la aritmética que decide si el botón de cobrar se enciende. Vive en
+`take-order/carrito.ts` —capa 3, sin React— porque **un error acá no se ve como un error: se ve
+como un cobro equivocado**, y se descubre al cuadrar la caja de la noche.
+
+```
+✓ el billete grande paga la cuenta y deja vuelto (₡5 000 sobre ₡4 950)
+✓ lo escrito cuenta sin anotarlo: 0 no arma pago, ₡2 000 sobre ₡1 700 cuadra
+✓ el efectivo corto deja el resto pendiente y avisa que falta otro método
+✓ sinpe y tarjeta cubren el faltante exacto sin teclear nada
+✓ el comprobante viaja con el pago, y solo si lo escribieron
+✓ lo anotado se descuenta antes de cobrar el resto (pago dividido)
+✓ con la cuenta ya saldada no nace otro pago
+✓ el total en cero cuadra sin pago en curso (la cortesía)
+✓ ningún billete hace que se cobre de más
+```
+
+**El último es una propiedad, no un caso.** Se prueban los cinco billetes y en ninguno la suma
+aplicada supera el total: `Σ pagos == total` es una igualdad exacta (§5.15), y lo que sobra es
+vuelto — nunca un pago de más.
+
+### Las tres columnas que la pantalla no llenaba (§5.23)
+
+```
+✓ el nombre del cliente se guarda tal como se escribe, y se recorta al armar la orden
+✓ vacío o en blanco es no tener nombre, no un nombre vacío
+✓ la nota de una línea se escribe, se borra y no toca las otras ni el total
+✓ editarla hasta dejarla igual que otra no reúne las líneas
+✓ con notas distintas SÍ son dos líneas: se cocinan distinto
+✓ para llevar arranca apagado y no toca lo pedido
+✓ el mostrador ofrece dos tipos, y ninguno es delivery
+```
+
+**El último escribe una decisión.** El schema acepta `delivery` y la pantalla no lo ofrece: no
+es algo que alguien elige en el mostrador, es un canal. Sin la prueba, el día que alguien lo
+agregue no va a saber si faltaba o si sobraba.
+
+Y la vuelta entera —del carrito al papel— la da `ordenDeF4.test.ts`, que ahora **imprime el PDF
+del ticket que devolvió la venta** y no uno escrito a mano al lado. Con uno de mentira, las tres
+columnas podían no llegar nunca y el test seguía en verde.
+
 ### El catálogo (§5.21)
 
 ```

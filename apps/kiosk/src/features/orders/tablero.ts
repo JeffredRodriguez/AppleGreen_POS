@@ -86,7 +86,10 @@ export const COMO_SE_DICE: Record<string, string> = {
   pending: 'Pendiente',
   preparing: 'En preparación',
   ready: 'Lista',
-  cancelled: 'Anulada'
+  cancelled: 'Anulada',
+  // Y cómo se lleva, que en el tablero decide qué se hace al terminarla.
+  pickup: 'Para llevar',
+  delivery: 'Entrega'
 };
 
 /**

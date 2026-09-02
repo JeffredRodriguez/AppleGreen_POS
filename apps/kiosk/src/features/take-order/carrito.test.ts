@@ -2,21 +2,28 @@ import { describe, expect, it } from 'vitest';
 import {
   agregar,
   aplicarDescuento,
+  armarElCobro,
   baseDelDescuento,
   cambiarCantidad,
+  cambiarNota,
   carritoVacio,
+  clienteDeLaOrden,
   descuentoDe2x1,
   esLaMismaLinea,
   lineasCon2x1,
   loQueFaltaPagar,
   montoDelDescuento,
+  notaDeLaLinea,
+  ponerCliente,
+  ponerTipo,
   quitar,
   quitarDescuento,
   sePuedeCobrar,
+  TIPOS_DEL_MOSTRADOR,
   totalDeLaLinea,
   totales
 } from './carrito.js';
-import type { Carrito, VarianteElegida } from './carrito.js';
+import type { Carrito, PagoConVuelto, VarianteElegida } from './carrito.js';
 
 /**
  * EL CARRITO (TESTING capa 3).
@@ -425,5 +432,225 @@ describe('el 2x1', () => {
       (c) => agregar(c, casado, nuevo)
     );
     expect(lineasCon2x1(carrito).map((l) => l.nombre)).toEqual(['Café']);
+  });
+});
+
+/* ==========================================================================
+   EL COBRO MIENTRAS SE ARMA.
+   ========================================================================== */
+
+describe('armarElCobro', () => {
+  const SIN_ANOTAR: PagoConVuelto[] = [];
+
+  /**
+   * EL CASO QUE ANTES NO SE PODIA COBRAR, y el que arranco todo esto: ₡5 000
+   * por una cuenta de ₡4 950. Se aplican ₡4 950 —lo que de verdad queda en la
+   * caja— y los ₡50 son vuelto, no un pago de mas.
+   */
+  it('el billete grande paga la cuenta y deja vuelto', () => {
+    const r = armarElCobro(4950, SIN_ANOTAR, 'cash', 5000);
+    expect(r.falta).toBe(0);
+    expect(r.vueltoTotal).toBe(50);
+    expect(r.pagos.map((p) => p.pago.amount)).toEqual([4950]);
+    expect(r.parcial).toBe(false);
+  });
+
+  /**
+   * SIN TOCAR NINGUN BOTON: el monto escrito ya cuenta. Es la razon de ser de
+   * `armarElCobro` — antes hacia falta un "Recibir ₡2 000" que no decidia nada.
+   */
+  it('lo escrito cuenta sin anotarlo', () => {
+    expect(armarElCobro(1700, SIN_ANOTAR, 'cash', 2000).falta).toBe(0);
+    expect(armarElCobro(1700, SIN_ANOTAR, 'cash', 0).falta).toBe(1700);
+    expect(armarElCobro(1700, SIN_ANOTAR, 'cash', 0).enCurso).toBe(null);
+  });
+
+  /** El efectivo que no alcanza NO cuadra: hace falta un segundo metodo. */
+  it('el efectivo corto deja el resto pendiente', () => {
+    const r = armarElCobro(1700, SIN_ANOTAR, 'cash', 1000);
+    expect(r.falta).toBe(700);
+    expect(r.parcial).toBe(true);
+    expect(r.vueltoTotal).toBe(0);
+  });
+
+  /**
+   * SINPE Y TARJETA CUADRAN SOLOS. El monto no lo elige la pantalla: lo manda
+   * el cliente o lo pasa el datafono, siempre exacto. Por eso no hay campo, no
+   * hay pago de mas, y no puede haber vuelto.
+   */
+  it('sinpe y tarjeta cubren el faltante exacto, sin teclear nada', () => {
+    for (const metodo of ['sinpe', 'card'] as const) {
+      const r = armarElCobro(1700, SIN_ANOTAR, metodo, 0);
+      expect(r.falta).toBe(0);
+      expect(r.vueltoTotal).toBe(0);
+      expect(r.pagos.map((p) => p.pago.amount)).toEqual([1700]);
+      expect(r.pagos[0]?.pago.method).toBe(metodo);
+    }
+  });
+
+  it('el comprobante viaja con el pago, y solo si lo escribieron', () => {
+    expect(armarElCobro(1700, SIN_ANOTAR, 'sinpe', 0, ' 8899 ').pagos[0]?.pago.referenceNumber)
+      .toBe('8899');
+    expect(armarElCobro(1700, SIN_ANOTAR, 'sinpe', 0, '   ').pagos[0]?.pago).not.toHaveProperty(
+      'referenceNumber'
+    );
+  });
+
+  /** El pago dividido de verdad: mil en efectivo y el resto por SINPE. */
+  it('lo anotado se descuenta antes de cobrar el resto', () => {
+    const mil: PagoConVuelto = { pago: { method: 'cash', amount: 1000 }, recibido: 1000 };
+    const r = armarElCobro(1700, [mil], 'sinpe', 0);
+    expect(r.faltaAntes).toBe(700);
+    expect(r.falta).toBe(0);
+    expect(r.pagos.map((p) => p.pago.amount)).toEqual([1000, 700]);
+  });
+
+  /** Cubierto por lo anotado, no se arma ningun pago mas. */
+  it('con la cuenta ya saldada no nace otro pago', () => {
+    const todo: PagoConVuelto = { pago: { method: 'cash', amount: 1700 }, recibido: 1700 };
+    const r = armarElCobro(1700, [todo], 'sinpe', 0);
+    expect(r.faltaAntes).toBe(0);
+    expect(r.enCurso).toBe(null);
+    expect(r.falta).toBe(0);
+  });
+
+  /** La cortesia del 100%: cuadra en cero y no arma pago (lo pone la pantalla). */
+  it('el total en cero cuadra sin pago en curso', () => {
+    const r = armarElCobro(0, SIN_ANOTAR, 'cash', 5000);
+    expect(r.falta).toBe(0);
+    expect(r.enCurso).toBe(null);
+    expect(r.pagos).toEqual([]);
+  });
+
+  /** Nunca se aplica de mas: `Σ pagos == total` es exacto (README 5.15). */
+  it('ningun billete hace que se cobre de mas', () => {
+    for (const billete of [1000, 2000, 5000, 10000, 20000]) {
+      const r = armarElCobro(1700, SIN_ANOTAR, 'cash', billete);
+      expect(r.pagos.reduce((s, p) => s + p.pago.amount, 0)).toBeLessThanOrEqual(1700);
+      expect(r.falta).toBeGreaterThanOrEqual(0);
+    }
+  });
+});
+
+/* ==========================================================================
+   EL NOMBRE DEL CLIENTE.
+   ========================================================================== */
+
+describe('el nombre del cliente', () => {
+  it('se guarda tal como se escribe, con el espacio del medio', () => {
+    const c = ponerCliente(carritoVacio(), 'Ana ');
+    expect(c.cliente).toBe('Ana ');
+    expect(ponerCliente(c, 'Ana P').cliente).toBe('Ana P');
+  });
+
+  /** Vacio no es "" en la orden: es que no hay nombre. */
+  it('vacio o en blanco es no tener nombre', () => {
+    expect(clienteDeLaOrden(carritoVacio())).toBe(undefined);
+    expect(clienteDeLaOrden(ponerCliente(carritoVacio(), '   '))).toBe(undefined);
+    expect(ponerCliente(ponerCliente(carritoVacio(), 'Ana'), '')).not.toHaveProperty('cliente');
+  });
+
+  it('se recorta recien al armar la orden', () => {
+    expect(clienteDeLaOrden(ponerCliente(carritoVacio(), '  Marcela  '))).toBe('Marcela');
+  });
+
+  /** Poner el nombre no toca lo pedido, y agregar no borra el nombre. */
+  it('convive con las lineas', () => {
+    const cafe = {
+      productoId: CAFE,
+      nombre: 'Café',
+      precioUnitario: 1000
+    };
+    const conNombre = ponerCliente(agregar(carritoVacio(), cafe, contador()), 'Ana');
+    expect(conNombre.lineas).toHaveLength(1);
+    const conDos = agregar(conNombre, { ...cafe, productoId: CASADO, nombre: 'Casado' }, contador());
+    expect(conDos.cliente).toBe('Ana');
+    expect(quitar(conDos, conDos.lineas[0]?.id as string).cliente).toBe('Ana');
+  });
+});
+
+/* ==========================================================================
+   LA NOTA PARA LA COCINA.
+   ========================================================================== */
+
+describe('la nota de una linea', () => {
+  const cafe = { productoId: CAFE, nombre: 'Café', precioUnitario: 1000 };
+  /** Un carrito con una linea, y el generador con el que se le agregan mas. */
+  const conUna = (): { carrito: Carrito; id: string; nuevo: () => string } => {
+    const nuevo = contador();
+    const carrito = agregar(carritoVacio(), cafe, nuevo);
+    return { carrito, id: carrito.lineas[0]?.id as string, nuevo };
+  };
+
+  it('se escribe y se borra', () => {
+    const { carrito, id } = conUna();
+    const conNota = cambiarNota(carrito, id, 'sin azúcar');
+    expect(conNota.lineas[0]?.notas).toBe('sin azúcar');
+    expect(cambiarNota(conNota, id, '').lineas[0]).not.toHaveProperty('notas');
+  });
+
+  /** El espacio del medio tiene que sobrevivir cada tecla; el de las puntas no. */
+  it('se recorta recien al armar la orden', () => {
+    const { carrito, id } = conUna();
+    const linea = cambiarNota(carrito, id, '  sin sal  ').lineas[0];
+    if (linea === undefined) throw new Error('deberia haber una linea');
+    expect(linea.notas).toBe('  sin sal  ');
+    expect(notaDeLaLinea(linea)).toBe('sin sal');
+    expect(notaDeLaLinea({ ...linea, notas: '   ' })).toBe(undefined);
+  });
+
+  it('no toca las otras lineas ni el total', () => {
+    const { carrito, id, nuevo } = conUna();
+    const dos = agregar(carrito, { ...cafe, productoId: CASADO, nombre: 'Casado' }, nuevo);
+    const conNota = cambiarNota(dos, id, 'sin azúcar');
+    expect(conNota.lineas[1]).toEqual(dos.lineas[1]);
+    expect(totales(conNota).total).toBe(totales(dos).total);
+  });
+
+  /**
+   * DOS LINEAS QUE QUEDAN IGUALES NO SE JUNTAN. `agregar` si las junta —tocar
+   * dos veces significa "dos"— pero aca juntarlas moveria la linea que se esta
+   * escribiendo debajo del cursor.
+   */
+  it('editarla hasta dejarla igual que otra no reune las lineas', () => {
+    const { carrito, id, nuevo } = conUna();
+    const dos = agregar(cambiarNota(carrito, id, 'sin sal'), cafe, nuevo);
+    expect(dos.lineas).toHaveLength(2);
+
+    const iguales = cambiarNota(dos, dos.lineas[1]?.id as string, 'sin sal');
+    expect(iguales.lineas).toHaveLength(2);
+  });
+
+  /** Una nota distinta SI abre una linea nueva al agregar: se cocinan distinto. */
+  it('con notas distintas son dos lineas', () => {
+    const { carrito, id, nuevo } = conUna();
+    const conNota = cambiarNota(carrito, id, 'sin sal');
+    expect(agregar(conNota, { ...cafe, notas: 'con hielo' }, nuevo).lineas).toHaveLength(2);
+  });
+});
+
+/* ==========================================================================
+   COMO SE LLEVA LA ORDEN.
+   ========================================================================== */
+
+describe('para comer aqui o para llevar', () => {
+  it('arranca en comer aqui y se cambia', () => {
+    expect(carritoVacio().tipo).toBe('dine_in');
+    expect(ponerTipo(carritoVacio(), 'pickup').tipo).toBe('pickup');
+  });
+
+  it('cambiarlo no toca lo pedido', () => {
+    const nuevo = contador();
+    const c = agregar(carritoVacio(), { productoId: CAFE, nombre: 'Café', precioUnitario: 1000 }, nuevo);
+    expect(ponerTipo(c, 'pickup').lineas).toEqual(c.lineas);
+  });
+
+  /**
+   * `delivery` NO se ofrece en el mostrador: no es algo que alguien elige en la
+   * caja, es un canal. Que el schema lo acepte y la pantalla no lo muestre es
+   * la diferencia, y esta prueba la deja escrita.
+   */
+  it('el mostrador ofrece dos, y ninguno es delivery', () => {
+    expect(TIPOS_DEL_MOSTRADOR.map((t) => t.valor)).toEqual(['dine_in', 'pickup']);
   });
 });
