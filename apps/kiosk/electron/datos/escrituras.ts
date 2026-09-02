@@ -28,8 +28,16 @@
  * ────────────────────────────────────────────────────────────────────────────
  */
 import { z } from 'zod';
-import { categoriaSchema, columnasDeCategoria, columnasDeProducto, productoSchema } from '@agk/core';
-import type { Categoria, Producto } from '@agk/core';
+import {
+  armarTicket,
+  categoriaSchema,
+  columnasDeCategoria,
+  columnasDeProducto,
+  createOrderPayloadSchema,
+  nuevaOrdenSchema,
+  productoSchema
+} from '@agk/core';
+import type { Categoria, CreateOrderPayload, NuevaOrden, PaperWidth, Producto } from '@agk/core';
 import { idSchema } from '@agk/core';
 
 /**
@@ -63,12 +71,36 @@ export const escrituraSchema = z.discriminatedUnion('nombre', [
   z.object({ nombre: z.literal('eliminarProducto'), id: idSchema }),
   z.object({ nombre: z.literal('restaurarProducto'), id: idSchema }),
   z.object({ nombre: z.literal('eliminarCategoria'), id: idSchema }),
-  z.object({ nombre: z.literal('restaurarCategoria'), id: idSchema })
+  z.object({ nombre: z.literal('restaurarCategoria'), id: idSchema }),
+  z.object({ nombre: z.literal('crearOrden'), orden: nuevaOrdenSchema })
 ]);
 
 export type Escritura = z.infer<typeof escrituraSchema>;
 
-export type ResultadoEscritura = { ok: true } | { ok: false; motivo: string };
+export type ResultadoEscritura = { ok: true; id?: string } | { ok: false; motivo: string };
+
+/**
+ * LO QUE LA PANTALLA NO PUEDE SABER, y por eso se le pasa a `aplicar` desde
+ * afuera en vez de venir en la carga del IPC.
+ *
+ * Cada uno de estos campos, puesto por el renderer, seria un dato que se puede
+ * falsear: el empleado del rastro, el dia de negocio de los reportes, la hora
+ * de la venta. Los sabe el proceso principal y los escribe el proceso
+ * principal.
+ */
+export interface ContextoDeOrden {
+  deviceId: string;
+  employeeId: string;
+  employeeName: string;
+  /** Ya calculado con el reloj CORREGIDO (README 5.5). */
+  businessDay: string;
+  createdAt: string;
+  clockOffsetMs: number | null;
+  negocio: string;
+  local?: string;
+  paperWidth: PaperWidth;
+  pie?: string;
+}
 
 /* ==========================================================================
    GUARDAR: NI INSERT NI UPDATE, LOS DOS.
@@ -185,9 +217,15 @@ function esLoMismo(enLaBase: unknown, aEscribir: unknown): boolean {
 export async function aplicar(
   db: BaseEscribible,
   escritura: Escritura,
-  ahora: string = new Date().toISOString()
+  ahora: string = new Date().toISOString(),
+  contexto?: ContextoDeOrden
 ): Promise<ResultadoEscritura> {
   switch (escritura.nombre) {
+    case 'crearOrden':
+      if (contexto === undefined) {
+        return { ok: false, motivo: 'No se pudo saber quién está cobrando.' };
+      }
+      return crearOrden(db, escritura.orden, contexto);
     case 'guardarCategoria':
       return guardarCategoria(db, escritura.categoria);
     case 'guardarProducto':
@@ -321,4 +359,247 @@ async function eliminarCategoria(
     ]);
     return { ok: true as const };
   });
+}
+
+
+/* ==========================================================================
+   CREAR UNA ORDEN: EL AGREGADO ENTERO, EN UNA SOLA TRANSACCION.
+
+   README 5.1, y es la regla que define el proyecto: una orden es
+   `Order + OrderItems + pagos + descuentos`, y se escribe COMPLETA O NO SE
+   ESCRIBE. Nunca una cabecera insertada y despues N lineas — un corte a la
+   mitad deja una orden fantasma sin lineas, y no hay forma limpia de
+   detectarla ni de repararla despues.
+
+   Del lado del cliente eso es `writeTransaction`. Del lado del servidor es el
+   RPC `create_order`, y `agrupar.ts` rearma el agregado desde la cola para
+   llamarlo. Las dos mitades ya existian; esto es lo que faltaba: quien la
+   escribe la primera vez.
+   ========================================================================== */
+
+/**
+ * EL CONSECUTIVO DEL DISPOSITIVO.
+ *
+ * `max(seq) + 1` para ESTE dispositivo y ESTE dia de negocio, calculado
+ * ADENTRO de la transaccion que escribe la orden. Afuera, dos cobros seguidos
+ * podrian leer el mismo maximo y sacar el mismo numero — y el indice unico
+ * `(device_id, business_day, seq)` rechazaria el segundo del lado del
+ * servidor, con la venta ya cobrada.
+ *
+ * Lo asigna el cliente y no el servidor a proposito: un numero que llega
+ * cuando responde la nube no sirve para llamar a alguien que espera en el
+ * mostrador (README 7).
+ */
+async function siguienteSeq(
+  tx: Transaccion,
+  deviceId: string,
+  businessDay: string
+): Promise<number> {
+  const filas = await tx.getAll<{ ultimo: number | null }>(
+    'SELECT max(seq) AS ultimo FROM orders WHERE device_id = ? AND business_day = ?',
+    [deviceId, businessDay]
+  );
+  const ultimo = filas[0]?.ultimo;
+  return (typeof ultimo === 'number' ? ultimo : 0) + 1;
+}
+
+/**
+ * El turno abierto, si hay uno.
+ *
+ * Es OPCIONAL a proposito: se puede vender sin haber abierto caja, y
+ * `open_shift` adopta despues las ordenes huerfanas del mismo dia de negocio
+ * (README 5.6). Frenar la venta por no haber abierto la caja seria frenar el
+ * negocio por un tramite.
+ */
+async function turnoAbierto(tx: Transaccion): Promise<string | null> {
+  const filas = await tx.getAll<{ id: string }>(
+    'SELECT id FROM cash_shifts WHERE closed_at IS NULL LIMIT 1'
+  );
+  return filas[0]?.id ?? null;
+}
+
+async function crearOrden(
+  db: BaseEscribible,
+  nueva: NuevaOrden,
+  contexto: ContextoDeOrden
+): Promise<ResultadoEscritura> {
+  return db.writeTransaction(async (tx) => {
+    // Si ya existe, no se vuelve a escribir. El id lo genero el cliente y ES la
+    // clave de idempotencia (README 5.17): tocar "Cobrar" dos veces, o que la
+    // pantalla se recargue en el medio, no puede producir dos ventas.
+    const yaEsta = await tx.getAll<{ id: string }>('SELECT id FROM orders WHERE id = ?', [
+      nueva.id
+    ]);
+    if (yaEsta.length > 0) return { ok: true as const, id: nueva.id };
+
+    const seq = await siguienteSeq(tx, contexto.deviceId, contexto.businessDay);
+    const shiftId = await turnoAbierto(tx);
+
+    const sinTicket = {
+      id: nueva.id,
+      deviceId: contexto.deviceId,
+      seq,
+      orderSource: 'admin' as const,
+      orderType: nueva.orderType,
+      status: 'pending' as const,
+      ...(nueva.customerName === undefined ? {} : { customerName: nueva.customerName }),
+
+      subtotal: nueva.items.reduce((suma, i) => suma + precioDeLinea(i), 0),
+      discountTotal: nueva.discounts.reduce((suma, d) => suma + d.amount, 0),
+      taxTotal: 0 as const,
+      total: 0, // se completa abajo, cuando ya se sabe el subtotal
+
+      businessDay: contexto.businessDay,
+      employeeId: contexto.employeeId,
+      ...(shiftId === null ? {} : { shiftId }),
+      createdAt: contexto.createdAt,
+      clockOffsetMs: contexto.clockOffsetMs,
+
+      items: nueva.items.map((i) => ({
+        id: i.id,
+        productId: i.productId,
+        qty: i.qty,
+        unitPrice: i.unitPrice,
+        variantSelection: i.variantSelection,
+        ...(i.notes === undefined || i.notes === '' ? {} : { notes: i.notes }),
+        lineTotal: precioDeLinea(i)
+      })),
+      payments: nueva.payments,
+      discounts: nueva.discounts.map((d) => ({
+        id: d.id,
+        ...(d.orderItemId === undefined ? {} : { orderItemId: d.orderItemId }),
+        kind: d.kind,
+        value: d.value,
+        reason: d.reason,
+        amount: d.amount,
+        // EL RASTRO SALE DE LA SESION, no de lo que diga la pantalla. Si el
+        // renderer pudiera elegirlo, un descuento se podria escribir a nombre
+        // de otra persona — y el rastro es todo el control que tiene el
+        // negocio (README 5.8).
+        appliedBy: contexto.employeeId,
+        ...(d.promotionId === undefined ? {} : { promotionId: d.promotionId })
+      })),
+      ticketDocument: {}
+    };
+    const conTotal = { ...sinTicket, total: sinTicket.subtotal - sinTicket.discountTotal };
+
+    // El ticket se arma con la orden YA cuadrada y con el numero ya asignado.
+    const nombres = Object.fromEntries(nueva.items.map((i) => [i.id, i.nombre]));
+    const orden: CreateOrderPayload = {
+      ...conTotal,
+      ticketDocument: armarTicket(conTotal as CreateOrderPayload, {
+        numero: `${contexto.deviceId}-${String(seq).padStart(3, '0')}`,
+        empleado: contexto.employeeName,
+        negocio: contexto.negocio,
+        ...(contexto.local === undefined ? {} : { local: contexto.local }),
+        nombresPorLinea: nombres,
+        paperWidth: contexto.paperWidth,
+        ...(contexto.pie === undefined ? {} : { pie: contexto.pie })
+      }) as unknown as Record<string, unknown>
+    };
+
+    // EL MISMO schema que valida el RPC, corriendo ANTES de escribir nada. Una
+    // orden que el servidor va a rechazar se encolaria igual, se reintentaria
+    // para siempre y nunca llegaria: una venta cobrada que solo existe en esta
+    // PC (README 5.11). Aca el error aparece en el mostrador, cuando todavia se
+    // puede corregir.
+    const leida = createOrderPayloadSchema.safeParse(orden);
+    if (!leida.success) {
+      return {
+        ok: false as const,
+        motivo: leida.error.issues.map((i) => i.message).join('; ')
+      };
+    }
+
+    await escribirLaOrden(tx, leida.data);
+    return { ok: true as const, id: nueva.id };
+  });
+}
+
+/** `qty x (precio + variantes)`, con el mismo piso en cero que `@agk/core`. */
+function precioDeLinea(i: NuevaOrden['items'][number]): number {
+  const conVariantes = i.variantSelection.reduce((suma, v) => suma + v.priceDelta, i.unitPrice);
+  return i.qty * Math.max(0, conVariantes);
+}
+
+/**
+ * Las cuatro tablas, en la misma transaccion.
+ *
+ * `order_status_history` NO se escribe aca, y es facil de equivocar: la fila
+ * inicial la crea `create_order` del lado del SERVIDOR. Una escrita en local se
+ * rechazaria al subir —`agrupar` no la deja pasar— y ademas llegaria duplicada
+ * al bajar.
+ */
+async function escribirLaOrden(tx: Transaccion, orden: CreateOrderPayload): Promise<void> {
+  await tx.execute(
+    `INSERT INTO orders (
+       id, device_id, seq, order_source, order_type, status, customer_name,
+       subtotal, discount_total, tax_total, total,
+       business_day, employee_id, shift_id, created_at, clock_offset_ms, ticket_document
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      orden.id,
+      orden.deviceId,
+      orden.seq,
+      orden.orderSource,
+      orden.orderType,
+      orden.status,
+      orden.customerName ?? null,
+      orden.subtotal,
+      orden.discountTotal,
+      orden.taxTotal,
+      orden.total,
+      orden.businessDay,
+      orden.employeeId,
+      orden.shiftId ?? null,
+      orden.createdAt,
+      orden.clockOffsetMs ?? null,
+      // En la replica el jsonb viaja como TEXTO. Sin este stringify la columna
+      // guarda "[object Object]" y la orden sube con un ticket que no es un
+      // ticket.
+      JSON.stringify(orden.ticketDocument)
+    ]
+  );
+
+  for (const i of orden.items) {
+    await tx.execute(
+      `INSERT INTO order_items (id, order_id, product_id, qty, unit_price, variant_selection, notes, line_total)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        i.id,
+        orden.id,
+        i.productId,
+        i.qty,
+        i.unitPrice,
+        JSON.stringify(i.variantSelection),
+        i.notes ?? null,
+        i.lineTotal
+      ]
+    );
+  }
+
+  for (const p of orden.payments) {
+    await tx.execute(
+      'INSERT INTO order_payments (id, order_id, method, amount, reference_number) VALUES (?, ?, ?, ?, ?)',
+      [p.id, orden.id, p.method, p.amount, p.referenceNumber ?? null]
+    );
+  }
+
+  for (const d of orden.discounts) {
+    await tx.execute(
+      `INSERT INTO order_discounts (id, order_id, order_item_id, kind, value, reason, amount, applied_by, promotion_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        d.id,
+        orden.id,
+        d.orderItemId ?? null,
+        d.kind,
+        d.value,
+        d.reason,
+        d.amount,
+        d.appliedBy,
+        d.promotionId ?? null
+      ]
+    );
+  }
 }

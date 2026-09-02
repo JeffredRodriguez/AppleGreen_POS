@@ -1,0 +1,346 @@
+/* ============================================================================
+   TOMAR ORDEN — el catálogo a la izquierda, la orden a la derecha.
+
+   Es la pantalla donde se pasa el día, así que manda una sola cosa: cuántos
+   toques cuesta una venta. Lo que se toca todo el tiempo está grande; lo que
+   se lee está compacto.
+
+   Dibuja contenido y nunca cromo: no sabe que hay una barra lateral.
+   ============================================================================ */
+
+.tomar-orden {
+  height: 100%;
+}
+
+.mostrador {
+  display: grid;
+  /* La orden tiene ancho fijo: es una columna que se lee, y si creciera con la
+     ventana el total quedaría a media pantalla de las líneas. El catálogo se
+     lleva lo que sobre. */
+  grid-template-columns: 1fr 27rem;
+  gap: 18px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .mostrador {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* --- El catálogo --------------------------------------------------------- */
+.mostrador-catalogo {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.mostrador-pestanas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mostrador-cuadricula {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 10px;
+}
+
+/* Un producto es un botón grande: la foto lo hace reconocible de un vistazo y
+   el precio es lo que no puede faltar. */
+.producto {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  text-align: left;
+  padding: 8px;
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-panel);
+  background: var(--sup-panel);
+  color: var(--txt-fuerte);
+  font-family: inherit;
+  font-size: var(--d-texto);
+  cursor: pointer;
+  /* Nada de sombras de color debajo (regla 10). Lo que separa un producto del
+     fondo es el contraste de su superficie. */
+  transition: background 120ms ease;
+}
+.producto:hover {
+  background: var(--sup-elevada);
+}
+.producto:active {
+  background: var(--sup-base);
+}
+.producto:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 2px;
+}
+
+.producto-foto {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--r-control);
+  background: var(--sup-base);
+}
+.producto-foto-hueca {
+  display: block;
+  border: 1px dashed var(--bor-encuentro);
+}
+
+.producto-nombre {
+  line-height: 1.25;
+  /* Dos líneas y corta: los nombres largos no pueden desalinear la cuadrícula. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.producto .cifra {
+  color: var(--dinero);
+}
+
+/* --- La orden ------------------------------------------------------------ */
+.mostrador-orden {
+  position: sticky;
+  top: 0;
+}
+
+.orden {
+  display: grid;
+  gap: 12px;
+}
+.orden-encabezado {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.orden-encabezado h2 {
+  font-family: var(--fuente-titulo);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+}
+/* El acuse del último cobro. Es un dato —qué se cobró— y no un mensaje de
+   felicitación (regla 7). */
+.orden-ultima {
+  font-size: 13px;
+  color: var(--ok);
+}
+
+.orden-vacia {
+  font-size: 14px;
+  color: var(--txt-tenue);
+  padding: 10px 0;
+}
+
+.orden-lineas {
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+.orden-linea {
+  display: grid;
+  grid-template-columns: auto 1fr 6rem auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.orden-linea + .orden-linea {
+  border-top: 1px solid var(--bor-sutil);
+}
+
+/* Los tres controles de cantidad, juntos: es el gesto que más se repite
+   después de agregar. */
+.orden-linea-cantidad {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.orden-linea-cantidad .cifra {
+  min-width: 1.5rem;
+  text-align: center;
+  color: var(--txt-fuerte);
+}
+
+.orden-linea-que {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.orden-linea-nombre {
+  color: var(--txt-fuerte);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.orden-linea-detalle {
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
+.orden-linea .cifra {
+  text-align: right;
+  color: var(--dinero);
+}
+
+.orden-descuentos {
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  color: var(--txt);
+}
+.orden-descuentos li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.orden-descuentos .cifra {
+  color: var(--txt);
+}
+
+/* --- El formulario de descuento ------------------------------------------ */
+.descuento {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--bor-encuentro);
+  border-radius: var(--r-control);
+  background: var(--sup-base);
+}
+.descuento-tipo {
+  display: flex;
+  gap: 6px;
+}
+.descuento-select {
+  display: grid;
+  gap: 4px;
+}
+.descuento-select span {
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
+.descuento-select select,
+.cobro select {
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--txt-fuerte);
+  background: var(--sup-panel);
+  border: 1px solid var(--bor-encuentro);
+  border-radius: var(--r-control);
+  min-height: var(--d-toque);
+  padding: 0 8px;
+}
+.descuento-acciones {
+  display: flex;
+  justify-content: end;
+  gap: 6px;
+}
+
+/* --- La cuenta ----------------------------------------------------------- */
+.orden-cuenta {
+  display: grid;
+  gap: 3px;
+  padding-top: 8px;
+  border-top: 1px solid var(--bor-encuentro);
+}
+.orden-cuenta > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.orden-cuenta dt {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+.orden-total dt {
+  font-size: var(--d-texto);
+  color: var(--txt-fuerte);
+}
+
+/* ============================================================================
+   COBRAR.
+   ============================================================================ */
+
+.cobro {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  max-width: 640px;
+}
+.cobro-encabezado {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cobro-encabezado h1 {
+  font-family: var(--fuente-titulo);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+}
+
+.cobro-cuerpo {
+  display: grid;
+  gap: 14px;
+}
+.cobro-metodos,
+.cobro-atajos {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cobro-monto {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 10px;
+}
+
+.cobro-pagos {
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+.cobro-pagos li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 14px;
+}
+.cobro-pagos li + li {
+  border-top: 1px solid var(--bor-sutil);
+}
+
+/* LO QUE FALTA. Es el número que decide si el cobro cuadra, y por eso es el
+   más grande de la pantalla. En cero exacto cambia de tono: la igualdad es
+   exacta, no aproximada (README 5.15). */
+.cobro-falta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-control);
+  background: color-mix(in oklab, var(--avi) 12%, transparent);
+  color: var(--txt-fuerte);
+}
+.cobro-falta[data-cuadra='si'] {
+  background: color-mix(in oklab, var(--ok) 14%, transparent);
+}
+.cobro-falta .cifra {
+  color: var(--dinero-total);
+}
+
+.cobro-acciones {
+  display: flex;
+  justify-content: end;
+  gap: 8px;
+}

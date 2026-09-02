@@ -1,0 +1,362 @@
+/**
+ * EL CARRITO.
+ *
+ * Toda la logica de tomar una orden, sin React y sin base de datos: entra un
+ * carrito y sale otro. Es la capa 3 de TESTING —"todo `.ts` de feature que no
+ * sea React"— y la razon es la de siempre: un error aca no se ve como un error,
+ * se ve como un cobro equivocado.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * CUANDO DOS PRODUCTOS IGUALES SON UNA LINEA Y CUANDO SON DOS.
+ *
+ * Es la decision que mas se equivoca y la que mas molesta en el mostrador. Dos
+ * cafes identicos tienen que juntarse en "2 x Café", porque tocar el mismo
+ * boton dos veces significa "dos". Pero un café con leche y un café sin azucar
+ * son DOS lineas aunque sean el mismo producto: se preparan distinto, y en la
+ * cocina una linea es una cosa que alguien hace.
+ *
+ * La regla: se juntan si coinciden el producto, las variantes elegidas y la
+ * nota. Cualquier diferencia abre una linea nueva.
+ * ────────────────────────────────────────────────────────────────────────────
+ */
+import {
+  maxDiscountFor,
+  orderTotals,
+  percentDiscountAmount,
+  unitPriceWithVariants,
+  uuidV7
+} from '@agk/core';
+import type {
+  Colones,
+  DiscountKind,
+  DiscountReason,
+  OrderType,
+  PaymentMethod,
+  TotalesDeOrden
+} from '@agk/core';
+
+/** Una variante elegida, con el nombre y el delta congelados al vender. */
+export interface VarianteElegida {
+  groupId: string;
+  variantId: string;
+  /** Como se llamaba AL VENDER: el catalogo puede renombrarla despues. */
+  name: string;
+  priceDelta: Colones;
+}
+
+export interface LineaDelCarrito {
+  /** UUID v7 desde que la linea nace: es su id definitivo (README 5.17). */
+  id: string;
+  productoId: string;
+  /** El nombre tal como se vendio. Igual que el precio: se congela aca. */
+  nombre: string;
+  precioUnitario: Colones;
+  variantes: VarianteElegida[];
+  cantidad: number;
+  notas?: string;
+}
+
+export interface DescuentoDelCarrito {
+  id: string;
+  /** Sin esto, el descuento es de la orden entera. */
+  lineaId?: string;
+  kind: DiscountKind;
+  /** Lo que escribio el cajero: 500, o 10 si es porcentaje. */
+  value: number;
+  reason: DiscountReason;
+  /** El dato de verdad, ya en colones enteros (README 5.15). */
+  amount: Colones;
+  /** Puesto por el motor de promociones (F5), no a mano. */
+  promotionId?: string;
+}
+
+/*
+ * NO HAY `appliedBy` EN EL CARRITO, y es a proposito.
+ *
+ * La fila de `order_discounts` SI lo lleva —es todo el control que tiene el
+ * negocio (README 5.8)— pero lo escribe el proceso principal con el empleado de
+ * la SESION. Si el carrito lo cargara, seria un dato que la pantalla elige, y
+ * un rastro que la pantalla elige se puede escribir a nombre de otra persona.
+ *
+ * Tenerlo aca ademas de alla seria peor que redundante: haria creer que el
+ * valor de la pantalla es el que se guarda.
+ */
+
+export interface Carrito {
+  lineas: LineaDelCarrito[];
+  descuentos: DescuentoDelCarrito[];
+  tipo: OrderType;
+  cliente?: string;
+}
+
+export const carritoVacio = (tipo: OrderType = 'dine_in'): Carrito => ({
+  lineas: [],
+  descuentos: [],
+  tipo
+});
+
+/* ==========================================================================
+   LAS LINEAS.
+   ========================================================================== */
+
+/** Las variantes de una linea, en un texto comparable sin importar el orden. */
+const firmaDeVariantes = (variantes: readonly VarianteElegida[]): string =>
+  [...variantes]
+    .map((v) => v.variantId)
+    .sort()
+    .join('|');
+
+/**
+ * Si dos lineas son "la misma cosa" y por lo tanto se suman.
+ *
+ * Las notas se comparan ya recortadas: "sin sal" y "sin sal " son la misma
+ * indicacion para quien cocina, y dejarlas separadas parte una linea en dos por
+ * un espacio que nadie ve.
+ */
+export function esLaMismaLinea(
+  a: Pick<LineaDelCarrito, 'productoId' | 'variantes' | 'notas'>,
+  b: Pick<LineaDelCarrito, 'productoId' | 'variantes' | 'notas'>
+): boolean {
+  return (
+    a.productoId === b.productoId &&
+    firmaDeVariantes(a.variantes) === firmaDeVariantes(b.variantes) &&
+    (a.notas ?? '').trim() === (b.notas ?? '').trim()
+  );
+}
+
+export interface LoQueSeAgrega {
+  productoId: string;
+  nombre: string;
+  precioUnitario: Colones;
+  variantes?: readonly VarianteElegida[];
+  notas?: string;
+  cantidad?: number;
+}
+
+/**
+ * Agrega al carrito. Si ya hay una linea igual, le sube la cantidad.
+ *
+ * `nuevoId` se inyecta en los tests para poder afirmar sobre ids concretos; en
+ * la app es `uuidV7`.
+ */
+export function agregar(
+  carrito: Carrito,
+  que: LoQueSeAgrega,
+  nuevoId: () => string = uuidV7
+): Carrito {
+  const cantidad = que.cantidad ?? 1;
+  if (cantidad <= 0) return carrito;
+
+  const nueva = {
+    productoId: que.productoId,
+    variantes: [...(que.variantes ?? [])],
+    ...(que.notas === undefined ? {} : { notas: que.notas })
+  };
+
+  const yaEsta = carrito.lineas.find((l) => esLaMismaLinea(l, nueva));
+  if (yaEsta !== undefined) {
+    return cambiarCantidad(carrito, yaEsta.id, yaEsta.cantidad + cantidad);
+  }
+
+  return {
+    ...carrito,
+    lineas: [
+      ...carrito.lineas,
+      {
+        id: nuevoId(),
+        productoId: que.productoId,
+        nombre: que.nombre,
+        precioUnitario: que.precioUnitario,
+        variantes: [...(que.variantes ?? [])],
+        cantidad,
+        ...(que.notas === undefined ? {} : { notas: que.notas })
+      }
+    ]
+  };
+}
+
+/**
+ * Cambia la cantidad de una linea. Cero o menos la saca.
+ *
+ * Bajar a cero SACA la linea en vez de dejarla en cero: una linea de cero
+ * unidades no significa nada, y si llegara a la orden el RPC la rechazaria
+ * —`qty` es `positive()`— con la venta ya cobrada.
+ */
+export function cambiarCantidad(carrito: Carrito, lineaId: string, cantidad: number): Carrito {
+  if (cantidad <= 0) return quitar(carrito, lineaId);
+  return {
+    ...carrito,
+    lineas: carrito.lineas.map((l) =>
+      l.id === lineaId ? { ...l, cantidad: Math.floor(cantidad) } : l
+    )
+  };
+}
+
+/**
+ * Saca una linea, Y LOS DESCUENTOS QUE ERAN SUYOS.
+ *
+ * Sin esa segunda parte queda un descuento apuntando a una linea que ya no
+ * existe: el subtotal baja y el descuento se queda, y el total puede terminar
+ * en negativo. Es el tipo de error que se ve recien al cobrar.
+ */
+export function quitar(carrito: Carrito, lineaId: string): Carrito {
+  return {
+    lineas: carrito.lineas.filter((l) => l.id !== lineaId),
+    descuentos: carrito.descuentos.filter((d) => d.lineaId !== lineaId),
+    tipo: carrito.tipo,
+    ...(carrito.cliente === undefined ? {} : { cliente: carrito.cliente })
+  };
+}
+
+/* ==========================================================================
+   LOS TOTALES.
+   ========================================================================== */
+
+/** Una linea en la forma que entiende `@agk/core/money`. */
+const comoCobrable = (l: LineaDelCarrito) => ({
+  unitPrice: l.precioUnitario,
+  variantDeltas: l.variantes.map((v) => v.priceDelta),
+  qty: l.cantidad
+});
+
+/** Lo que vale UNA unidad de la linea, con sus variantes puestas. */
+export const precioDeUnaUnidad = (l: LineaDelCarrito): Colones =>
+  unitPriceWithVariants(comoCobrable(l));
+
+/** `qty x (precio + variantes)`. La misma cuenta que valida el RPC. */
+export const totalDeLaLinea = (l: LineaDelCarrito): Colones =>
+  precioDeUnaUnidad(l) * l.cantidad;
+
+export function totales(carrito: Carrito): TotalesDeOrden {
+  return orderTotals(
+    carrito.lineas.map(comoCobrable),
+    carrito.descuentos.map((d) => d.amount)
+  );
+}
+
+/* ==========================================================================
+   LOS DESCUENTOS.
+   ========================================================================== */
+
+export interface DescuentoAAplicar {
+  /** Sin linea, el descuento es de la orden entera. */
+  lineaId?: string;
+  kind: DiscountKind;
+  value: number;
+  reason: DiscountReason;
+  promotionId?: string;
+}
+
+/**
+ * La base sobre la que se calcula un porcentaje.
+ *
+ * Un 10% de una linea es 10% de ESA linea, no del subtotal. Confundirlos es
+ * regalar plata en una orden grande y no se nota en la prueba, porque con una
+ * sola linea los dos numeros coinciden.
+ */
+export function baseDelDescuento(carrito: Carrito, lineaId?: string): Colones {
+  if (lineaId === undefined) return totales({ ...carrito, descuentos: [] }).subtotal;
+  const linea = carrito.lineas.find((l) => l.id === lineaId);
+  return linea === undefined ? 0 : totalDeLaLinea(linea);
+}
+
+/** Lo que se descontaria, ya redondeado. El porcentaje no se guarda para recalcular. */
+export function montoDelDescuento(carrito: Carrito, que: DescuentoAAplicar): Colones {
+  if (que.kind === 'amount') return Math.max(0, Math.round(que.value));
+  return percentDiscountAmount(baseDelDescuento(carrito, que.lineaId), que.value);
+}
+
+export type ResultadoDeDescuento =
+  | { ok: true; carrito: Carrito }
+  | { ok: false; motivo: string };
+
+/**
+ * Aplica un descuento, o dice por que no.
+ *
+ * NO SE RECORTA EL EXCESO. `orderTotals` lanza si los descuentos superan el
+ * subtotal, y recortarlo aca dejaria `discount_total` distinto de la suma de las
+ * filas de OrderDiscount — que es el invariante n.o 2 de la lista corta. Mejor
+ * que no se pueda aplicar a que se guarde una suma que miente.
+ */
+export function aplicarDescuento(
+  carrito: Carrito,
+  que: DescuentoAAplicar,
+  nuevoId: () => string = uuidV7
+): ResultadoDeDescuento {
+  if (carrito.lineas.length === 0) {
+    return { ok: false, motivo: 'No hay nada en la orden para descontar.' };
+  }
+  if (que.lineaId !== undefined && !carrito.lineas.some((l) => l.id === que.lineaId)) {
+    return { ok: false, motivo: 'Esa línea ya no está en la orden.' };
+  }
+  if (que.kind === 'percent' && !(que.value > 0 && que.value <= 100)) {
+    return { ok: false, motivo: 'Un porcentaje va de 1 a 100.' };
+  }
+
+  const amount = montoDelDescuento(carrito, que);
+  if (amount <= 0) return { ok: false, motivo: 'Ese descuento no descuenta nada.' };
+
+  const { subtotal } = totales({ ...carrito, descuentos: [] });
+  const yaAplicado = carrito.descuentos.reduce((s, d) => s + d.amount, 0);
+  if (amount > maxDiscountFor(subtotal, yaAplicado)) {
+    return { ok: false, motivo: 'Ese descuento deja la orden por debajo de cero.' };
+  }
+
+  return {
+    ok: true,
+    carrito: {
+      ...carrito,
+      descuentos: [
+        ...carrito.descuentos,
+        {
+          id: nuevoId(),
+          ...(que.lineaId === undefined ? {} : { lineaId: que.lineaId }),
+          kind: que.kind,
+          value: que.value,
+          reason: que.reason,
+          amount,
+          ...(que.promotionId === undefined ? {} : { promotionId: que.promotionId })
+        }
+      ]
+    }
+  };
+}
+
+export function quitarDescuento(carrito: Carrito, descuentoId: string): Carrito {
+  return { ...carrito, descuentos: carrito.descuentos.filter((d) => d.id !== descuentoId) };
+}
+
+/* ==========================================================================
+   Y SI SE PUEDE COBRAR.
+   ========================================================================== */
+
+/**
+ * Si el carrito esta listo para cobrarse.
+ *
+ * Una orden sin lineas no es una orden. Un total de cero SI se puede cobrar
+ * —una cortesia del 100% es legitima— y se salda con un pago de cero, que es
+ * lo que hace que `Σ pagos == total` siga siendo exacto.
+ */
+export const sePuedeCobrar = (carrito: Carrito): boolean => carrito.lineas.length > 0;
+
+/**
+ * UN PAGO DEL COBRO, antes de tener id.
+ *
+ * Vive aca y no en el componente de cobro: es del dominio de la venta, y
+ * ponerlo en la pantalla obligaba al formulario de cobro a importar tipos del
+ * mostrador y al mostrador a importar el formulario — un ciclo, que depcruise
+ * rechaza con razon.
+ */
+export interface PagoDelCobro {
+  method: PaymentMethod;
+  amount: Colones;
+  /** El numero de comprobante de un SINPE o de una tarjeta. */
+  referenceNumber?: string;
+}
+
+export type ResultadoDelCobro = { ok: true; numero?: string } | { ok: false; motivo: string };
+
+/** Cuanto falta por pagar. Negativo significa que se paso. */
+export function loQueFaltaPagar(carrito: Carrito, pagos: readonly Colones[]): Colones {
+  return totales(carrito).total - pagos.reduce((s, p) => s + p, 0);
+}

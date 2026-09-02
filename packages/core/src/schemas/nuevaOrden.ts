@@ -1,0 +1,82 @@
+/**
+ * LO QUE LA PANTALLA MANDA PARA CREAR UNA ORDEN.
+ *
+ * No es `createOrderPayloadSchema`. Ese es el agregado COMPLETO que viaja al
+ * servidor; este es la mitad que la pantalla puede saber.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * LO QUE **NO** MANDA LA PANTALLA, Y POR QUE.
+ *
+ *   `seq`            el consecutivo del dispositivo. Lo calcula el main dentro
+ *                    de la misma transaccion en que escribe la orden: dos
+ *                    cobros seguidos no pueden sacar el mismo numero.
+ *   `businessDay`    depende del reloj corregido (5.5). Una pantalla con la
+ *                    hora del sistema lo escribiria mal y para siempre.
+ *   `createdAt`      lo mismo.
+ *   `clockOffsetMs`  solo el main lo mide.
+ *   `deviceId`       es de la maquina, no de la sesion.
+ *   `shiftId`        el turno abierto lo sabe la replica.
+ *   `ticketDocument` se arma en el main, con el numero ya asignado.
+ *   `employeeId`     sale de la SESION guardada, no de lo que diga el
+ *                    renderer. Es la unica forma de que el rastro sirva: si la
+ *                    pantalla pudiera decir quien aplico un descuento, el
+ *                    rastro se podria escribir a nombre de otro (5.8).
+ *
+ * Lo que queda es lo que se ve en el mostrador: que se lleva, cuanto se
+ * descuenta y con que se paga.
+ * ────────────────────────────────────────────────────────────────────────────
+ */
+import { z } from 'zod';
+import {
+  colonesPositivosSchema,
+  discountKindSchema,
+  discountReasonSchema,
+  idSchema,
+  orderTypeSchema,
+  paymentMethodSchema
+} from './vocabulary.js';
+import { variantSelectionSchema } from './order.js';
+
+export const lineaNuevaSchema = z.object({
+  id: idSchema,
+  productId: idSchema,
+  /** El nombre tal como se vendio: el catalogo puede renombrarse despues. */
+  nombre: z.string().min(1),
+  qty: z.int().positive(),
+  unitPrice: colonesPositivosSchema,
+  variantSelection: variantSelectionSchema,
+  notes: z.string().optional()
+});
+
+export const descuentoNuevoSchema = z.object({
+  id: idSchema,
+  orderItemId: idSchema.optional(),
+  kind: discountKindSchema,
+  value: z.number(),
+  reason: discountReasonSchema,
+  /** Ya redondeado a colones enteros. El porcentaje no se recalcula (5.15). */
+  amount: colonesPositivosSchema,
+  promotionId: idSchema.optional()
+});
+
+export const pagoNuevoSchema = z.object({
+  id: idSchema,
+  method: paymentMethodSchema,
+  amount: colonesPositivosSchema,
+  referenceNumber: z.string().optional()
+});
+
+export const nuevaOrdenSchema = z.object({
+  /** UUID v7 del cliente: ES la clave de idempotencia (README 5.17). */
+  id: idSchema,
+  orderType: orderTypeSchema,
+  customerName: z.string().optional(),
+  items: z.array(lineaNuevaSchema).min(1, 'una orden sin líneas no es una orden'),
+  discounts: z.array(descuentoNuevoSchema),
+  payments: z.array(pagoNuevoSchema).min(1, 'una orden se cobra al crearse')
+});
+
+export type NuevaOrden = z.infer<typeof nuevaOrdenSchema>;
+export type LineaNueva = z.infer<typeof lineaNuevaSchema>;
+export type DescuentoNuevo = z.infer<typeof descuentoNuevoSchema>;
+export type PagoNuevo = z.infer<typeof pagoNuevoSchema>;

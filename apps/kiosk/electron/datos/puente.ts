@@ -31,8 +31,12 @@ import type { WebContents } from 'electron';
 import { CONSULTAS, esConsultaConocida, leerFilas } from './consultas.js';
 import type { NombreDeConsulta } from './consultas.js';
 import { aplicar, escrituraSchema } from './escrituras.js';
+import type { ContextoDeOrden } from './escrituras.js';
 import { baseLista } from '../sync/replica.js';
+import { businessDayOf } from '@agk/core';
 import { offsetConocido } from '../clockOffset.js';
+import { idDelDispositivo } from '../dispositivo.js';
+import { leerSesion } from '../auth/sessionStore.js';
 import { recogerLasFotosDespues } from '../imagenes/puente.js';
 
 /**
@@ -79,6 +83,49 @@ export type RespuestaDeSuscripcion =
  * corrido puede quedar en el futuro, y ordenar por esa columna despues miente.
  */
 const ahoraCorregido = (): string => new Date(Date.now() - (offsetConocido() ?? 0)).toISOString();
+
+/**
+ * COMO SE LLAMA EL NEGOCIO EN EL PAPEL.
+ *
+ * Constantes por ahora, y se dice: la pantalla que las edite llega con la
+ * gestion de Ajustes en F5. Estan aca —y no en el componente que imprime—
+ * porque van GUARDADAS dentro del ticket de cada orden: reimprimir una de hace
+ * un mes tiene que sacar el papel de entonces (README 5.7).
+ */
+const NEGOCIO = 'Apple Green';
+const LOCAL = 'Bagaces, Guanacaste';
+const PIE = '¡Gracias por su compra!';
+/** 80 mm. Se decide de verdad cuando compren la impresora (README 5.7). */
+const ANCHO_DE_PAPEL = 80;
+
+/**
+ * Todo lo que la pantalla NO puede decidir sobre una orden.
+ *
+ * `null` cuando no hay sesion: sin saber quien cobra no se escribe una venta,
+ * porque el empleado es el rastro y el rastro es todo el control que tiene el
+ * negocio (README 5.8).
+ */
+function contextoDeOrden(): ContextoDeOrden | null {
+  const sesion = leerSesion();
+  if (sesion === null) return null;
+
+  const cuando = ahoraCorregido();
+  return {
+    deviceId: idDelDispositivo(),
+    employeeId: sesion.empleadoId,
+    employeeName: sesion.nombre,
+    // El dia de negocio sale del reloj CORREGIDO y del corte de las 5 am: a
+    // las 11 de la noche del martes la venta sigue siendo del martes, y a las
+    // 2 de la mañana del miercoles tambien (README 5.5).
+    businessDay: businessDayOf(new Date(cuando)),
+    createdAt: cuando,
+    clockOffsetMs: offsetConocido(),
+    negocio: NEGOCIO,
+    local: LOCAL,
+    paperWidth: ANCHO_DE_PAPEL,
+    pie: PIE
+  };
+}
 
 export function abrirElPuenteDeDatos(): void {
   /**
@@ -161,7 +208,12 @@ export function abrirElPuenteDeDatos(): void {
     if (base === null) return { ok: false, motivo: 'La base local todavía no está abierta.' };
 
     try {
-      const hecho = await aplicar(base, leida.data, ahoraCorregido());
+      const hecho = await aplicar(
+        base,
+        leida.data,
+        ahoraCorregido(),
+        contextoDeOrden() ?? undefined
+      );
 
       // Guardar un producto puede haber dejado una foto sin dueño: la que
       // tenia antes. Se programa la recoleccion en vez de borrarla aca —

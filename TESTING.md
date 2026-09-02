@@ -234,7 +234,7 @@ Todo `.ts` de feature que no sea React. Ejemplos concretos:
 |---|---|
 | `orders/boardMerge.ts` | Mezcla del tablero: local pendiente + servidor, sin duplicar ni perder |
 | `orders/priority.ts` | Orden del tablero por antigüedad y estado |
-| `take-order/cart.ts` | Agregar, quitar, cambiar cantidad, variantes, misma línea vs. línea nueva |
+| `take-order/carrito.ts` | Agregar, quitar, cambiar cantidad, variantes, **misma línea vs. línea nueva**, y los descuentos: que un porcentaje de línea use la línea como base y no el subtotal —con una sola línea los dos números coinciden, así que la prueba fácil no lo encuentra— y que sacar una línea se lleve sus descuentos, o el total puede quedar negativo |
 | `cash/expected.ts` | `expected = apertura + ventas_en_efectivo + Σ movimientos`, **para mostrar** mientras el turno está abierto; el que se guarda lo calcula `close_shift` |
 | `reports/dateRange.ts` | Rangos preestablecidos (hoy, ayer, semana, mes) sobre día de negocio |
 | `reports/grouping.ts` | Agrupación por producto, categoría, empleado |
@@ -452,6 +452,22 @@ Y la validación local, que es lo que hace que el buzón casi nunca se use:
 ✓ una orden con Σ pagos != total NO se crea ni se encola: falla en el mostrador
 ✓ una transición inválida se rechaza en local, con el mismo código que en el servidor
 ```
+
+### Crear una orden (§5.1)
+
+```
+✓ la cabecera, las líneas y los pagos se escriben en la MISMA transacción
+✓ NO se escribe order_status_history: esa fila la crea el servidor
+✓ el consecutivo se consulta antes de insertar, no después
+✓ la misma orden dos veces no escribe dos veces
+✓ si los pagos no dan el total, no se escribe NADA
+✓ el descuento se firma con el empleado de la sesión, no con el que diga la pantalla
+✓ el ticket se guarda serializado, con los nombres y los montos ya resueltos
+```
+
+El tercero es el que parece de más y no lo es: leer el `max(seq)` fuera de la transacción deja
+que dos cobros seguidos saquen el mismo número, y el índice único del servidor rechaza el
+segundo **con la venta ya cobrada**.
 
 ### El catálogo (§5.21)
 

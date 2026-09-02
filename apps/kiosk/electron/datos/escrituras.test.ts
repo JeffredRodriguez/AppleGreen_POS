@@ -327,3 +327,301 @@ describe('borrar una categoria', () => {
     expect(hecho.some((h) => h.sql.startsWith('UPDATE categories SET is_active = 0'))).toBe(true);
   });
 });
+
+/* ==========================================================================
+   CREAR UNA ORDEN.
+
+   README 5.1: una orden se escribe COMPLETA O NO SE ESCRIBE. Lo que se prueba
+   aca es que ninguna de las cuatro tablas pueda quedarse afuera, y que lo que
+   la pantalla no puede decidir no lo decida la pantalla.
+   ========================================================================== */
+
+const CONTEXTO = {
+  deviceId: 'K1',
+  employeeId: '01930000-7777-7000-8000-000000000001',
+  employeeName: 'María Fernanda Rojas',
+  businessDay: '2026-09-01',
+  createdAt: '2026-09-01T18:30:00.000Z',
+  clockOffsetMs: -381,
+  negocio: 'Apple Green',
+  paperWidth: 80 as const
+};
+
+const LINEA = '01930000-8888-7000-8000-000000000001';
+const PAGO = '01930000-8888-7000-8000-000000000002';
+const ORDEN = '01930000-8888-7000-8000-000000000003';
+
+const ordenSimple = {
+  id: ORDEN,
+  orderType: 'dine_in' as const,
+  items: [
+    {
+      id: LINEA,
+      productId: PROD,
+      nombre: 'Café',
+      qty: 2,
+      unitPrice: 1500,
+      variantSelection: []
+    }
+  ],
+  discounts: [],
+  payments: [{ id: PAGO, method: 'cash' as const, amount: 3000 }]
+};
+
+const inserts = (hecho: Anotado[]): string[] =>
+  hecho.filter((h) => h.sql.startsWith('INSERT')).map((h) => h.sql.split(' ')[2] as string);
+
+describe('crear una orden', () => {
+  it('escribe la cabecera, las lineas y los pagos en la misma transaccion', async () => {
+    const { db, hecho } = baseFalsa();
+
+    const r = await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
+
+    expect(r).toEqual({ ok: true, id: ORDEN });
+    expect(inserts(hecho)).toEqual(['orders', 'order_items', 'order_payments']);
+  });
+
+  /**
+   * La fila inicial la crea `create_order` del lado del SERVIDOR. Una escrita
+   * en local se rechazaria al subir —`agrupar` no la deja pasar— y ademas
+   * llegaria duplicada al bajar.
+   */
+  it('NO escribe order_status_history', async () => {
+    const { db, hecho } = baseFalsa();
+    await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
+    expect(inserts(hecho)).not.toContain('order_status_history');
+  });
+
+  it('el consecutivo sigue al ultimo del dia', async () => {
+    const { db, hecho } = baseFalsa({ 'max(seq)': [{ ultimo: 41 }] });
+    await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
+
+    const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
+    expect(cabecera?.params[2]).toBe(42);
+  });
+
+  it('sin ordenes previas, el primero es el 1', async () => {
+    const { db, hecho } = baseFalsa({ 'max(seq)': [{ ultimo: null }] });
+    await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
+
+    const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
+    expect(cabecera?.params[2]).toBe(1);
+  });
+
+  /**
+   * EL CONSECUTIVO SE LEE ADENTRO DE LA TRANSACCION. Afuera, dos cobros
+   * seguidos leerian el mismo maximo y sacarian el mismo numero — y el indice
+   * unico (device_id, business_day, seq) rechazaria el segundo del lado del
+   * servidor, con la venta ya cobrada.
+   */
+  it('el consecutivo se consulta antes de insertar, no despues', async () => {
+    const { db, hecho } = baseFalsa();
+    await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
+
+    const donde = (frag: string): number => hecho.findIndex((h) => h.sql.includes(frag));
+    expect(donde('max(seq)')).toBeLessThan(donde('INSERT INTO orders'));
+  });
+
+  /**
+   * IDEMPOTENCIA (README 5.17). Tocar "Cobrar" dos veces, o que la pantalla se
+   * recargue en el medio, no puede producir dos ventas.
+   */
+  it('la misma orden dos veces no escribe dos veces', async () => {
+    const { db, hecho } = baseFalsa({ 'SELECT id FROM orders': [{ id: ORDEN }] });
+
+    const r = await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
+
+    expect(r).toEqual({ ok: true, id: ORDEN });
+    expect(inserts(hecho)).toEqual([]);
+  });
+
+  it('se cuelga del turno abierto si hay uno', async () => {
+    const { db, hecho } = baseFalsa({
+      'FROM cash_shifts WHERE closed_at IS NULL': [{ id: CAT }]
+    });
+    await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
+
+    const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
+    expect(cabecera?.params[13]).toBe(CAT);
+  });
+
+  /**
+   * Se puede vender sin haber abierto caja: `open_shift` adopta despues las
+   * huerfanas del mismo dia (README 5.6). Frenar la venta por un tramite seria
+   * frenar el negocio.
+   */
+  it('sin turno abierto la orden se crea igual, con shift_id nulo', async () => {
+    const { db, hecho } = baseFalsa();
+    const r = await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
+
+    expect(r).toEqual({ ok: true, id: ORDEN });
+    const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
+    expect(cabecera?.params[13]).toBeNull();
+  });
+});
+
+describe('los invariantes de la orden', () => {
+  /**
+   * Suma de pagos igual al total, EXACTO. Es todo el punto de guardar el dinero
+   * como entero, y se comprueba antes de escribir: una orden que el servidor va
+   * a rechazar se encolaria igual y se reintentaria para siempre.
+   */
+  it('no se escribe nada si los pagos no dan el total', async () => {
+    const { db, hecho } = baseFalsa();
+
+    const r = await aplicar(
+      db,
+      {
+        nombre: 'crearOrden',
+        orden: { ...ordenSimple, payments: [{ id: PAGO, method: 'cash', amount: 2999 }] }
+      },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r.ok).toBe(false);
+    expect(inserts(hecho)).toEqual([]);
+  });
+
+  it('el pago dividido cuadra si las partes suman', async () => {
+    const { db, hecho } = baseFalsa();
+
+    const r = await aplicar(
+      db,
+      {
+        nombre: 'crearOrden',
+        orden: {
+          ...ordenSimple,
+          payments: [
+            { id: PAGO, method: 'cash', amount: 2000 },
+            { id: CAT, method: 'sinpe', amount: 1000, referenceNumber: '12345678' }
+          ]
+        }
+      },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: true, id: ORDEN });
+    expect(hecho.filter((h) => h.sql.startsWith('INSERT INTO order_payments'))).toHaveLength(2);
+  });
+
+  it('un descuento baja el total y el pago tiene que seguirlo', async () => {
+    const { db, hecho } = baseFalsa();
+
+    const r = await aplicar(
+      db,
+      {
+        nombre: 'crearOrden',
+        orden: {
+          ...ordenSimple,
+          discounts: [
+            {
+              id: CAT,
+              kind: 'amount' as const,
+              value: 500,
+              reason: 'cortesia' as const,
+              amount: 500
+            }
+          ],
+          payments: [{ id: PAGO, method: 'cash' as const, amount: 2500 }]
+        }
+      },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: true, id: ORDEN });
+    const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
+    expect(cabecera?.params[7]).toBe(3000);
+    expect(cabecera?.params[8]).toBe(500);
+    expect(cabecera?.params[10]).toBe(2500);
+  });
+
+  /**
+   * EL RASTRO SALE DE LA SESION. Si la pantalla pudiera elegir quien aplico un
+   * descuento, se podria escribir a nombre de otra persona — y el rastro es
+   * todo el control que tiene el negocio (README 5.8).
+   */
+  it('el descuento se firma con el empleado de la sesion', async () => {
+    const { db, hecho } = baseFalsa();
+
+    await aplicar(
+      db,
+      {
+        nombre: 'crearOrden',
+        orden: {
+          ...ordenSimple,
+          discounts: [
+            { id: CAT, kind: 'percent' as const, value: 10, reason: 'promo' as const, amount: 300 }
+          ],
+          payments: [{ id: PAGO, method: 'cash' as const, amount: 2700 }]
+        }
+      },
+      undefined,
+      CONTEXTO
+    );
+
+    const descuento = hecho.find((h) => h.sql.startsWith('INSERT INTO order_discounts'));
+    expect(descuento?.params[7]).toBe(CONTEXTO.employeeId);
+  });
+
+  it('sin sesion no se crea ninguna orden', async () => {
+    const { db, hecho } = baseFalsa();
+    const r = await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple });
+
+    expect(r).toEqual({ ok: false, motivo: 'No se pudo saber quién está cobrando.' });
+    expect(hecho).toEqual([]);
+  });
+
+  it('una orden sin lineas no pasa ni el contrato', () => {
+    expect(
+      escrituraSchema.safeParse({ nombre: 'crearOrden', orden: { ...ordenSimple, items: [] } })
+        .success
+    ).toBe(false);
+  });
+
+  it('una orden sin pagos tampoco', () => {
+    expect(
+      escrituraSchema.safeParse({ nombre: 'crearOrden', orden: { ...ordenSimple, payments: [] } })
+        .success
+    ).toBe(false);
+  });
+});
+
+describe('el ticket que se guarda con la orden', () => {
+  /**
+   * La columna es NOT NULL y viaja como TEXTO en la replica. Sin el stringify
+   * guardaria "[object Object]" y la orden subiria con un ticket que no es un
+   * ticket.
+   */
+  it('se guarda serializado, no como objeto', async () => {
+    const { db, hecho } = baseFalsa();
+    await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
+
+    const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
+    const ticket = JSON.parse(cabecera?.params[16] as string) as Record<string, unknown>;
+    expect(ticket['number']).toBe('K1-001');
+  });
+
+  /** Reimprimir dentro de un mes no puede recalcular con el catalogo de hoy. */
+  it('lleva los nombres y los montos ya resueltos', async () => {
+    const { db, hecho } = baseFalsa();
+    await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
+
+    const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
+    const ticket = JSON.parse(cabecera?.params[16] as string) as {
+      lines: { name: string; unitPrice: number; lineTotal: number }[];
+      employeeName: string;
+      payments: { method: string }[];
+      total: number;
+    };
+
+    expect(ticket.lines[0]?.name).toBe('Café');
+    expect(ticket.lines[0]?.unitPrice).toBe(1500);
+    expect(ticket.lines[0]?.lineTotal).toBe(3000);
+    expect(ticket.employeeName).toBe('María Fernanda Rojas');
+    expect(ticket.payments[0]?.method).toBe('Efectivo');
+    expect(ticket.total).toBe(3000);
+  });
+});

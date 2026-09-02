@@ -73,3 +73,17 @@ export const businessDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'busine
  * generarlo, y rechazar un v4 legitimo del historico no ayudaria a nadie.
  */
 export const idSchema = z.uuid();
+
+/**
+ * Los tipos del vocabulario, para lo que NO cruza una frontera.
+ *
+ * Adentro del proceso alcanza el tipo (README 11): el carrito no valida cada
+ * vez que alguien toca un boton, valida al guardar. Estos salen del schema y no
+ * de una union escrita a mano, para que no puedan divergir.
+ */
+export type OrderSource = z.infer<typeof orderSourceSchema>;
+export type OrderType = z.infer<typeof orderTypeSchema>;
+export type PaymentMethod = z.infer<typeof paymentMethodSchema>;
+export type CashMovementKind = z.infer<typeof cashMovementKindSchema>;
+export type DiscountKind = z.infer<typeof discountKindSchema>;
+export type DiscountReason = z.infer<typeof discountReasonSchema>;

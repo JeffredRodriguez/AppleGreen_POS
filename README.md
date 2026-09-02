@@ -1299,6 +1299,22 @@ tiempos, anulación. Puerto de impresión con `PdfPreviewPrinter`.
 > **Salida:** una orden con 2x1 y pago dividido entre efectivo y SINPE, tomada offline, con su
 > ticket generado como PDF.
 
+**Lo que decide esta pantalla y lo que no.** El carrito, los descuentos y los pagos los arma la
+interfaz; el consecutivo, el día de negocio, la hora, el empleado que firma y el ticket los pone
+el proceso principal (`ContextoDeOrden`). Cada uno de esos campos, puesto por el renderer, sería
+un dato que se puede falsear: el rastro de un descuento a nombre de otra persona, o un
+`business_day` escrito con un reloj corrido.
+
+Y el consecutivo se calcula **dentro de la misma transacción** que escribe la orden. Afuera, dos
+cobros seguidos leerían el mismo máximo y sacarían el mismo número — el índice único
+`(device_id, business_day, seq)` rechazaría el segundo del lado del servidor, con la venta ya
+cobrada.
+
+El id del dispositivo vive en `dispositivo.json`, junto a la sesión y al reloj, y por defecto es
+`K1`. Cuando llegue la segunda máquina hay que darle otro **antes** de que tome su primera
+orden; si no, el mismo índice único la frena y sus órdenes terminan en el buzón — un fallo
+ruidoso, no una venta perdida en silencio.
+
 ### F5 — Caja + Promociones + Dashboard + Reportes
 
 Turnos, movimientos, arqueo. Motor de promociones: evaluador puro en `@agk/core` + pantalla de

@@ -8,6 +8,7 @@ import { Login } from './Login.js';
 import { Reloj } from './Reloj.js';
 import { VistaPendiente } from './VistaPendiente.js';
 import { Productos } from '../features/products/index.js';
+import { TomarOrden } from '../features/take-order/index.js';
 import { ITEMS_NAVEGACION } from './itemsNavegacion.js';
 import { ShellSidebar } from './shells/index.js';
 import { estadoDelReloj, versionDeLaApp } from './puente.js';
@@ -163,12 +164,14 @@ export function App() {
               corrido en las siete pantallas. */}
           <Reloj estado={reloj} />
           {/* Ajustes nacio en F2 porque la reconciliacion necesitaba donde
-              vivir; Productos es F3, la primera pantalla con datos. Las otras
-              cinco siguen siendo relleno con su fase. */}
+              vivir; Productos es F3 y Tomar orden es F4. Las otras cuatro
+              siguen siendo relleno con su fase. */}
           {vista === 'settings' ? (
             <Ajustes />
           ) : vista === 'products' ? (
             <Productos />
+          ) : vista === 'take-order' ? (
+            <TomarOrden />
           ) : (
             <VistaPendiente id={vista} etiqueta={etiqueta} />
           )}

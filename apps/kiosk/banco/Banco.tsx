@@ -16,6 +16,7 @@ import type { ViewId } from '../src/app/navigation';
 import type { Sesion } from '../src/app/sesion';
 import { Comparacion } from '../src/app/Ajustes';
 import { EditorDeCategoria, EditorDeProducto, ListaDeCatalogo } from '../src/features/products';
+import { Mostrador } from '../src/features/take-order';
 import { Catalogo } from './Catalogo';
 import { LoginEjemplo } from './LoginEjemplo';
 import { VistaEjemplo } from './VistaEjemplo';
@@ -219,7 +220,15 @@ export function Banco() {
         >
           {/* En Ajustes se mira la reconciliacion de verdad; en las demas, la
               vista de relleno que prueba que no se dibuja cromo. */}
-          {vista === 'products' && editando === 'producto' ? (
+          {vista === 'take-order' ? (
+            <Mostrador
+              categorias={CATEGORIAS_DE_MUESTRA}
+              productos={PRODUCTOS_DE_MUESTRA}
+              alCobrar={() =>
+                Promise.resolve({ ok: false, motivo: 'El banco no cobra de verdad.' })
+              }
+            />
+          ) : vista === 'products' && editando === 'producto' ? (
             <EditorDeProducto
               producto={PRODUCTOS_DE_MUESTRA[0] as never}
               esNuevo={false}

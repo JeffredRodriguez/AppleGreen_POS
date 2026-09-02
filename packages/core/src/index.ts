@@ -33,6 +33,8 @@ export type { OrderStatus } from './transitions.js';
 // El puerto de impresion (5.7) y el tipo de promocion (9): sin ellos, B y C
 // esperan a que A termine para escribir sus pantallas.
 export { PAPER_WIDTHS } from './printing/TicketDocument.js';
+export { armarTicket } from './printing/armarTicket.js';
+export type { DatosDelTicket } from './printing/armarTicket.js';
 export type {
   PaperWidth,
   TicketDiscount,
@@ -73,6 +75,14 @@ export {
   paymentMethodSchema,
   roleSchema
 } from './schemas/vocabulary.js';
+export type {
+  CashMovementKind,
+  DiscountKind,
+  DiscountReason,
+  OrderSource,
+  OrderType,
+  PaymentMethod
+} from './schemas/vocabulary.js';
 
 export {
   createOrderPayloadSchema,
@@ -107,6 +117,19 @@ export type {
   ColumnasDeProducto,
   Producto
 } from './schemas/catalogo.js';
+
+export {
+  descuentoNuevoSchema,
+  lineaNuevaSchema,
+  nuevaOrdenSchema,
+  pagoNuevoSchema
+} from './schemas/nuevaOrden.js';
+export type {
+  DescuentoNuevo,
+  LineaNueva,
+  NuevaOrden,
+  PagoNuevo
+} from './schemas/nuevaOrden.js';
 
 export {
   cashMovementPayloadSchema,
