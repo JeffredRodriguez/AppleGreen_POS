@@ -26,8 +26,7 @@
  * reemplaza.
  * ────────────────────────────────────────────────────────────────────────────
  */
-import { createHash } from 'node:crypto';
-import { mkdir, readdir, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
 import { RUTA_DE_FOTO, uuidV7 } from '@agk/core';
 
@@ -42,6 +41,22 @@ export const BUCKET = 'menu';
  * sobra.
  */
 export const MAXIMO_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Lo minimo que hace falta de la replica para mirar el catalogo.
+ *
+ * Escrito aca y no importado del SDK para que este modulo no dependa de
+ * `sync/replica.ts`: el trabajo diario de alla ya depende de estas fotos, y
+ * las dos direcciones juntas serian un ciclo.
+ */
+export interface BaseQueSeMira {
+  watch: (
+    sql: string,
+    parametros: unknown[],
+    manejador: { onResult: (r: { array: unknown[] }) => void; onError?: (e: Error) => void },
+    opciones?: { signal?: AbortSignal; throttleMs?: number }
+  ) => void;
+}
 
 export interface DestinoDeFotos {
   supabaseUrl: string;
@@ -222,13 +237,200 @@ export async function ponerAlDiaLasFotos(
   return { bajadas, fallaron };
 }
 
-/** Que hay bajado, para el zip de diagnostico y para los tests. */
-export async function loQueEstaBajado(carpeta: string): Promise<string[]> {
-  try {
-    return (await readdir(carpeta)).filter((a) => a.endsWith('.webp'));
-  } catch {
-    return [];
+/* ==========================================================================
+   LA RECOLECCION: sacar del bucket lo que ya no usa nadie.
+
+   El plan de Supabase da poco almacenamiento, asi que una foto reemplazada no
+   puede quedarse ocupando espacio para siempre. Pero tampoco se borra a
+   ciegas: se PREGUNTA PRIMERO cuales llaves existen todavia en las columnas
+   `image_url` DEL SERVIDOR, y se borra lo que no aparece en ninguna.
+
+   Esa vuelta de mas es lo que lo hace seguro con el offline. Un borrado
+   inmediato al cambiar la foto tendria este agujero: el UPDATE de la fila
+   viaja por la cola, y si se quedara ahi —o si terminara en el buzon— el
+   servidor seguiria apuntando a la llave vieja que acabamos de borrar, y la
+   foto desapareceria en TODAS las PC. Preguntando primero, mientras la fila
+   diga la llave vieja, la llave vieja se queda.
+
+   Y de paso limpia lo que un borrado inmediato nunca veria: la foto que
+   alguien subio y despues cancelo el formulario.
+   ========================================================================== */
+
+/**
+ * Cuantas llaves se piden por vuelta. La API de Storage pagina, y sin
+ * paginacion una lista de mas de 100 se leeria como "las otras no las usa
+ * nadie" — que es como se borra un catalogo entero.
+ */
+const POR_PAGINA = 100;
+
+/** Tope de vueltas. Con ~50 productos sobra; existe para no girar sin fin. */
+const PAGINAS_MAXIMAS = 50;
+
+/**
+ * EL PERIODO DE GRACIA.
+ *
+ * Una foto recien subida todavia no tiene fila que la nombre: entre el POST a
+ * Storage y el UPDATE de `products` pasan segundos, y en el medio la
+ * recoleccion la veria huerfana. Una hora es holgado y no cuesta nada — lo
+ * que se demora en borrarse son 30 KB.
+ */
+export const GRACIA_MS = 60 * 60_000;
+
+export interface FotoDelBucket {
+  llave: string;
+  creadaEn: number;
+}
+
+/**
+ * Cuales sobran. PURA, que es lo importante: la decision de borrar se prueba
+ * con un `expect` y no contra un bucket de verdad.
+ *
+ * `referenciadas` es `null` cuando no se pudo preguntar, y ahi NO sobra
+ * ninguna. Falla cerrada, igual que `sePuedeCerrar` con el arqueo: no saber no
+ * es lo mismo que "no la usa nadie", y confundirlos borra el menu.
+ */
+export function cualesSobran(
+  enElBucket: readonly FotoDelBucket[],
+  referenciadas: readonly string[] | null,
+  ahora: number = Date.now(),
+  gracia: number = GRACIA_MS
+): string[] {
+  if (referenciadas === null) return [];
+  const enUso = new Set(referenciadas);
+  return enElBucket
+    .filter((f) => !enUso.has(f.llave))
+    .filter((f) => ahora - f.creadaEn >= gracia)
+    .map((f) => f.llave);
+}
+
+interface FilaDeStorage {
+  name?: unknown;
+  created_at?: unknown;
+}
+
+/** Lo que hay en el bucket, con su fecha. `null` si no se pudo listar. */
+export async function listarFotos(
+  destino: DestinoDeFotos,
+  token: string
+): Promise<FotoDelBucket[] | null> {
+  const todas: FotoDelBucket[] = [];
+
+  for (let pagina = 0; pagina < PAGINAS_MAXIMAS; pagina += 1) {
+    let filas: FilaDeStorage[];
+    try {
+      const respuesta = await fetch(`${destino.supabaseUrl}/storage/v1/object/list/${BUCKET}`, {
+        method: 'POST',
+        headers: {
+          apikey: destino.anonKey,
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          prefix: 'products',
+          limit: POR_PAGINA,
+          offset: pagina * POR_PAGINA,
+          sortBy: { column: 'created_at', order: 'asc' }
+        })
+      });
+      if (!respuesta.ok) {
+        console.error('[fotos] no se pudo listar el bucket', respuesta.status);
+        return null;
+      }
+      filas = (await respuesta.json()) as FilaDeStorage[];
+    } catch (causa) {
+      console.error('[fotos] fallo listando el bucket', causa);
+      return null;
+    }
+
+    for (const fila of filas) {
+      const nombre = typeof fila.name === 'string' ? fila.name : '';
+      // El `.emptyFolderPlaceholder` que crea la consola de Supabase y
+      // cualquier otra cosa que no tenga la forma de una foto nuestra: no se
+      // tocan. Lo que este archivo puede borrar es exactamente lo que este
+      // archivo sabe crear.
+      const llave = `products/${nombre}`;
+      if (!RUTA_DE_FOTO.test(llave)) continue;
+
+      const creada = Date.parse(typeof fila.created_at === 'string' ? fila.created_at : '');
+      todas.push({ llave, creadaEn: Number.isNaN(creada) ? Date.now() : creada });
+    }
+
+    if (filas.length < POR_PAGINA) return todas;
   }
+
+  // Se acabaron las vueltas y todavia habia mas. Devolver lo leido diria que
+  // el resto no lo usa nadie, asi que no se devuelve nada.
+  console.error('[fotos] el bucket tiene mas paginas de las esperadas: no se recolecta');
+  return null;
+}
+
+/** Borra una foto del bucket. Devuelve si el servidor la dio por borrada. */
+export async function borrarFoto(
+  destino: DestinoDeFotos,
+  token: string,
+  llave: string
+): Promise<boolean> {
+  if (!RUTA_DE_FOTO.test(llave)) return false;
+  try {
+    const respuesta = await fetch(
+      `${destino.supabaseUrl}/storage/v1/object/${BUCKET}/${llave}`,
+      {
+        method: 'DELETE',
+        headers: { apikey: destino.anonKey, Authorization: `Bearer ${token}` }
+      }
+    );
+    if (!respuesta.ok) {
+      console.error('[fotos] no se pudo borrar', llave, respuesta.status);
+      return false;
+    }
+    return true;
+  } catch (causa) {
+    console.error('[fotos] fallo borrando', llave, causa);
+    return false;
+  }
+}
+
+export interface Recoleccion {
+  miradas: number;
+  borradas: number;
+  fallaron: number;
+}
+
+/**
+ * Recolecta: borra del bucket lo que ninguna fila nombra.
+ *
+ * `referenciadas` sale del SERVIDOR, no de la replica. Con la replica local
+ * bastaria un catalogo que todavia no bajo entero para que la recoleccion
+ * decidiera que ninguna foto se usa.
+ *
+ * Tambien borra la copia local de lo que saco: es una cache de algo que ya no
+ * existe.
+ */
+export async function recolectarFotos(
+  destino: DestinoDeFotos,
+  token: string,
+  carpeta: string,
+  referenciadas: readonly string[] | null,
+  ahora: number = Date.now()
+): Promise<Recoleccion> {
+  const enElBucket = await listarFotos(destino, token);
+  if (enElBucket === null) return { miradas: 0, borradas: 0, fallaron: 0 };
+
+  const sobran = cualesSobran(enElBucket, referenciadas, ahora);
+  let borradas = 0;
+  let fallaron = 0;
+
+  for (const llave of sobran) {
+    if (await borrarFoto(destino, token, llave)) {
+      borradas += 1;
+      const local = rutaLocal(carpeta, llave);
+      if (local !== null) await rm(local, { force: true }).catch(() => undefined);
+    } else {
+      fallaron += 1;
+    }
+  }
+
+  return { miradas: enElBucket.length, borradas, fallaron };
 }
 
 /**
@@ -245,10 +447,6 @@ export function pareceWebp(bytes: Uint8Array): boolean {
     String.fromCharCode(...bytes.slice(desde, desde + 4));
   return texto(0) === 'RIFF' && texto(8) === 'WEBP';
 }
-
-/** Para el log: dos fotos distintas con el mismo contenido se notan. */
-export const huella = (bytes: Uint8Array): string =>
-  createHash('sha256').update(bytes).digest('hex').slice(0, 12);
 
 /** Donde viven las fotos bajadas. Junto a la replica y a la sesion. */
 export const CARPETA_DE_FOTOS = 'fotos';

@@ -40,9 +40,11 @@ afterEach(() => {
 function espia(hoy: string, respaldoSale = true) {
   const respaldos: string[] = [];
   const reconciliados: string[] = [];
+  let recogidas = 0;
   return {
     respaldos,
     reconciliados,
+    cuantasRecolecciones: () => recogidas,
     que: {
       hoy: () => hoy,
       respaldar: (dia: string) => {
@@ -51,6 +53,10 @@ function espia(hoy: string, respaldoSale = true) {
       },
       reconciliar: (dia: string) => {
         reconciliados.push(dia);
+        return Promise.resolve();
+      },
+      recogerFotos: () => {
+        recogidas += 1;
         return Promise.resolve();
       }
     }
@@ -159,10 +165,40 @@ describe('lo que hace cuando toca', () => {
     const resultado = await correrSiToca(raiz, {
       hoy: () => '2026-09-01',
       respaldar: () => Promise.resolve(true),
-      reconciliar: () => Promise.reject(new Error('sin red'))
+      reconciliar: () => Promise.reject(new Error('sin red')),
+      recogerFotos: () => Promise.resolve()
     });
 
     expect(resultado).toBe('corrio');
+    expect(leerUltimoDia(raiz)).toBe('2026-09-01');
+  });
+
+  it('recoge las fotos sueltas cuando corre', async () => {
+    const espiado = espia('2026-09-01');
+    await correrSiToca(raiz, espiado.que);
+    expect(espiado.cuantasRecolecciones()).toBe(1);
+  });
+
+  it('no recoge nada si el dia ya estaba hecho', async () => {
+    guardarUltimoDia(raiz, '2026-09-01');
+    const espiado = espia('2026-09-01');
+    expect(await correrSiToca(raiz, espiado.que)).toBe('ya-estaba');
+    expect(espiado.cuantasRecolecciones()).toBe(0);
+  });
+
+  it('que falle la recoleccion tampoco bloquea la marca', async () => {
+    // Una foto suelta que no se borro hoy no le hace nada a nadie; el respaldo
+    // —que si importa— ya salio bien.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const resultado = await correrSiToca(raiz, {
+      hoy: () => '2026-09-01',
+      respaldar: () => Promise.resolve(true),
+      reconciliar: () => Promise.resolve(),
+      recogerFotos: () => Promise.reject(new Error('sin red'))
+    });
+
+    expect(resultado).toBe('primera-vez');
     expect(leerUltimoDia(raiz)).toBe('2026-09-01');
   });
 });

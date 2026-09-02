@@ -89,12 +89,89 @@ describe('guardar', () => {
   });
 
   it('actualiza cuando ya existe, en vez de insertar de nuevo', async () => {
-    const { db, hecho } = baseFalsa({ 'SELECT id FROM categories': [{ id: CAT }] });
+    const { db, hecho } = baseFalsa({
+      'FROM categories WHERE id': [{ name: 'Otro nombre', sort_order: 9, is_active: 1 }]
+    });
 
     await aplicar(db, { nombre: 'guardarCategoria', categoria });
 
     expect(hecho.some((h) => h.sql.startsWith('INSERT'))).toBe(false);
     expect(hecho.some((h) => h.sql.startsWith('UPDATE categories SET'))).toBe(true);
+  });
+
+  /**
+   * EL UPDATE MANDA SOLO LO QUE CAMBIO, y no es una optimizacion: el motor de
+   * sync sube las columnas que TOCO el update. Escribirlas todas hacia que
+   * corregir una tilde en el nombre subiera tambien el precio, pisando el que
+   * otra PC acababa de cambiar.
+   */
+  it('solo escribe las columnas que cambiaron', async () => {
+    const { db, hecho } = baseFalsa({
+      'FROM products WHERE id': [
+        {
+          category_id: CAT,
+          name: 'Cafe',
+          price: 1500,
+          image_url: null,
+          is_available: 1,
+          is_active: 1
+        }
+      ],
+      'SELECT deleted_at FROM categories': [{ deleted_at: null }]
+    });
+
+    await aplicar(db, { nombre: 'guardarProducto', producto: { ...producto, nombre: 'Café' } });
+
+    const update = hecho.find((h) => h.sql.startsWith('UPDATE products'));
+    expect(update?.sql).toBe('UPDATE products SET name = ? WHERE id = ?');
+    expect(update?.params).toEqual(['Café', PROD]);
+  });
+
+  /** Abrir un producto y darle a Guardar sin tocar nada no manda nada. */
+  it('si no cambio nada, no escribe', async () => {
+    const { db, hecho } = baseFalsa({
+      'FROM products WHERE id': [
+        {
+          category_id: CAT,
+          name: 'Café',
+          price: 1500,
+          image_url: null,
+          is_available: 1,
+          is_active: 1
+        }
+      ],
+      'SELECT deleted_at FROM categories': [{ deleted_at: null }]
+    });
+
+    const r = await aplicar(db, { nombre: 'guardarProducto', producto });
+
+    expect(r).toEqual({ ok: true });
+    expect(hecho.some((h) => /^(INSERT|UPDATE)/.test(h.sql))).toBe(false);
+  });
+
+  /**
+   * La replica devuelve enteros y el dominio manda enteros, pero una columna
+   * puede volver como texto segun la consulta. Comparadas con `===` se verian
+   * distintas y cada guardado mandaria columnas que no cambiaron.
+   */
+  it('un 1 y un "1" son la misma columna', async () => {
+    const { db, hecho } = baseFalsa({
+      'FROM products WHERE id': [
+        {
+          category_id: CAT,
+          name: 'Café',
+          price: '1500',
+          image_url: null,
+          is_available: '1',
+          is_active: '1'
+        }
+      ],
+      'SELECT deleted_at FROM categories': [{ deleted_at: null }]
+    });
+
+    await aplicar(db, { nombre: 'guardarProducto', producto });
+
+    expect(hecho.some((h) => /^(INSERT|UPDATE)/.test(h.sql))).toBe(false);
   });
 
   /**
@@ -105,7 +182,16 @@ describe('guardar', () => {
   it('guardar no toca deleted_at', async () => {
     const { db, hecho } = baseFalsa({
       'SELECT deleted_at FROM categories': [{ deleted_at: null }],
-      'SELECT id FROM products': [{ id: PROD }]
+      'FROM products WHERE id': [
+        {
+          category_id: CAT,
+          name: 'Otro',
+          price: 999,
+          image_url: null,
+          is_available: 0,
+          is_active: 1
+        }
+      ]
     });
 
     await aplicar(db, { nombre: 'guardarProducto', producto });

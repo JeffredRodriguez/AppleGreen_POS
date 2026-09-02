@@ -6,7 +6,16 @@ import { columnasDeCategoria, columnasDeProducto, filaDeProductoSchema, uuidV7 }
 import { agrupar } from '../sync/agrupar.js';
 import type { OperacionCruda } from '../sync/agrupar.js';
 import { peticionDeCrudo } from '../sync/conector.js';
-import { bajarSiFalta, ponerAlDiaLasFotos, subirFoto, yaEstaEnElDisco } from '../imagenes/almacen.js';
+import {
+  GRACIA_MS,
+  bajarSiFalta,
+  borrarFoto,
+  listarFotos,
+  ponerAlDiaLasFotos,
+  recolectarFotos,
+  subirFoto,
+  yaEstaEnElDisco
+} from '../imagenes/almacen.js';
 
 /**
  * EL CATALOGO, CONTRA EL SUPABASE DE DEV. Capa 7 de TESTING.
@@ -246,6 +255,9 @@ describe.skipIf(process.env['E2E'] !== '1')('el catalogo contra dev', () => {
 
     const enDisco = readFileSync(join(carpeta, subida.llave.split('/')[1] as string));
     expect(Buffer.compare(enDisco, WEBP)).toBe(0);
+
+    // Se limpia lo que este test dejo: dev es el bucket de todos.
+    await borrarFoto(DESTINO, token, subida.llave);
   });
 
   it('lo que ya esta bajado no se vuelve a pedir', async () => {
@@ -259,6 +271,8 @@ describe.skipIf(process.env['E2E'] !== '1')('el catalogo contra dev', () => {
     // La segunda vuelta no baja nada: el archivo ya esta.
     const segunda = await ponerAlDiaLasFotos(DESTINO, token, carpeta, [subida.llave]);
     expect(segunda).toEqual({ bajadas: 0, fallaron: 0 });
+
+    await borrarFoto(DESTINO, token, subida.llave);
   });
 
   it('lo que no es un webp no sale de esta computadora', async () => {
@@ -268,20 +282,90 @@ describe.skipIf(process.env['E2E'] !== '1')('el catalogo contra dev', () => {
   });
 
   /**
-   * NO HAY POLICY DE DELETE EN EL BUCKET, igual que en las tablas. Una foto
-   * borrada no vuelve, y la PC que estaba sin red se queda apuntando a un
-   * objeto que ya no existe.
+   * LAS FOTOS SI SE BORRAN. El plan de Supabase da poco almacenamiento y
+   * cambiarle la foto a un producto no puede dejar la anterior ocupando
+   * espacio para siempre (migracion `las_fotos_si_se_borran`).
    */
-  it('una foto no se puede borrar', async () => {
+  it('una foto se puede borrar, y despues ya no esta', async () => {
     const token = await entrar();
     const subida = await subirFoto(DESTINO, token, new Uint8Array(WEBP));
     if (!subida.ok) throw new Error(subida.motivo);
 
+    expect(await borrarFoto(DESTINO, token, subida.llave)).toBe(true);
+
     const r = await fetch(`${URL_}/storage/v1/object/menu/${subida.llave}`, {
-      method: 'DELETE',
       headers: { apikey: ANON, Authorization: `Bearer ${token}` }
     });
     expect(r.ok).toBe(false);
+  });
+
+  it('una llave con forma rara no se borra ni se intenta', async () => {
+    const token = await entrar();
+    expect(await borrarFoto(DESTINO, token, '../../otra-cosa.webp')).toBe(false);
+  });
+
+  /**
+   * LA RECOLECCION, que es como se borra de verdad la foto anterior de un
+   * producto: se pregunta al SERVIDOR cuales llaves siguen en uso y se saca lo
+   * que no aparece en ninguna.
+   */
+  it('recolectar saca la foto que ya no usa nadie y deja la que si', async () => {
+    const token = await entrar();
+
+    const sobrante = await subirFoto(DESTINO, token, new Uint8Array(WEBP));
+    const enUso = await subirFoto(DESTINO, token, new Uint8Array(WEBP));
+    if (!sobrante.ok || !enUso.ok) throw new Error('no se pudieron subir las fotos');
+
+    // Se adelanta el reloj de la recoleccion en vez de esperar la gracia de
+    // verdad: lo que se prueba es la decision, no la paciencia.
+    //
+    // Y el margen es GENEROSO a proposito. `created_at` lo pone el SERVIDOR y
+    // `Date.now()` es de esta PC: con `gracia + 1` alcanzaba con que el reloj
+    // local fuera medio segundo mas lento —que es exactamente el desfase que
+    // mide el README 5.5— para que la foto quedara protegida y el test fallara
+    // sin que nada estuviera mal. Paso de verdad la primera vez.
+    const despues = Date.now() + GRACIA_MS * 2;
+
+    const r = await recolectarFotos(DESTINO, token, carpeta, [enUso.llave], despues);
+    expect(r.borradas).toBeGreaterThanOrEqual(1);
+
+    const quedan = await listarFotos(DESTINO, token);
+    expect(quedan?.map((f) => f.llave)).toContain(enUso.llave);
+    expect(quedan?.map((f) => f.llave)).not.toContain(sobrante.llave);
+
+    // Limpieza: la que quedo en uso era de mentira.
+    await borrarFoto(DESTINO, token, enUso.llave);
+  });
+
+  /**
+   * FALLA CERRADA. No poder preguntar no es lo mismo que "no la usa nadie", y
+   * confundirlos borra el menu entero.
+   */
+  it('si no se sabe que esta en uso, no borra nada', async () => {
+    const token = await entrar();
+    const subida = await subirFoto(DESTINO, token, new Uint8Array(WEBP));
+    if (!subida.ok) throw new Error(subida.motivo);
+
+    const despues = Date.now() + GRACIA_MS * 2;
+    const r = await recolectarFotos(DESTINO, token, carpeta, null, despues);
+    expect(r.borradas).toBe(0);
+
+    const quedan = await listarFotos(DESTINO, token);
+    expect(quedan?.map((f) => f.llave)).toContain(subida.llave);
+
+    await borrarFoto(DESTINO, token, subida.llave);
+  });
+
+  /** Y la que se acaba de subir tampoco se toca, aunque nadie la nombre. */
+  it('la gracia protege una subida que todavia no escribio su fila', async () => {
+    const token = await entrar();
+    const recien = await subirFoto(DESTINO, token, new Uint8Array(WEBP));
+    if (!recien.ok) throw new Error(recien.motivo);
+
+    const r = await recolectarFotos(DESTINO, token, carpeta, [], Date.now());
+    expect(r.borradas).toBe(0);
+
+    await borrarFoto(DESTINO, token, recien.llave);
   });
 
   it('una llave con .. no escribe fuera de la carpeta', async () => {

@@ -85,9 +85,23 @@ export type ResultadoEscritura = { ok: true } | { ok: false; motivo: string };
    preguntar y escribir no puedan separarse.
    ========================================================================== */
 
-async function existe(tx: Transaccion, tabla: string, id: string): Promise<boolean> {
-  const filas = await tx.getAll<{ id: string }>(`SELECT id FROM ${tabla} WHERE id = ?`, [id]);
-  return filas.length > 0;
+/**
+ * La fila que ya esta, o `null` si es nueva.
+ *
+ * Se traen las MISMAS columnas que se van a escribir, para poder comparar
+ * cual cambio de verdad.
+ */
+async function filaActual(
+  tx: Transaccion,
+  tabla: string,
+  id: string,
+  nombres: readonly string[]
+): Promise<Record<string, unknown> | null> {
+  const filas = await tx.getAll<Record<string, unknown>>(
+    `SELECT ${nombres.join(', ')} FROM ${tabla} WHERE id = ?`,
+    [id]
+  );
+  return filas[0] ?? null;
 }
 
 /**
@@ -95,6 +109,20 @@ async function existe(tx: Transaccion, tabla: string, id: string): Promise<boole
  * `@agk/core` no declaran indice, y TypeScript no las considera asignables a
  * un Record aunque cada campo encaje. Lo que hace falta de ellas son sus
  * claves y sus valores, y eso `Object.entries` lo saca de cualquier objeto.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * EL UPDATE ESCRIBE SOLO LO QUE CAMBIO. No es una optimizacion.
+ *
+ * El motor de sync manda en su PATCH las columnas que TOCO el UPDATE, no las
+ * que traen un valor distinto. Escribirlas todas hacia que corregirle una
+ * tilde al nombre subiera tambien el precio y la foto — y si otra PC acababa
+ * de cambiar el precio, lo pisaba con el que esta tenia en memoria desde que
+ * abrio el formulario.
+ *
+ * Con el diff, dos personas editando campos distintos del mismo producto no se
+ * chocan. Es la misma razon por la que "se acabó" es su propia operacion de
+ * una sola columna, aplicada al formulario entero.
+ * ────────────────────────────────────────────────────────────────────────────
  */
 async function guardar(
   tx: Transaccion,
@@ -105,17 +133,42 @@ async function guardar(
   const nombres = Object.keys(columnas);
   const valores = Object.values(columnas);
 
-  if (await existe(tx, tabla, id)) {
-    const asignaciones = nombres.map((c) => `${c} = ?`).join(', ');
-    await tx.execute(`UPDATE ${tabla} SET ${asignaciones} WHERE id = ?`, [...valores, id]);
+  const antes = await filaActual(tx, tabla, id, nombres);
+
+  if (antes === null) {
+    const huecos = nombres.map(() => '?').join(', ');
+    await tx.execute(
+      `INSERT INTO ${tabla} (id, ${nombres.join(', ')}) VALUES (?, ${huecos})`,
+      [id, ...valores]
+    );
     return;
   }
 
-  const huecos = nombres.map(() => '?').join(', ');
-  await tx.execute(
-    `INSERT INTO ${tabla} (id, ${nombres.join(', ')}) VALUES (?, ${huecos})`,
-    [id, ...valores]
-  );
+  const cambiadas = nombres.filter((c, i) => !esLoMismo(antes[c], valores[i]));
+  // Guardar sin haber cambiado nada no escribe: sin esto, abrir un producto y
+  // cerrarlo con "Guardar" mandaria una operacion a la cola por las dudas.
+  if (cambiadas.length === 0) return;
+
+  const asignaciones = cambiadas.map((c) => `${c} = ?`).join(', ');
+  await tx.execute(`UPDATE ${tabla} SET ${asignaciones} WHERE id = ?`, [
+    ...cambiadas.map((c) => valores[nombres.indexOf(c)]),
+    id
+  ]);
+}
+
+/**
+ * Si dos valores de una columna son el mismo.
+ *
+ * `==` con dos iguales y `null`/`undefined` tratados igual: la replica devuelve
+ * `null` en una columna vacia y el dominio manda `null`, pero un booleano puede
+ * volver como 1 y salir como 1 — comparados con `===` serian distintos si uno
+ * llegara como texto. Sin esta indulgencia, cada guardado mandaria columnas que
+ * no cambiaron.
+ */
+function esLoMismo(enLaBase: unknown, aEscribir: unknown): boolean {
+  if (enLaBase == null && aEscribir == null) return true;
+  if (enLaBase == null || aEscribir == null) return false;
+  return String(enLaBase) === String(aEscribir);
 }
 
 /* ==========================================================================

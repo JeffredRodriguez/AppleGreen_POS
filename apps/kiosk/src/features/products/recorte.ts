@@ -20,8 +20,29 @@
  */
 export const LADO = 512;
 
-/** Calidad del webp. 0.82 es donde el archivo deja de bajar y se empieza a ver. */
-export const CALIDAD = 0.82;
+/**
+ * DE DONDE ARRANCA LA CALIDAD, Y HASTA DONDE BAJA.
+ *
+ * Una sola pasada a calidad fija no garantiza NADA sobre el peso: una foto con
+ * mucho detalle —un plato con ensalada, una textura— sale tres veces mas pesada
+ * que una con fondo liso, con la misma calidad y el mismo tamaño. Y el peso es
+ * lo que importa: es lo que ocupa en el bucket y lo que cada PC del negocio
+ * tiene que bajar.
+ *
+ * Asi que se baja la calidad por escalones hasta que entre en el objetivo, con
+ * un piso. Es el mismo patron que usa el sistema de rifas del mismo dueño, y
+ * por la misma razon: alla el piso protege que el monto del comprobante siga
+ * siendo legible, aca que el plato siga siendo reconocible.
+ */
+export const CALIDAD_INICIAL = 0.82;
+export const CALIDAD_MINIMA = 0.5;
+const PASO = 0.08;
+
+/**
+ * A cuanto se apunta. 60 KB por foto: con cuarenta productos son 2.4 MB en el
+ * bucket y otro tanto en cada PC, y a 512 px se ve bien.
+ */
+export const OBJETIVO_BYTES = 60 * 1024;
 
 const acotar = (valor: number, minimo: number, maximo: number): number =>
   Math.min(Math.max(valor, minimo), Math.max(minimo, maximo));
@@ -106,4 +127,20 @@ export function arrastreEnElOrigen(
 ): number {
   if (ladoEnPantalla <= 0) return 0;
   return (-pixelesDePantalla * ladoVisible) / ladoEnPantalla;
+}
+
+/**
+ * La proxima calidad a probar, o `null` si ya no vale la pena seguir.
+ *
+ * Se corta por dos motivos distintos y los dos son correctos: porque el archivo
+ * ya entro en el objetivo, o porque bajar mas lo dejaria feo. En el segundo se
+ * sube igual —una foto pesada es mejor que ninguna—, y por eso esto devuelve
+ * `null` en vez de fallar.
+ */
+export function siguienteCalidad(calidad: number, bytes: number): number | null {
+  if (bytes <= OBJETIVO_BYTES) return null;
+  // Redondeo a dos decimales: sin esto la resta acumula 0.6599999999999999 y el
+  // ultimo escalon queda por debajo del piso por un error de coma flotante.
+  const proxima = Math.round((calidad - PASO) * 100) / 100;
+  return proxima < CALIDAD_MINIMA ? null : proxima;
 }

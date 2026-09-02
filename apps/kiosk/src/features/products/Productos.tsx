@@ -5,7 +5,14 @@ import type { Categoria, Producto } from '@agk/core';
 import { escribir, useConsulta, urlDeFoto } from '../../shared/datos/index.js';
 import { EditorDeCategoria } from './EditorDeCategoria.js';
 import { EditorDeProducto } from './EditorDeProducto.js';
-import { agrupar, buscar, cuantosEnElMenu, huerfanos, siguienteOrden } from './catalogo.js';
+import {
+  agrupar,
+  buscar,
+  cuantosEnElMenu,
+  hayCatalogo,
+  huerfanos,
+  siguienteOrden
+} from './catalogo.js';
 // La hoja de la rebanada la trae la rebanada. Ver el comentario de main.tsx.
 import './productos.css';
 
@@ -218,6 +225,19 @@ export function ListaDeCatalogo({
           <span>Ver lo eliminado</span>
         </label>
       </div>
+
+      {/* NADA QUE VENDER. Es el estado en el que el dueño cree que termino de
+          cargar el menu y la pantalla de tomar orden abre vacia: hay productos,
+          pero ninguno esta disponible, activo y sin borrar a la vez. Sin este
+          aviso no hay forma de darse cuenta desde aca. */}
+      {productos.length > 0 && !hayCatalogo(categorias, productos) ? (
+        <Estado forma="barra" tono="aviso">
+          <span>
+            Ningún producto se puede vender ahora mismo: revisá que estén disponibles y que su
+            categoría no esté eliminada.
+          </span>
+        </Estado>
+      ) : null}
 
       {/* LOS HUERFANOS PRIMERO. Un producto sin categoria visible existe, se
           sincroniza y no sale en ninguna lista: si no se avisa arriba de todo,

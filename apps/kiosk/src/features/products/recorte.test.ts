@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { LADO, areaDeOrigen, arrastreEnElOrigen, encuadreInicial, escalaMinima } from './recorte.js';
+import {
+  CALIDAD_INICIAL,
+  CALIDAD_MINIMA,
+  LADO,
+  OBJETIVO_BYTES,
+  areaDeOrigen,
+  arrastreEnElOrigen,
+  encuadreInicial,
+  escalaMinima,
+  siguienteCalidad
+} from './recorte.js';
 
 describe('la escala minima', () => {
   it('se calcula con el lado corto, no con el largo', () => {
@@ -90,5 +100,54 @@ describe('el arrastre', () => {
 
   it('no explota si todavia no se midio la pantalla', () => {
     expect(arrastreEnElOrigen(10, 900, 0)).toBe(0);
+  });
+});
+
+describe('bajar la calidad hasta que entre', () => {
+  it('no baja nada si ya entro en el objetivo', () => {
+    expect(siguienteCalidad(CALIDAD_INICIAL, OBJETIVO_BYTES)).toBeNull();
+    expect(siguienteCalidad(CALIDAD_INICIAL, 1_000)).toBeNull();
+  });
+
+  it('baja un escalon si se paso', () => {
+    const proxima = siguienteCalidad(CALIDAD_INICIAL, OBJETIVO_BYTES + 1);
+    expect(proxima).not.toBeNull();
+    expect(proxima).toBeLessThan(CALIDAD_INICIAL);
+  });
+
+  /**
+   * EL PISO. Sin el, una foto con mucho detalle terminaria en calidad 0.05 y el
+   * plato no se reconoceria — que es peor que una foto pesada.
+   */
+  it('nunca baja del piso', () => {
+    let calidad: number | null = CALIDAD_INICIAL;
+    const visitadas: number[] = [];
+    while (calidad !== null) {
+      visitadas.push(calidad);
+      calidad = siguienteCalidad(calidad, 10 * 1024 * 1024);
+    }
+    expect(Math.min(...visitadas)).toBeGreaterThanOrEqual(CALIDAD_MINIMA);
+  });
+
+  /**
+   * El bucle tiene que TERMINAR. Con la resta en coma flotante a secas, el
+   * ultimo escalon cae en 0.4999999 y sigue bajando; el redondeo lo evita.
+   */
+  it('el bucle termina y no gira de mas', () => {
+    let calidad: number | null = CALIDAD_INICIAL;
+    let vueltas = 0;
+    while (calidad !== null && vueltas < 100) {
+      calidad = siguienteCalidad(calidad, 10 * 1024 * 1024);
+      vueltas += 1;
+    }
+    expect(vueltas).toBeLessThan(10);
+  });
+
+  it('las calidades que prueba son numeros redondos', () => {
+    let calidad: number | null = CALIDAD_INICIAL;
+    while (calidad !== null) {
+      expect(Math.round(calidad * 100) / 100).toBe(calidad);
+      calidad = siguienteCalidad(calidad, 10 * 1024 * 1024);
+    }
   });
 });

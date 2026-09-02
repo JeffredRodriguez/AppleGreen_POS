@@ -40,6 +40,7 @@ import { arrancarElRelojDiario, correrSiToca, pararElRelojDiario } from './traba
 import { sesionUtilizable } from '../auth/refrescar.js';
 import { offsetConocido } from '../clockOffset.js';
 import { businessDayOf } from '@agk/core';
+import { recogerLasFotosSueltas } from '../imagenes/puente.js';
 
 const ARCHIVO = 'replica.db';
 
@@ -306,6 +307,8 @@ async function trabajoDeCadaDia(): Promise<void> {
       }
       return r.ok;
     },
+
+    recogerFotos: recogerLasFotosSueltas,
 
     reconciliar: async (dia) => {
       // Se compara el dia que ACABA de cerrar. Queda en el log, que es de donde

@@ -68,6 +68,16 @@ export interface QueHacerCadaDia {
   respaldar: (dia: string) => Promise<boolean>;
   /** La comparacion del dia que ACABA de cerrar, no la del que empieza. */
   reconciliar: (dia: string) => Promise<void>;
+  /**
+   * Sacar del bucket las fotos que ya no usa ningun producto (5.21).
+   *
+   * Una vez al dia alcanza: lo que produce fotos sueltas es cargar el menu, y
+   * eso pasa de a ratos. Ademas la pantalla de Productos programa una
+   * recoleccion propia cada vez que alguien cambia una foto — esta es la red
+   * de abajo, para lo que se cambio sin red o para lo que quedo de un
+   * formulario cancelado.
+   */
+  recogerFotos: () => Promise<void>;
 }
 
 export type Resultado = 'ya-estaba' | 'primera-vez' | 'corrio' | 'fallo-el-respaldo';
@@ -103,6 +113,14 @@ export async function correrSiToca(
     } catch (causa) {
       console.error('[diario] no se pudo reconciliar el dia anterior', causa);
     }
+  }
+
+  // Tampoco decide la marca: no borrar una foto suelta hoy no le hace nada a
+  // nadie, y el respaldo —que si decide— ya salio bien.
+  try {
+    await que.recogerFotos();
+  } catch (causa) {
+    console.error('[diario] no se pudieron recoger las fotos sueltas', causa);
   }
 
   guardarUltimoDia(carpeta, hoy);

@@ -2,7 +2,13 @@ import { join } from 'node:path';
 import { BrowserWindow, app, crashReporter, ipcMain, session, shell } from 'electron';
 import { entrar, salir } from '../auth/entrar.js';
 import { estadoDelReloj } from '../clockOffset.js';
-import { apagarSync, cerrarReplica, encenderSync, reconciliarElDia } from '../sync/replica.js';
+import {
+  apagarSync,
+  baseLocal,
+  cerrarReplica,
+  encenderSync,
+  reconciliarElDia
+} from '../sync/replica.js';
 import { abrirElPuenteDeDatos, cerrarElPuenteDeDatos } from '../datos/puente.js';
 import {
   abrirElEsquemaDeFotos,
@@ -73,7 +79,10 @@ ipcMain.handle('auth:entrar', async (_evento, pin: unknown) => {
       // Las fotos empiezan a bajarse con la base ABIERTA, no con la conexion:
       // `mantenerLasFotosAlDia` mira el catalogo local y baja lo que falte
       // cuando haya red. Sin red no hace nada y no es un error.
-      if (abrio) void mantenerLasFotosAlDia();
+      // La base se le PASA. `imagenes/` no importa `sync/replica.ts` —el
+      // trabajo diario de alla ya llama a la recoleccion de aca, y las dos
+      // direcciones juntas serian un ciclo—. Juntarlas es trabajo del main.
+      if (abrio) void mantenerLasFotosAlDia(baseLocal());
     });
   }
 

@@ -34,14 +34,17 @@ const ENCIENDE_RLS = /alter\s+table\s+public\.(\w+)\s+enable\s+row\s+level\s+sec
 const sinComentarios = (t: string): string => t.replace(/^\s*--[^\n]*$/gm, '');
 
 /** El estado FINAL, aplicando los archivos en el orden en que corrieron. */
-function estadoDeRls(): { conRls: Set<string>; conInsert: Set<string> } {
+function estadoDeRls(): { conRls: Set<string>; conInsert: Set<string>; conDelete: Set<string> } {
   const archivos = readdirSync(MIGRACIONES)
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
   const conRls = new Set<string>();
-  // nombre de policy -> { tabla, permiteInsert }
-  const policies = new Map<string, { tabla: string; permiteInsert: boolean }>();
+  // nombre de policy -> { tabla, permiteInsert, permiteDelete }
+  const policies = new Map<
+    string,
+    { tabla: string; permiteInsert: boolean; permiteDelete: boolean }
+  >();
 
   for (const archivo of archivos) {
     const sql = sinComentarios(readFileSync(join(MIGRACIONES, archivo), 'utf8'));
@@ -52,19 +55,22 @@ function estadoDeRls(): { conRls: Set<string>; conInsert: Set<string> } {
       const cmd = (m[3] as string).toLowerCase();
       policies.set(m[1] as string, {
         tabla: m[2] as string,
-        permiteInsert: cmd === 'insert' || cmd === 'all'
+        permiteInsert: cmd === 'insert' || cmd === 'all',
+        permiteDelete: cmd === 'delete' || cmd === 'all'
       });
     }
   }
 
   const conInsert = new Set<string>();
-  for (const { tabla, permiteInsert } of policies.values()) {
+  const conDelete = new Set<string>();
+  for (const { tabla, permiteInsert, permiteDelete } of policies.values()) {
     if (permiteInsert) conInsert.add(tabla);
+    if (permiteDelete) conDelete.add(tabla);
   }
-  return { conRls, conInsert };
+  return { conRls, conInsert, conDelete };
 }
 
-const { conRls, conInsert } = estadoDeRls();
+const { conRls, conInsert, conDelete } = estadoDeRls();
 
 /**
  * Las que el cliente replica: las que estan en el AppSchema. `auth_attempts`
@@ -99,6 +105,23 @@ describe('el espejo entre RLS y la cola', () => {
     for (const tabla of ['categories', 'products', 'variant_groups', 'variants']) {
       expect(conInsert.has(tabla)).toBe(true);
     }
+  });
+
+  /**
+   * DE ESTO DEPENDE `agrupar`, que rechaza TODO DELETE de la cola.
+   *
+   * El motivo es que un DELETE que RLS filtra no vuelve como error: PostgREST
+   * responde 204 sin haber borrado nada, el conector lo da por bueno, y la fila
+   * vuelve a bajar en la siguiente sincronizacion. El dia que alguien agregue
+   * una policy de DELETE a una tabla de `public`, esa decision tiene que pasar
+   * por aca — no colarse y dejar el rechazo del cliente sin sentido.
+   *
+   * Las fotos del bucket SI se borran, y no contradice nada: viven en
+   * `storage.objects`, no en `public`, y lo que se pierde al borrar una es que
+   * hay que volver a subirla (README 5.21).
+   */
+  it('ninguna tabla de public tiene policy de DELETE', () => {
+    expect([...conDelete].sort()).toEqual([]);
   });
 
   it('toda tabla replicada tiene RLS encendido', () => {

@@ -239,7 +239,8 @@ Todo `.ts` de feature que no sea React. Ejemplos concretos:
 | `reports/dateRange.ts` | Rangos preestablecidos (hoy, ayer, semana, mes) sobre día de negocio |
 | `reports/grouping.ts` | Agrupación por producto, categoría, empleado |
 | `products/catalogo.ts` | Qué se ve y en qué orden; **el precio que alguien teclea** —"1.500" son mil quinientos colones, no uno y medio: el punto es separador de miles— y los productos huérfanos, que existen y no salen en ninguna lista |
-| `products/recorte.ts` | El área de la foto que se recorta. Nunca se sale de la imagen: un encuadre corrido mete una franja del fondo adentro de la tarjeta |
+| `products/recorte.ts` | El área de la foto que se recorta. Nunca se sale de la imagen: un encuadre corrido mete una franja del fondo adentro de la tarjeta. Y los escalones de calidad: que el bucle **termine** y que no baje del piso |
+| `imagenes/almacen.ts` | Qué fotos sobran en el bucket, qué llave puede convertirse en un nombre de archivo, y qué es un webp de verdad. Las tres pueden hacer daño: una borra, otra escribe en el disco, la tercera es lo único que separa un webp de cualquier cosa con su etiqueta |
 | `reports/series.ts` | Series temporales con días vacíos rellenados |
 
 El de caja merece detalle, porque es donde el dinero se vuelve visible:
@@ -435,6 +436,7 @@ El buzón de rechazos (§5.11):
 ✓ la reconciliación reporta el buzón no vacío
 ✓ nada se descarta jamás en silencio
 ✓ un rechazo irrecuperable se puede descartar A MANO, con el motivo escrito
+✓ y el buzón no se puede borrar: `sync_operations` ya no tiene policy de DELETE
 ```
 
 El último se agregó al construir el día simulado, y por una razón dura: sin él el buzón es una
@@ -460,7 +462,21 @@ Y la validación local, que es lo que hace que el buzón casi nunca se use:
 ✓ un precio negativo lo frena la base, no solo el formulario
 ✓ una foto sube, baja y vuelve byte por byte
 ✓ una llave con `..` no escribe fuera de la carpeta de caché
+✓ la recolección saca la foto que ya no usa nadie y deja la que sí
+✓ si no se pudo preguntar qué está en uso, no borra ninguna
+✓ una foto recién subida no se borra aunque todavía nadie la nombre
+✓ ninguna tabla de `public` tiene policy de DELETE
 ```
+
+El último apareció escribiendo los demás, y encontró algo: **`sync_operations` sí la tenía**.
+Su policy era `for all`, y `all` incluye DELETE — o sea que cualquiera con un token de empleado
+podía borrar el registro de todas las ventas que no se pudieron subir. Nadie lo hacía; la puerta
+estaba abierta sin que nadie la usara, que es la peor forma de estar abierta.
+
+El de la gracia también vale la pena por cómo falló la primera vez: se escribió con un margen de
+`gracia + 1` ms y falló contra dev sin que nada estuviera mal. `created_at` lo pone el
+**servidor** y `Date.now()` es de la PC, así que medio segundo de desfase —justo el que mide el
+§5.5— bastaba para proteger la foto que el test quería ver borrada.
 
 El segundo es el que vale escribir dos veces, porque **falla sin fallar**. Probado contra dev
 antes de escribir el arreglo:

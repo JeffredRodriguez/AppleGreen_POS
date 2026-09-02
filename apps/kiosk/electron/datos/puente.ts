@@ -33,6 +33,7 @@ import type { NombreDeConsulta } from './consultas.js';
 import { aplicar, escrituraSchema } from './escrituras.js';
 import { baseLista } from '../sync/replica.js';
 import { offsetConocido } from '../clockOffset.js';
+import { recogerLasFotosDespues } from '../imagenes/puente.js';
 
 /**
  * Cuanto espera el vigilante antes de volver a consultar.
@@ -160,7 +161,15 @@ export function abrirElPuenteDeDatos(): void {
     if (base === null) return { ok: false, motivo: 'La base local todavía no está abierta.' };
 
     try {
-      return await aplicar(base, leida.data, ahoraCorregido());
+      const hecho = await aplicar(base, leida.data, ahoraCorregido());
+
+      // Guardar un producto puede haber dejado una foto sin dueño: la que
+      // tenia antes. Se programa la recoleccion en vez de borrarla aca —
+      // recolectar le pregunta al servidor cuales llaves siguen en uso, y eso
+      // es lo que la hace segura con la cola de sync de por medio.
+      if (hecho.ok && leida.data.nombre === 'guardarProducto') recogerLasFotosDespues();
+
+      return hecho;
     } catch (causa) {
       console.error('[datos] no se pudo escribir', leida.data.nombre, causa);
       return { ok: false, motivo: 'No se pudo escribir en la base local.' };
@@ -172,6 +181,3 @@ export function abrirElPuenteDeDatos(): void {
 export function cerrarElPuenteDeDatos(): void {
   for (const clave of [...vigilantes.keys()]) soltar(clave);
 }
-
-/** Solo para los tests: cuantos vigilantes hay vivos. */
-export const cuantosVigilantes = (): number => vigilantes.size;

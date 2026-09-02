@@ -21,11 +21,12 @@
 import { readFile } from 'node:fs/promises';
 import { app, ipcMain, protocol } from 'electron';
 import { sesionUtilizable } from '../auth/refrescar.js';
-import { baseLista } from '../sync/replica.js';
+import type { BaseQueSeMira } from './almacen.js';
 import {
   bajarSiFalta,
   carpetaDeFotos,
   ponerAlDiaLasFotos,
+  recolectarFotos,
   rutaLocal,
   subirFoto
 } from './almacen.js';
@@ -159,9 +160,13 @@ let mirando: AbortController | null = null;
  * estar en el disco ANTES de que alguien abra el catalogo sin red. Si la
  * descarga dependiera de que la pantalla se muestre, la PC que paso el dia en
  * "Tomar orden" llegaria al corte sin ninguna.
+ *
+ * LA BASE SE RECIBE, no se importa. Este modulo no puede depender de
+ * `sync/replica.ts` porque el trabajo diario de alla ya depende de aca: seria
+ * un ciclo, y depcruise lo rechaza con razon —es exactamente el enredo que la
+ * regla existe para evitar (README 3)—. Quien las junta es `main/index.ts`.
  */
-export async function mantenerLasFotosAlDia(): Promise<void> {
-  const base = await baseLista();
+export async function mantenerLasFotosAlDia(base: BaseQueSeMira | null): Promise<void> {
   const a = destino();
   if (base === null || a === null) return;
 
@@ -205,4 +210,97 @@ export async function mantenerLasFotosAlDia(): Promise<void> {
 export function pararLasFotos(): void {
   mirando?.abort();
   mirando = null;
+  if (recogerDespues !== null) {
+    clearTimeout(recogerDespues);
+    recogerDespues = null;
+  }
+}
+
+/* ==========================================================================
+   Y SACAR DEL BUCKET LO QUE YA NO USA NADIE.
+   ========================================================================== */
+
+/**
+ * Las llaves que el SERVIDOR dice que estan en uso, o `null` si no se pudo
+ * preguntar.
+ *
+ * Del servidor y no de la replica: con la replica bastaria un catalogo que
+ * todavia no bajo entero para que la recoleccion decidiera que ninguna foto se
+ * usa. Ademas incluye las de los productos BORRADOS —no filtra por
+ * `deleted_at`—, porque restaurar un producto tiene que devolverle su foto.
+ */
+async function llavesEnUso(
+  destino: DestinoDeFotos,
+  token: string
+): Promise<string[] | null> {
+  try {
+    const respuesta = await fetch(
+      `${destino.supabaseUrl}/rest/v1/products?select=image_url&image_url=not.is.null&limit=5000`,
+      { headers: { apikey: destino.anonKey, Authorization: `Bearer ${token}` } }
+    );
+    if (!respuesta.ok) {
+      console.error('[fotos] no se pudo leer que fotos estan en uso', respuesta.status);
+      return null;
+    }
+    const filas = (await respuesta.json()) as { image_url: string | null }[];
+    return filas.map((f) => f.image_url).filter((l): l is string => l !== null);
+  } catch (causa) {
+    console.error('[fotos] fallo preguntando que fotos estan en uso', causa);
+    return null;
+  }
+}
+
+/**
+ * Borra del bucket las fotos que ninguna fila nombra.
+ *
+ * Nunca lanza y falla cerrada: si no se puede preguntar, no se borra nada.
+ */
+export async function recogerLasFotosSueltas(): Promise<void> {
+  const a = destino();
+  if (a === null) return;
+
+  const sesion = await sesionUtilizable(a.supabaseUrl, a.anonKey);
+  if (sesion === null) return; // sin red no hay nada que recolectar
+
+  const r = await recolectarFotos(
+    a,
+    sesion.accessToken,
+    carpetaDeFotos(app.getPath('userData')),
+    await llavesEnUso(a, sesion.accessToken)
+  );
+
+  if (r.borradas > 0 || r.fallaron > 0) {
+    console.log('[fotos] recoleccion:', r.borradas, 'borradas de', r.miradas, '—', r.fallaron, 'sin poder borrar');
+  }
+}
+
+/**
+ * CUANTO SE ESPERA DESPUES DE CAMBIAR UNA FOTO.
+ *
+ * La recoleccion pregunta al servidor cuales llaves siguen en uso, y el UPDATE
+ * de `image_url` viaja por la cola de sync: recolectar en el mismo instante
+ * veria la llave VIEJA todavia referenciada y no borraria nada. Medio minuto
+ * alcanza para que la cola suba una fila con conexion normal.
+ *
+ * Si no alcanzo —porque no habia red— no se pierde: la proxima foto que se
+ * cambie, o el trabajo de cada dia, la recoge igual.
+ */
+const ESPERA_ANTES_DE_RECOGER_MS = 30_000;
+
+let recogerDespues: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Programa una recoleccion despues de que alguien toque una foto.
+ *
+ * Se reprograma en cada llamada: cargar el menu entero cambiando diez fotos
+ * seguidas hace UNA recoleccion al final, no diez.
+ */
+export function recogerLasFotosDespues(): void {
+  if (recogerDespues !== null) clearTimeout(recogerDespues);
+  recogerDespues = setTimeout(() => {
+    recogerDespues = null;
+    void recogerLasFotosSueltas();
+  }, ESPERA_ANTES_DE_RECOGER_MS);
+  // Que este temporizador no sea lo que mantiene viva la app al cerrarla.
+  recogerDespues.unref?.();
 }

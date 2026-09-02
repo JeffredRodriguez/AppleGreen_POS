@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Boton, Estado } from '@agk/ui-glass';
-import { CALIDAD, LADO, areaDeOrigen, arrastreEnElOrigen, encuadreInicial } from './recorte.js';
+import {
+  CALIDAD_INICIAL,
+  LADO,
+  OBJETIVO_BYTES,
+  areaDeOrigen,
+  arrastreEnElOrigen,
+  encuadreInicial,
+  siguienteCalidad
+} from './recorte.js';
 
 /**
  * ELEGIR LA PARTE DE LA FOTO QUE SE VE.
@@ -100,6 +108,9 @@ export function RecorteDeFoto({ archivo, alListo, alCancelar }: RecorteDeFotoPro
     }));
   };
 
+  const encodar = (lienzo: HTMLCanvasElement, calidad: number): Promise<Blob | null> =>
+    new Promise((listo) => lienzo.toBlob(listo, 'image/webp', calidad));
+
   const confirmar = (): void => {
     const img = imagen.current;
     if (img === null || tamano === null) return;
@@ -118,21 +129,38 @@ export function RecorteDeFoto({ archivo, alListo, alCancelar }: RecorteDeFotoPro
     const recorte = areaDeOrigen(tamano.ancho, tamano.alto, zoom, origen.x, origen.y);
     pincel.drawImage(img, recorte.x, recorte.y, recorte.lado, recorte.lado, 0, 0, LADO, LADO);
 
-    salida.toBlob(
-      (blob) => {
-        if (blob === null) {
-          setError('No se pudo convertir la foto.');
-          setOcupado(false);
-          return;
-        }
-        void blob.arrayBuffer().then((bytes) => {
-          setOcupado(false);
-          alListo(new Uint8Array(bytes));
-        });
-      },
-      'image/webp',
-      CALIDAD
-    );
+    // SE BAJA LA CALIDAD HASTA QUE ENTRE EN EL OBJETIVO. Una sola pasada a
+    // calidad fija no dice nada sobre el peso: una foto con mucho detalle sale
+    // tres veces mas pesada que una con fondo liso, con el mismo tamaño. Y el
+    // peso es lo que ocupa en el bucket y lo que cada PC baja.
+    void (async () => {
+      let calidad = CALIDAD_INICIAL;
+      let blob = await encodar(salida, calidad);
+
+      while (blob !== null) {
+        const proxima = siguienteCalidad(calidad, blob.size);
+        if (proxima === null) break;
+        calidad = proxima;
+        blob = await encodar(salida, calidad);
+      }
+
+      if (blob === null) {
+        setError('No se pudo convertir la foto.');
+        setOcupado(false);
+        return;
+      }
+
+      if (blob.size > OBJETIVO_BYTES) {
+        // Se sube igual: una foto pesada es mejor que ninguna, y el limite del
+        // bucket son 2 MB. Queda en el log para saber si el objetivo esta mal
+        // elegido.
+        console.warn('[fotos] no bajo del objetivo:', blob.size, 'bytes con calidad', calidad);
+      }
+
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      setOcupado(false);
+      alListo(bytes);
+    })();
   };
 
   return (
@@ -179,7 +207,8 @@ export function RecorteDeFoto({ archivo, alListo, alCancelar }: RecorteDeFotoPro
       </label>
 
       <p className="recorte-ayuda">
-        Arrastrá la foto para elegir qué parte se ve. Se guarda cuadrada, de {LADO} píxeles.
+        Arrastrá la foto para elegir qué parte se ve. Se guarda cuadrada, de {LADO} píxeles y
+        comprimida para que ocupe poco.
       </p>
 
       <div className="recorte-acciones">

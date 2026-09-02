@@ -1011,7 +1011,7 @@ Tres decisiones que se sostienen entre sí:
 - **Una llave nueva por cada foto**, aunque sea del mismo producto. Reusar la del producto sería
   más ordenado y rompería el offline: las otras PC ya tienen esa llave bajada y se quedarían con
   la foto vieja para siempre. Una llave nueva es una columna que cambia, y una columna que
-  cambia sí viaja por el motor de sync. El costo es una foto huérfana de ~30 KB en el bucket.
+  cambia sí viaja por el motor de sync.
 - **Se sube antes de escribir la fila.** Al revés, una subida que falla deja un producto
   apuntando a una foto que no existe, y eso se ve en la pantalla de todo el mundo. Así, lo peor
   que queda es un objeto sin dueño.
@@ -1024,6 +1024,46 @@ El recorte pasa en el renderer, con `<canvas>`: el navegador ya sabe decodificar
 un teléfono y encodar webp, y hacerlo en el main significaría meter una librería de imágenes al
 instalador. Lo que cruza el IPC son los ~30 KB del resultado, siempre cuadrado y de 512 píxeles
 — dejar que cada foto traiga su proporción es lo que produce una cuadrícula desalineada.
+
+**Y se baja la calidad por escalones hasta que entre en 60 KB**, con un piso de 0.5. Una sola
+pasada a calidad fija no dice nada sobre el peso: una foto con mucho detalle sale tres veces más
+pesada que una con fondo liso, con el mismo tamaño. Es el mismo patrón que el sistema de rifas
+del mismo dueño, y por la misma razón: allá el piso protege que el monto del comprobante siga
+siendo legible, acá que el plato siga siendo reconocible.
+
+#### La recolección: sacar del bucket lo que ya no usa nadie
+
+La primera versión no borraba ninguna foto —por analogía con las tablas de dinero, "la ausencia
+de la policy ES la regla"— y la analogía estaba mal. El plan de Supabase da poco almacenamiento,
+y cambiarle la foto a un producto no puede dejar la anterior ocupando espacio para siempre. Lo
+que se pierde en cada caso tampoco se parece:
+
+| | Qué se pierde |
+|---|---|
+| Una fila de dinero borrada | Una venta que ya no existe en ningún lado |
+| Una foto borrada | Hay que volver a subirla |
+
+**Pero no se borra a ciegas.** El cliente no manda un DELETE porque cambió una foto: pide la
+lista del bucket, le pregunta **al servidor** qué `image_url` existen, y borra lo que no aparece
+en ninguna. Esa vuelta de más es lo que lo hace seguro con el offline: si se borrara la llave
+vieja en el momento del cambio y el UPDATE de la fila se quedara en la cola —o terminara en el
+buzón—, el servidor seguiría apuntando a un objeto que ya no existe y la foto desaparecería en
+**todas** las PC. Preguntando primero, mientras la fila diga la llave vieja, la llave vieja se
+queda.
+
+Y de paso limpia lo que un borrado inmediato nunca vería: la foto que alguien subió y después
+canceló el formulario.
+
+Dos frenos más, los dos por la misma razón —una recolección equivocada borra el menú entero—:
+
+- **Falla cerrada.** Si no se pudo preguntar qué está en uso, no sobra ninguna. No saber no es
+  lo mismo que "no la usa nadie".
+- **Una hora de gracia.** Entre el POST a Storage y el UPDATE de la fila pasan segundos, y en el
+  medio la foto recién subida se vería huérfana.
+
+Corre en el trabajo de cada día (§5.18) y treinta segundos después de que alguien toque una
+foto — ese retraso es para que la cola alcance a subir la fila; si no alcanzó porque no había
+red, la recoge la próxima vez.
 
 ---
 
