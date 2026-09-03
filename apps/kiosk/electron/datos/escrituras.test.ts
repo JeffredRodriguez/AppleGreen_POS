@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { hashDePin } from '@agk/core';
 import { aplicar, escrituraSchema } from './escrituras.js';
 import type { BaseEscribible, Transaccion } from './escrituras.js';
 
@@ -1190,5 +1191,329 @@ describe('cerrar la caja', () => {
       CONTEXTO
     );
     expect(r).toEqual({ ok: false, motivo: 'Esa caja no existe.' });
+  });
+});
+
+/* ==========================================================================
+   LOS EMPLEADOS (README 5.8).
+
+   La unica celda de la matriz de permisos que separa a los dos roles, y la
+   unica pantalla que puede cerrar una puerta por dentro: un negocio sin dueño
+   activo no puede dar de alta a nadie, ni cambiar un PIN, ni reactivar a nadie.
+   ========================================================================== */
+
+const OTRO = '01930000-7777-7000-8000-000000000002';
+const EMPLEADO = { ...CONTEXTO, employeeRole: 'employee' };
+
+/** El hash de verdad no importa acá: lo que se prueba es a quién se compara. */
+const CON_UN_DUENO_MAS = {
+  'SELECT id, pin_hash FROM employees': [
+    { id: CONTEXTO.employeeId, pin_hash: 'pbkdf2-sha256$1$c2Fs$Y2xhdmU=' }
+  ],
+  "SELECT id FROM employees WHERE role = 'owner'": [{ id: CONTEXTO.employeeId }],
+  'SELECT id FROM employees WHERE id': [{ id: OTRO }]
+};
+
+describe('dar de alta', () => {
+  it('escribe el empleado con su hash y activo', async () => {
+    const { db, hecho } = baseFalsa();
+
+    const r = await aplicar(
+      db,
+      { nombre: 'crearEmpleado', id: OTRO, comoSeLlama: '  Marcela  ', rol: 'employee', pin: '123456' },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: true, id: OTRO });
+    const alta = hecho.find((h) => h.sql.startsWith('INSERT INTO employees'));
+    expect(alta?.params[0]).toBe(OTRO);
+    // El nombre se recorta al guardar, como el del cliente en la orden.
+    expect(alta?.params[1]).toBe('Marcela');
+    expect(alta?.params[2]).toBe('employee');
+    expect(alta?.params[4]).toBe(1);
+  });
+
+  /**
+   * EL PIN NO SE GUARDA: SE GUARDA SU HASH.
+   *
+   * Y el hash lleva sus propios parametros adentro (`algoritmo$iteraciones$sal$
+   * clave`), para que subir las iteraciones mañana no invalide los PIN de ayer.
+   */
+  it('lo que se escribe es un hash, nunca el PIN', async () => {
+    const { db, hecho } = baseFalsa();
+    await aplicar(
+      db,
+      { nombre: 'crearEmpleado', id: OTRO, comoSeLlama: 'Marcela', rol: 'employee', pin: '123456' },
+      undefined,
+      CONTEXTO
+    );
+
+    const alta = hecho.find((h) => h.sql.startsWith('INSERT INTO employees'));
+    const guardado = String(alta?.params[3]);
+    expect(guardado).not.toContain('123456');
+    expect(guardado.startsWith('pbkdf2-sha256$')).toBe(true);
+  });
+
+  /**
+   * LOS PIN SON UNICOS ENTRE EMPLEADOS (README 5.8), y la base NO puede
+   * imponerlo: con sal por empleado el mismo PIN da hashes distintos, asi que
+   * un indice unico sobre `pin_hash` no detecta nada. Si dos personas comparten
+   * PIN, `applied_by` apunta a la equivocada — y ese rastro es todo el control
+   * que tiene el negocio.
+   */
+  it('un PIN que ya usa alguien no se acepta', async () => {
+    const hash = await hashDePin('123456');
+    const { db, hecho } = baseFalsa({
+      'SELECT id, pin_hash FROM employees': [{ id: CONTEXTO.employeeId, pin_hash: hash }]
+    });
+
+    const r = await aplicar(
+      db,
+      { nombre: 'crearEmpleado', id: OTRO, comoSeLlama: 'Marcela', rol: 'employee', pin: '123456' },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: false, motivo: 'Ese PIN ya lo usa alguien. Elegí otro.' });
+    expect(inserts(hecho)).toEqual([]);
+  });
+
+  /* No se dice QUIEN lo tiene: la pantalla de login existe justamente para no
+     publicar quien trabaja en el local. */
+  it('el motivo no dice de quien es el PIN', async () => {
+    const hash = await hashDePin('123456');
+    const { db } = baseFalsa({
+      'SELECT id, pin_hash FROM employees': [{ id: CONTEXTO.employeeId, pin_hash: hash }]
+    });
+    const r = await aplicar(
+      db,
+      { nombre: 'crearEmpleado', id: OTRO, comoSeLlama: 'Marcela', rol: 'employee', pin: '123456' },
+      undefined,
+      CONTEXTO
+    );
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.motivo).not.toContain(CONTEXTO.employeeName);
+  });
+
+  it('un PIN que no son seis digitos no cruza', () => {
+    for (const pin of ['12345', '1234567', 'abcdef', '']) {
+      const leido = escrituraSchema.safeParse({
+        nombre: 'crearEmpleado',
+        id: OTRO,
+        comoSeLlama: 'Marcela',
+        rol: 'employee',
+        pin
+      });
+      expect(leido.success).toBe(false);
+    }
+  });
+
+  it('un rol que no existe no cruza', () => {
+    const leido = escrituraSchema.safeParse({
+      nombre: 'crearEmpleado',
+      id: OTRO,
+      comoSeLlama: 'Marcela',
+      rol: 'gerente',
+      pin: '123456'
+    });
+    expect(leido.success).toBe(false);
+  });
+
+  /** La unica celda de la matriz que separa a los dos roles (README 5.8). */
+  it('un empleado no puede dar de alta a nadie', async () => {
+    const { db, hecho } = baseFalsa();
+    const r = await aplicar(
+      db,
+      { nombre: 'crearEmpleado', id: OTRO, comoSeLlama: 'Marcela', rol: 'employee', pin: '123456' },
+      undefined,
+      EMPLEADO
+    );
+
+    expect(r).toEqual({ ok: false, motivo: 'Solo el dueño puede gestionar empleados.' });
+    expect(inserts(hecho)).toEqual([]);
+  });
+});
+
+describe('editar y cambiar el PIN', () => {
+  it('editar toca el nombre y el rol, y NUNCA el hash', async () => {
+    const { db, hecho } = baseFalsa({
+      ...CON_UN_DUENO_MAS,
+      'SELECT name, role FROM employees': [{ name: 'Marce', role: 'employee' }]
+    });
+
+    await aplicar(
+      db,
+      { nombre: 'guardarEmpleado', id: OTRO, comoSeLlama: 'Marcela', rol: 'employee' },
+      undefined,
+      CONTEXTO
+    );
+
+    const update = hecho.find((h) => h.sql.startsWith('UPDATE employees'));
+    expect(update?.sql).toContain('name = ?');
+    expect(update?.sql).not.toContain('pin_hash');
+  });
+
+  it('cambiar el PIN toca una sola columna', async () => {
+    const { db, hecho } = baseFalsa(CON_UN_DUENO_MAS);
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarPin', id: OTRO, pin: '654321' },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: true, id: OTRO });
+    const update = hecho.find((h) => h.sql.startsWith('UPDATE employees SET pin_hash'));
+    expect(update?.sql).toBe('UPDATE employees SET pin_hash = ? WHERE id = ?');
+    expect(String(update?.params[0]).startsWith('pbkdf2-sha256$')).toBe(true);
+  });
+
+  /* Su propio PIN anterior no cuenta como ocupado: ponerse el mismo no es un
+     choque con nadie. */
+  it('repetir su propio PIN no es un choque', async () => {
+    const hash = await hashDePin('654321');
+    const { db } = baseFalsa({
+      'SELECT id, pin_hash FROM employees': [{ id: OTRO, pin_hash: hash }],
+      'SELECT id FROM employees WHERE id': [{ id: OTRO }]
+    });
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarPin', id: OTRO, pin: '654321' },
+      undefined,
+      CONTEXTO
+    );
+    expect(r).toEqual({ ok: true, id: OTRO });
+  });
+
+  it('un empleado no puede cambiarle el PIN a nadie', async () => {
+    const { db, hecho } = baseFalsa(CON_UN_DUENO_MAS);
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarPin', id: OTRO, pin: '654321' },
+      undefined,
+      EMPLEADO
+    );
+
+    expect(r).toEqual({ ok: false, motivo: 'Solo el dueño puede gestionar empleados.' });
+    expect(hecho.filter((h) => h.sql.startsWith('UPDATE'))).toEqual([]);
+  });
+});
+
+describe('desactivar', () => {
+  /** Nadie se borra: borrarlo deja meses de historial sin autor (README 7). */
+  it('no existe ninguna operacion de borrar un empleado', () => {
+    expect(escrituraSchema.safeParse({ nombre: 'eliminarEmpleado', id: OTRO }).success).toBe(
+      false
+    );
+  });
+
+  it('desactivar apaga is_active', async () => {
+    const { db, hecho } = baseFalsa(CON_UN_DUENO_MAS);
+
+    await aplicar(
+      db,
+      { nombre: 'empleadoActivo', id: OTRO, activo: false },
+      undefined,
+      CONTEXTO
+    );
+
+    const update = hecho.find((h) => h.sql.startsWith('UPDATE employees SET is_active'));
+    expect(update?.params).toEqual([0, OTRO]);
+  });
+
+  /**
+   * NADIE SE DESACTIVA A SI MISMO. Hacerlo deja a esa persona adentro de una
+   * sesion que ya no vale, y la unica forma de volver seria que otro dueño la
+   * reactive — que en un negocio de dos personas puede no estar.
+   */
+  it('no te podes desactivar a vos mismo', async () => {
+    const { db, hecho } = baseFalsa(CON_UN_DUENO_MAS);
+
+    const r = await aplicar(
+      db,
+      { nombre: 'empleadoActivo', id: CONTEXTO.employeeId, activo: false },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: false, motivo: 'No te podés desactivar a vos mismo.' });
+    expect(hecho.filter((h) => h.sql.startsWith('UPDATE'))).toEqual([]);
+  });
+
+  /**
+   * Y QUE NO QUEDE EL NEGOCIO SIN NINGUN DUEÑO ACTIVO.
+   *
+   * Es la unica puerta que se puede cerrar por dentro: sin dueño activo nadie
+   * puede dar de alta, cambiar un PIN ni reactivar a nadie, y arreglarlo pide
+   * entrar a la base de datos. El servidor no lo impide —las policies miran el
+   * JWT de quien escribe, no el estado que queda—, asi que lo impide esto.
+   */
+  it('no se puede desactivar al ultimo dueño activo', async () => {
+    const { db, hecho } = baseFalsa({
+      'SELECT id, pin_hash FROM employees': [],
+      "SELECT id FROM employees WHERE role = 'owner'": []
+    });
+
+    const r = await aplicar(
+      db,
+      { nombre: 'empleadoActivo', id: OTRO, activo: false },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: false, motivo: 'Tiene que quedar al menos un dueño activo.' });
+    expect(hecho.filter((h) => h.sql.startsWith('UPDATE'))).toEqual([]);
+  });
+
+  it('tampoco se puede bajar de rol al ultimo dueño', async () => {
+    const { db, hecho } = baseFalsa({
+      'SELECT id, pin_hash FROM employees': [],
+      "SELECT id FROM employees WHERE role = 'owner'": []
+    });
+
+    const r = await aplicar(
+      db,
+      { nombre: 'guardarEmpleado', id: OTRO, comoSeLlama: 'Marcela', rol: 'employee' },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: false, motivo: 'Tiene que quedar al menos un dueño activo.' });
+    expect(hecho.filter((h) => h.sql.startsWith('UPDATE'))).toEqual([]);
+  });
+
+  /* Dejarlo COMO dueño no puede fallar por esta regla, aunque sea el unico. */
+  it('dejar dueño al unico dueño se puede', async () => {
+    const { db } = baseFalsa({
+      'SELECT id, pin_hash FROM employees': [],
+      "SELECT id FROM employees WHERE role = 'owner'": [],
+      'SELECT name, role FROM employees': [{ name: 'Marcela', role: 'owner' }]
+    });
+
+    const r = await aplicar(
+      db,
+      { nombre: 'guardarEmpleado', id: OTRO, comoSeLlama: 'Marcela', rol: 'owner' },
+      undefined,
+      CONTEXTO
+    );
+    expect(r).toEqual({ ok: true, id: OTRO });
+  });
+
+  it('reactivar no pide nada de eso', async () => {
+    const { db, hecho } = baseFalsa();
+    const r = await aplicar(
+      db,
+      { nombre: 'empleadoActivo', id: OTRO, activo: true },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: true, id: OTRO });
+    const update = hecho.find((h) => h.sql.startsWith('UPDATE employees SET is_active'));
+    expect(update?.params).toEqual([1, OTRO]);
   });
 });

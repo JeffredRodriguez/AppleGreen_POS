@@ -864,7 +864,7 @@ Ninguna fase cierra sin sus tests. No es una fase de testing al final: es parte 
 | **F2** | Capa 6 completa, incluidos el cierre diferido y el token vencido, **y el día simulado de `diaSimulado.test.ts` cerrando en cero** |
 | **F3** | Lógica de catálogo, **y `catalogoReal.test.ts` contra dev**: el camino entero —subir, frenar lo inválido, borrar suave, foto de ida y vuelta, y los grupos de variantes con su CHECK de rango— sin carrito, que todavía no existe |
 | **F4** | `carrito` (con el 2x1 calculado), `tablero`, `cola` de impresión, `aTexto`, avanzar y anular; **`anulacionReal.test.ts`** contra dev; **y `ordenDeF4.test.ts`**: la orden con 2x1 y pago dividido, tomada offline, anulada offline, con su PDF generado por Electron de verdad |
-| **F5** | `expected`, adopción de huérfanas, `promotions/apply`, `dateRange`, `grouping`, `series`; E2E n.º 3 y 4. **Ya están** el arqueo (`caja/arqueo.ts`), la lógica de la pantalla (`cash/turno.ts`) y el E2E n.º 3 sin Playwright, en `datos/cajaDeF5.test.ts` |
+| **F5** | `expected`, adopción de huérfanas, `promotions/apply`, `dateRange`, `grouping`, `series`; E2E n.º 3 y 4. **Están todos**: el arqueo (`caja/arqueo.ts`), la lógica de la pantalla (`cash/turno.ts`), el evaluador (37 pruebas), el rango del reporte (`reportes/rango.ts`), la gestión de empleados —PIN único, y que no quede el negocio sin dueño activo— y el E2E n.º 3 sin Playwright, en `datos/cajaDeF5.test.ts` |
 | **F6** | Libreto de resiliencia completo, en la PC real del negocio |
 
 ---

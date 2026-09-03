@@ -30,6 +30,7 @@
 import { z } from 'zod';
 import {
   armarTicket,
+  can,
   canTransition,
   cashMovementPayloadSchema,
   categoriaSchema,
@@ -39,11 +40,13 @@ import {
   columnasDeVariante,
   closeShiftPayloadSchema,
   columnasDePromocion,
+  hashDePin,
   createOrderPayloadSchema,
   denominacionSchema,
   grupoDeVariantesSchema,
   loQueDeberiaHaber,
   openShiftPayloadSchema,
+  pinYaEstaEnUso,
   promocionSchema,
   nuevaOrdenSchema,
   numeroVisible,
@@ -64,7 +67,12 @@ import type {
   TicketDocument,
   Variante
 } from '@agk/core';
-import { cashMovementKindSchema, colonesPositivosSchema, idSchema } from '@agk/core';
+import {
+  cashMovementKindSchema,
+  colonesPositivosSchema,
+  idSchema,
+  roleSchema
+} from '@agk/core';
 
 /**
  * Lo minimo que hace falta de la base, escrito como interfaz propia.
@@ -154,6 +162,48 @@ export const escrituraSchema = z.discriminatedUnion('nombre', [
     nombre: z.literal('promocionActiva'),
     id: idSchema,
     activa: z.boolean()
+  }),
+
+  /* --- Los empleados (README 5.8) ------------------------------------------
+   *
+   * LA UNICA SECCION QUE EL EMPLEADO NO VE, y la unica celda de la matriz de
+   * permisos que separa a los dos roles. Del lado del servidor lo garantizan
+   * dos policies —`empleados_los_agrega_el_dueno` y `..._los_edita_el_dueno`,
+   * las dos con `es_dueno()`—; la pantalla lo repite para que el empleado no
+   * vea un formulario que va a terminar en el buzon.
+   *
+   * EL PIN VIAJA EN CLARO POR EL IPC, y es a proposito: el hash se calcula acá,
+   * en el proceso principal, porque comprobar que no lo use nadie mas necesita
+   * leer TODOS los `pin_hash` — y esos no cruzan al renderer nunca (ver la
+   * consulta de empleados en `consultas.ts`). Es el mismo camino que ya hace el
+   * login. El PIN no se guarda, no se registra y no sale de la maquina.
+   */
+  z.object({
+    nombre: z.literal('crearEmpleado'),
+    id: idSchema,
+    /** Como se llama. Es lo que va a aparecer en `applied_by` de cada rastro. */
+    comoSeLlama: z.string().trim().min(1).max(60),
+    rol: roleSchema,
+    /** Seis digitos, el mismo largo que la edge function y el login. */
+    pin: z.string().regex(/^\d{6}$/, 'el PIN son seis dígitos')
+  }),
+  z.object({
+    nombre: z.literal('guardarEmpleado'),
+    id: idSchema,
+    comoSeLlama: z.string().trim().min(1).max(60),
+    rol: roleSchema
+  }),
+  /** Cambiar el PIN es su propia operacion: toca una columna y ninguna mas. */
+  z.object({
+    nombre: z.literal('cambiarPin'),
+    id: idSchema,
+    pin: z.string().regex(/^\d{6}$/, 'el PIN son seis dígitos')
+  }),
+  /** Un empleado no se borra: se desactiva. Borrarlo deja meses sin autor. */
+  z.object({
+    nombre: z.literal('empleadoActivo'),
+    id: idSchema,
+    activo: z.boolean()
   }),
 
   z.object({
@@ -371,6 +421,26 @@ export async function aplicar(
       return cerrarTurno(db, escritura, contexto, ahora);
     case 'movimientoDeCaja':
       return movimientoDeCaja(db, escritura, ahora);
+    case 'crearEmpleado':
+      if (contexto === undefined) {
+        return { ok: false, motivo: 'No se pudo saber quién está dando el alta.' };
+      }
+      return crearEmpleado(db, escritura, contexto);
+    case 'guardarEmpleado':
+      if (contexto === undefined) {
+        return { ok: false, motivo: 'No se pudo saber quién está editando.' };
+      }
+      return guardarEmpleado(db, escritura, contexto);
+    case 'cambiarPin':
+      if (contexto === undefined) {
+        return { ok: false, motivo: 'No se pudo saber quién cambia el PIN.' };
+      }
+      return cambiarPin(db, escritura.id, escritura.pin, contexto);
+    case 'empleadoActivo':
+      if (contexto === undefined) {
+        return { ok: false, motivo: 'No se pudo saber quién está editando.' };
+      }
+      return prenderEmpleado(db, escritura.id, escritura.activo, contexto);
     case 'guardarPromocion':
       return guardarPromocion(db, escritura.promocion);
     case 'promocionActiva':
@@ -1212,4 +1282,176 @@ async function prenderPromocion(
     await tx.execute('UPDATE promotions SET active = ? WHERE id = ?', [activa ? 1 : 0, id]);
   });
   return { ok: true, id };
+}
+
+/* ==========================================================================
+   LOS EMPLEADOS (README 5.8).
+
+   Van por CRUD normal —`employees` tiene policies de insert y de update— pero
+   las dos exigen `es_dueno()`. La comprobacion de rol se repite acá para que el
+   empleado no llene un formulario que va a terminar en el buzon horas despues.
+   ========================================================================== */
+
+/** Solo el dueño da de alta, edita, desactiva y cambia PIN (README 5.8). */
+function puedeGestionar(contexto: ContextoDeOrden): boolean {
+  return can(contexto.employeeRole, 'manage-employees');
+}
+
+const NO_PUEDE = { ok: false as const, motivo: 'Solo el dueño puede gestionar empleados.' };
+
+/**
+ * EL PIN SE COMPRUEBA CONTRA TODOS LOS HASHES, Y ESO SOLO SE PUEDE HACER ACA.
+ *
+ * La base NO puede imponer que sean unicos: con sal por empleado, el mismo PIN
+ * produce hashes distintos, asi que un indice unico sobre `pin_hash` no detecta
+ * nada. El README 5.8 se lo encarga a Ajustes, y esto es Ajustes cumpliendo.
+ *
+ * Y tiene que ser el proceso principal porque hay que LEER los hashes: el
+ * renderer no los ve nunca (ver la consulta de empleados en `consultas.ts`).
+ *
+ * Se comprueban los de TODOS, activos e inactivos: un PIN repetido con alguien
+ * dado de baja vuelve a ser ambiguo el dia que lo reactiven, y el rastro de esos
+ * meses queda apuntando a dos personas.
+ */
+async function pinLibre(tx: Transaccion, pin: string, exceptoId?: string): Promise<boolean> {
+  const filas = await tx.getAll<{ id: string; pin_hash: string }>(
+    'SELECT id, pin_hash FROM employees'
+  );
+  const ajenos = filas.filter((f) => f.id !== exceptoId).map((f) => f.pin_hash);
+  return !(await pinYaEstaEnUso(pin, ajenos));
+}
+
+async function crearEmpleado(
+  db: BaseEscribible,
+  que: { id: string; comoSeLlama: string; rol: string; pin: string },
+  contexto: ContextoDeOrden
+): Promise<ResultadoEscritura> {
+  if (!puedeGestionar(contexto)) return NO_PUEDE;
+
+  return db.writeTransaction(async (tx) => {
+    const yaEsta = await tx.getAll<{ id: string }>('SELECT id FROM employees WHERE id = ?', [
+      que.id
+    ]);
+    if (yaEsta.length > 0) return { ok: false as const, motivo: 'Ese empleado ya existe.' };
+
+    if (!(await pinLibre(tx, que.pin))) {
+      return {
+        ok: false as const,
+        // Se dice QUE pasa y no QUIEN lo tiene: la pantalla de login existe
+        // justamente para no publicar quien trabaja en el local.
+        motivo: 'Ese PIN ya lo usa alguien. Elegí otro.'
+      };
+    }
+
+    await tx.execute(
+      'INSERT INTO employees (id, name, role, pin_hash, is_active) VALUES (?, ?, ?, ?, ?)',
+      [que.id, que.comoSeLlama.trim(), que.rol, await hashDePin(que.pin), 1]
+    );
+    return { ok: true as const, id: que.id };
+  });
+}
+
+/**
+ * EDITAR NO TOCA EL PIN. Es otra operacion, con su propio boton y su propia
+ * confirmacion: guardar un cambio de nombre no puede reescribir la credencial
+ * de nadie sin querer.
+ */
+async function guardarEmpleado(
+  db: BaseEscribible,
+  que: { id: string; comoSeLlama: string; rol: string },
+  contexto: ContextoDeOrden
+): Promise<ResultadoEscritura> {
+  if (!puedeGestionar(contexto)) return NO_PUEDE;
+
+  return db.writeTransaction(async (tx) => {
+    const sinDueno = await quedariaSinDueno(tx, que.id, que.rol === 'owner');
+    if (sinDueno !== null) return { ok: false as const, motivo: sinDueno };
+
+    await guardar(tx, 'employees', que.id, {
+      name: que.comoSeLlama.trim(),
+      role: que.rol
+    });
+    return { ok: true as const, id: que.id };
+  });
+}
+
+async function cambiarPin(
+  db: BaseEscribible,
+  id: string,
+  pin: string,
+  contexto: ContextoDeOrden
+): Promise<ResultadoEscritura> {
+  if (!puedeGestionar(contexto)) return NO_PUEDE;
+
+  return db.writeTransaction(async (tx) => {
+    const existe = await tx.getAll<{ id: string }>('SELECT id FROM employees WHERE id = ?', [id]);
+    if (existe.length === 0) return { ok: false as const, motivo: 'Ese empleado no existe.' };
+
+    // Su propio PIN anterior no cuenta como ocupado: cambiarlo por el mismo no
+    // es un choque con nadie.
+    if (!(await pinLibre(tx, pin, id))) {
+      return { ok: false as const, motivo: 'Ese PIN ya lo usa alguien. Elegí otro.' };
+    }
+
+    await tx.execute('UPDATE employees SET pin_hash = ? WHERE id = ?', [await hashDePin(pin), id]);
+    return { ok: true as const, id };
+  });
+}
+
+/**
+ * DESACTIVAR, NUNCA BORRAR (README 7): borrar un empleado deja meses de
+ * historial sin autor, y `applied_by` es todo el control que tiene el negocio.
+ */
+async function prenderEmpleado(
+  db: BaseEscribible,
+  id: string,
+  activo: boolean,
+  contexto: ContextoDeOrden
+): Promise<ResultadoEscritura> {
+  if (!puedeGestionar(contexto)) return NO_PUEDE;
+
+  return db.writeTransaction(async (tx) => {
+    if (!activo) {
+      /*
+       * NADIE SE DESACTIVA A SI MISMO. No es una regla de la base: es que
+       * hacerlo deja a esa persona adentro de una sesion que ya no vale, y la
+       * unica forma de volver seria que otro dueño la reactive — que en un
+       * negocio de dos personas puede no estar.
+       */
+      if (id === contexto.employeeId) {
+        return { ok: false as const, motivo: 'No te podés desactivar a vos mismo.' };
+      }
+      const sinDueno = await quedariaSinDueno(tx, id, false);
+      if (sinDueno !== null) return { ok: false as const, motivo: sinDueno };
+    }
+
+    await tx.execute('UPDATE employees SET is_active = ? WHERE id = ?', [activo ? 1 : 0, id]);
+    return { ok: true as const, id };
+  });
+}
+
+/**
+ * QUE NO QUEDE EL NEGOCIO SIN NINGUN DUEÑO ACTIVO.
+ *
+ * Es la unica puerta que se puede cerrar por dentro: sin un dueño activo, nadie
+ * puede dar de alta, cambiar un PIN ni reactivar a nadie — y arreglarlo pide
+ * entrar a la base de datos. El servidor no lo impide (las policies miran el
+ * JWT de quien escribe, no el estado que queda), asi que lo impide esto.
+ *
+ * Devuelve el motivo, o `null` si no hay problema.
+ */
+async function quedariaSinDueno(
+  tx: Transaccion,
+  id: string,
+  seguiriaSiendoDueno: boolean
+): Promise<string | null> {
+  if (seguiriaSiendoDueno) return null;
+
+  const filas = await tx.getAll<{ id: string }>(
+    "SELECT id FROM employees WHERE role = 'owner' AND is_active = 1 AND id != ?",
+    [id]
+  );
+  if (filas.length > 0) return null;
+
+  return 'Tiene que quedar al menos un dueño activo.';
 }

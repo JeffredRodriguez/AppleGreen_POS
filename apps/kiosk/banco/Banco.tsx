@@ -15,6 +15,7 @@ import type { TipoShell } from '../src/app/shells';
 import type { ViewId } from '../src/app/navigation';
 import type { Sesion } from '../src/app/sesion';
 import { Comparacion } from '../src/app/Ajustes';
+import { GestionDeEmpleados } from '../src/app/Empleados';
 import {
   EditorDeCategoria,
   EditorDeProducto,
@@ -547,7 +548,21 @@ export function Banco() {
         >
           {/* En Ajustes se mira la reconciliacion de verdad; en las demas, la
               vista de relleno que prueba que no se dibuja cromo. */}
-          {vista === 'take-order' ? (
+          {vista === 'settings' ? (
+            /* Ajustes de verdad necesita el proceso principal; lo que si se
+               puede mirar acá es la seccion de Empleados, que es la unica
+               celda de la matriz que separa a los dos roles (README 5.8). */
+            <div className="ajustes">
+              <h1>Ajustes</h1>
+              <GestionDeEmpleados
+                empleados={EMPLEADOS_DE_MUESTRA}
+                alCrear={(_n, _r, _p, listo) => listo()}
+                alGuardar={(_i, _n, _r, listo) => listo()}
+                alCambiarPin={(_i, _p, listo) => listo()}
+                alPrender={() => undefined}
+              />
+            </div>
+          ) : vista === 'take-order' ? (
             <Mostrador
               categorias={CATEGORIAS_DE_MUESTRA}
               productos={PRODUCTOS_DE_MUESTRA}

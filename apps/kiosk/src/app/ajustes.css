@@ -147,3 +147,79 @@
   font-size: 13px;
   color: var(--txt-tenue);
 }
+
+/* ============================================================================
+   EMPLEADOS — la única sección que el empleado no ve (README 5.8).
+
+   Se usa dos veces al año: cuando entra alguien y cuando alguien olvida su PIN.
+   Así que no manda la velocidad — manda que no se pueda hacer daño sin querer.
+   ============================================================================ */
+
+.empleados {
+  display: grid;
+  gap: 10px;
+}
+.empleados-titulo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.empleados-titulo h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.empleados-lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+.empleados-lista li {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--bor-sutil);
+  font-size: 14px;
+}
+.empleados-lista li:first-child {
+  border-top: none;
+}
+/* Un inactivo se ve apagado pero se sigue leyendo: su nombre está en meses de
+   historial, y desactivarlo no lo borra de ahí. */
+.empleados-lista li[data-inactivo='si'] .empleados-nombre {
+  color: var(--txt-tenue);
+}
+.empleados-nombre {
+  color: var(--txt-fuerte);
+  overflow-wrap: anywhere;
+}
+
+.empleados-forma {
+  display: grid;
+  gap: 12px;
+  max-width: 26rem;
+}
+.empleados-forma h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.empleados-roles,
+.empleados-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.empleados-acciones {
+  justify-content: end;
+}
+.empleados-ayuda,
+.empleados-vacio {
+  margin: 0;
+  color: var(--txt-tenue);
+  font-size: 12px;
+}

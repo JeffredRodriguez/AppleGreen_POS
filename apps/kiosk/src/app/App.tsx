@@ -177,7 +177,7 @@ export function App() {
               vivir; Productos es F3 y Tomar orden es F4. Las otras cuatro
               siguen siendo relleno con su fase. */}
           {vista === 'settings' ? (
-            <Ajustes />
+            <Ajustes rol={sesion.rol} />
           ) : vista === 'products' ? (
             <Productos ahora={() => new Date(Date.now() - (reloj?.offsetMs ?? 0))} />
           ) : vista === 'take-order' ? (

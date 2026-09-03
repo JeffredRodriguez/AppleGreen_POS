@@ -1624,7 +1624,7 @@ ve (§5.8). Hasta acá los empleados vienen sembrados desde F1.
 > **Salida:** el arqueo de caja cuadra con el reporte de ventas del mismo día de negocio, y un
 > 2x1 configurado por el dueño se aplica solo en Tomar Orden, sin red.
 
-**Caja, el motor de promociones, Reportes y el Tablero ya están.** Abrir contando el cajón, anotar entradas y salidas, y cerrar contra lo que
+**F5 está completa.** Abrir contando el cajón, anotar entradas y salidas, y cerrar contra lo que
 debería haber — con las tres decisiones que salieron de construirla anotadas en §5.6. El
 esqueleto del servidor existía desde F2 (`open_shift`, `add_cash_movement`, `close_shift` y el
 cierre diferido); lo que faltaba era la mitad de arriba, y con ella una consulta que el puente
@@ -1657,7 +1657,24 @@ el mostrador, si la caja está abierta y qué se está vendiendo. **No repite ni
 reusa las mismas consultas que abre cada botón, porque un `SELECT` propio "para el dashboard" es
 cómo el número de arriba termina diciendo algo distinto del de la pantalla de al lado.
 
-Falta de F5: **la gestión de empleados en Ajustes.**
+**La gestión de empleados** cierra la fase, y con ella la única celda de la matriz que separa a
+los dos roles. Tres decisiones que vale escribir:
+
+**El PIN viaja en claro por el IPC y el hash se calcula en el proceso principal.** No es un
+descuido: comprobar que un PIN no lo use nadie más exige leer TODOS los `pin_hash`, y esos no
+cruzan al renderer nunca. Es el mismo camino que ya hace el login. La base no puede imponer esa
+unicidad —con sal por empleado, el mismo PIN da hashes distintos, así que un índice único sobre
+`pin_hash` no detecta nada— y por eso §5.8 se lo encarga a Ajustes; esto es Ajustes cumpliendo.
+
+**Y no se puede cerrar la puerta por dentro.** Sin un dueño activo nadie puede dar de alta,
+cambiar un PIN ni reactivar a nadie, y arreglarlo pide entrar a la base de datos. El servidor no
+lo impide —las policies miran el JWT de quien escribe, no el estado que queda— así que lo impide
+el cliente: no se desactiva ni se baja de rol al último dueño activo, y nadie se desactiva a sí
+mismo.
+
+**El PIN no se muestra nunca, ni el propio.** De un hash no se vuelve. Si alguien lo olvidó, el
+dueño le pone uno nuevo — que además es lo correcto: un PIN que alguien más pudo leer dejó de
+ser de esa persona.
 
 #### Dos pruebas que solo pasaban el día que se escribieron
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Boton, Cifra, Estado, Panel } from '@agk/ui-glass';
-import { formatearColones } from '@agk/core';
+import { can, formatearColones } from '@agk/core';
+import { Empleados } from './Empleados.js';
 import { reconciliarElDia } from './puente.js';
 import type { Informe, ResultadoReconciliacion } from './puente.js';
 import {
@@ -167,7 +168,20 @@ export function Comparacion({ informe }: { informe: Informe }) {
   );
 }
 
-export function Ajustes() {
+export interface AjustesProps {
+  /**
+   * El rol de quien está mirando.
+   *
+   * La sección de Empleados es la ÚNICA celda de la matriz que separa a los dos
+   * roles (README 5.8), y el gating se decide con `can` —nunca con un
+   * `if (rol === 'owner')` suelto—. Es la misma matriz que alimenta las
+   * policies RLS: acá se repite para que el empleado no vea un formulario que
+   * el servidor va a rechazar.
+   */
+  rol: string;
+}
+
+export function Ajustes({ rol }: AjustesProps) {
   const [resultado, setResultado] = useState<ResultadoReconciliacion | undefined>(undefined);
   const [ocupado, setOcupado] = useState(true);
   const [sinPuente, setSinPuente] = useState(false);
@@ -211,6 +225,8 @@ export function Ajustes() {
       </section>
 
       <Impresora />
+
+      {can(rol, 'manage-employees') ? <Empleados /> : null}
     </div>
   );
 }
