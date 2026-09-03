@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { app, ipcMain, shell } from 'electron';
 import type { PrinterPort, TicketDocument } from '@agk/core';
 import { ColaDeImpresion } from './cola.js';
+import { ImpresoraDelSistema, impresorasDelSistema } from './ImpresoraDelSistema.js';
 import { NoopPrinter } from './NoopPrinter.js';
 import { PdfPreviewPrinter, carpetaDeTickets } from './PdfPreviewPrinter.js';
 import { baseLista } from '../sync/replica.js';
@@ -29,7 +30,7 @@ import { baseLista } from '../sync/replica.js';
 
 const ARCHIVO = 'impresora.json';
 
-export const IMPRESORAS = ['ninguna', 'pdf'] as const;
+export const IMPRESORAS = ['sistema', 'ninguna', 'pdf'] as const;
 export type TipoDeImpresora = (typeof IMPRESORAS)[number];
 
 const esTipo = (valor: unknown): valor is TipoDeImpresora =>
@@ -38,10 +39,22 @@ const esTipo = (valor: unknown): valor is TipoDeImpresora =>
 const donde = (): string => join(app.getPath('userData'), ARCHIVO);
 
 /**
- * Por defecto: la vista previa en desarrollo, ninguna en la maquina del
- * negocio. Al reves seria abrir un PDF por cada venta en el mostrador.
+ * POR DEFECTO, LA DEL SISTEMA. Si no hay ninguna, no se imprime.
+ *
+ * Antes el valor por defecto era la vista previa en PDF fuera del instalador, y
+ * eso hacia que en la maquina de desarrollo se abriera un visor de PDF encima
+ * de la pantalla de cobro por cada venta. Peor que no imprimir: tapa el
+ * mostrador y hay que cerrarlo a mano, una ventana por venta.
+ *
+ * `ImpresoraDelSistema` se encarga sola del caso "no hay impresora": su
+ * `isReady` devuelve `false` y la cola espera en vez de fallar. O sea que este
+ * valor por defecto significa exactamente lo que pidio el negocio — imprime si
+ * hay con que, y si no, no molesta.
+ *
+ * La vista previa en PDF sigue existiendo y se elige a mano en Ajustes, que es
+ * lo que el README 5.7 pide: la impresora se elige, nunca se hardcodea.
  */
-const porDefecto = (): TipoDeImpresora => (app.isPackaged ? 'ninguna' : 'pdf');
+const porDefecto = (): TipoDeImpresora => 'sistema';
 
 export function impresoraElegida(): TipoDeImpresora {
   try {
@@ -63,8 +76,18 @@ function guardarLaEleccion(tipo: TipoDeImpresora): void {
   }
 }
 
-const puertoDe = (tipo: TipoDeImpresora): PrinterPort =>
-  tipo === 'pdf' ? new PdfPreviewPrinter(!app.isPackaged) : new NoopPrinter();
+/**
+ * EL PDF NUNCA SE ABRE SOLO.
+ *
+ * `PdfPreviewPrinter` sabe abrirlo y ese flag queda en `false` siempre: el
+ * archivo se guarda, y quien lo quiera ver abre la carpeta desde Ajustes. Abrir
+ * un visor por cada venta es lo que esta pantalla no puede hacer.
+ */
+const puertoDe = (tipo: TipoDeImpresora): PrinterPort => {
+  if (tipo === 'pdf') return new PdfPreviewPrinter(false);
+  if (tipo === 'sistema') return new ImpresoraDelSistema();
+  return new NoopPrinter();
+};
 
 let cola: ColaDeImpresion | null = null;
 
@@ -103,11 +126,17 @@ async function ticketDeLaOrden(ordenId: string): Promise<TicketDocument | null> 
 }
 
 export function abrirElPuenteDeImpresion(): void {
-  ipcMain.handle('impresion:estado', () => ({
+  ipcMain.handle('impresion:estado', async () => ({
     tipo: impresoraElegida(),
     nombre: laCola().impresora,
     esperando: laCola().cuantosEsperan,
-    carpeta: carpetaDeTickets()
+    carpeta: carpetaDeTickets(),
+    /*
+     * QUE IMPRESORAS VE EL SISTEMA, para que Ajustes pueda decir por que no
+     * sale el papel. Sin esto, "Impresora del sistema" elegida y nada saliendo
+     * es indistinguible de un problema de la app.
+     */
+    impresoras: await impresorasDelSistema()
   }));
 
   ipcMain.handle('impresion:elegir', (_evento, tipo: unknown) => {

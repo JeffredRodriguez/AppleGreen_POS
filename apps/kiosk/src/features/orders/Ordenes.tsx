@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Panel } from '@agk/ui-glass';
-import { filaDeOrdenSchema } from '@agk/core';
+import { ordenDelTableroSchema } from '@agk/core';
 import type { OrdenDelTablero, OrderStatus } from '@agk/core';
 import { escribir, reimprimir, useConsulta } from '../../shared/datos/index.js';
 import { TableroDeOrdenes } from './TableroDeOrdenes.js';
@@ -35,7 +35,7 @@ export interface OrdenesProps {
 }
 
 export function Ordenes({ dia }: OrdenesProps) {
-  const ordenes = useConsulta('ordenesDelDia', filaDeOrdenSchema, [dia]);
+  const ordenes = useConsulta('ordenesDelDia', ordenDelTableroSchema, [dia]);
   const [aviso, setAviso] = useState('');
 
   /*

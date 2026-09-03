@@ -44,6 +44,7 @@ import type {
   ResultadoDelCobro,
   VarianteElegida
 } from './carrito.js';
+import { Cobrada } from './Cobrada.js';
 import { Cobro } from './Cobro.js';
 import { Descuento } from './Descuento.js';
 import { EleccionDeVariantes } from './EleccionDeVariantes.js';
@@ -131,7 +132,18 @@ export function Mostrador({
    * `null` significa que todavia se esta armando la orden.
    */
   const [cobrando, setCobrando] = useState<string | null>(null);
-  const [ultima, setUltima] = useState('');
+  /**
+   * LO QUE SE ACABA DE COBRAR, o `null`.
+   *
+   * Mientras no sea nulo, esa pantalla ocupa todo: el número de orden y el
+   * vuelto son lo único que hay que hacer en ese momento, y un mostrador vacío
+   * detrás de una frase chiquita no lo dice.
+   */
+  const [cobrada, setCobrada] = useState<{
+    numero: string | undefined;
+    cliente: string | undefined;
+    vuelto: Colones;
+  } | null>(null);
 
   /*
    * TODO CAMBIO DEL CARRITO PASA POR ACA, y por eso las promos no se pueden
@@ -185,6 +197,17 @@ export function Mostrador({
     );
   };
 
+  if (cobrada !== null) {
+    return (
+      <Cobrada
+        numero={cobrada.numero}
+        cliente={cobrada.cliente}
+        vuelto={cobrada.vuelto}
+        alSeguir={() => setCobrada(null)}
+      />
+    );
+  }
+
   if (cobrando !== null) {
     const cliente = clienteDeLaOrden(carrito);
     return (
@@ -197,9 +220,9 @@ export function Mostrador({
         alConfirmar={async (pagos, vueltoTotal) => {
           const r = await alCobrar(carrito, cobrando, pagos);
           if (r.ok) {
-            // El nombre se lee ANTES de vaciar: el acuse es lo único que queda
-            // en pantalla, y es con lo que se llama la orden.
-            setUltima(acuse(r.numero, vueltoTotal, cliente));
+            // El nombre se lee ANTES de vaciar: la pantalla de cobrada es lo
+            // único que queda, y es con lo que se llama la orden.
+            setCobrada({ numero: r.numero, cliente, vuelto: vueltoTotal });
             setCarrito(carritoVacio());
             setCobrando(null);
           }
@@ -302,7 +325,7 @@ export function Mostrador({
           <div className="orden">
             <header className="orden-encabezado">
               <h2>Orden en curso</h2>
-              {ultima === '' ? null : <span className="orden-ultima">{ultima}</span>}
+
             </header>
 
             {/* PARA COMER AQUÍ O PARA LLEVAR. Se elige antes de agregar nada,
@@ -532,24 +555,6 @@ const comoSeLlamaElMotivo = (reason: string): string => MOTIVOS[reason] ?? reaso
 const nombreDeLaLinea = (carrito: Carrito, lineaId: string): string =>
   carrito.lineas.find((l) => l.id === lineaId)?.nombre ?? 'una línea';
 
-/**
- * EL ACUSE DEL COBRO: a quien llamar, con que numero, y cuanto vuelto darle.
- *
- * Son las tres cosas que hay que hacer inmediatamente despues de cobrar, y las
- * tres se olvidan si la pantalla ya se limpio. Decir "se cobró" y nada mas es
- * lo mismo que no decir nada.
- */
-function acuse(
-  numero: string | undefined,
-  vueltoTotal: Colones,
-  cliente: string | undefined
-): string {
-  const cual = numero === undefined ? 'la orden' : numero;
-  const quien = cliente === undefined ? '' : ` para ${cliente}`;
-  return vueltoTotal === 0
-    ? `Se cobró ${cual}${quien}`
-    : `Se cobró ${cual}${quien} · vuelto ${formatearColones(vueltoTotal)}`;
-}
 
 /**
  * LA FOTO DE UNA LINEA DEL CARRITO.

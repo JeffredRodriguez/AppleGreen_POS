@@ -370,6 +370,27 @@ Fronteras que llevan schema obligatorio:
 
 ---
 
+### La costura entre los dos schemas de la misma fila
+
+El puente valida cada fila **dos veces, en dos procesos**: el main con el schema de la fila —que
+además la transforma al dominio— y el renderer con el schema del dominio. Son dos, y tienen que
+decir lo mismo.
+
+```
+✓ las 18 consultas: lo que sale del main entra en el schema del renderer
+✓ y no falta ninguna en la lista de pares
+```
+
+**Cuando no coinciden no falla nada**, y ese es el problema: el renderer descarta todas las
+filas y la pantalla queda vacía con la base llena. Pasó dos veces —el tablero de órdenes estuvo
+así desde F4, y la caja decía "cerrada" con la caja abierta— y las dos se descubrieron usando la
+app, no en CI.
+
+El tipo de `useConsulta` (`ZodType<T, T>`) impide pasarle un schema que transforme; este test
+cubre la otra mitad, que es que los dos schemas describan la misma forma.
+
+---
+
 ## 7. Capa 5 — Frontera de dependencias
 
 Las reglas del README §3 **se verifican con una herramienta, no con revisión de código.** Una

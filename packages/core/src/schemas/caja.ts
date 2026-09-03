@@ -162,6 +162,31 @@ export interface TurnoDeCaja {
   diferencia: number | null;
 }
 
+/**
+ * EL MISMO TURNO, YA EN DOMINIO — el que valida el renderer.
+ *
+ * Son dos schemas para la misma fila porque el puente la valida dos veces, en
+ * dos procesos: el main con el de la fila (que ademas transforma) y el renderer
+ * con este. Usar alla el de aca descarta todas las filas en silencio y la
+ * pantalla dice "caja cerrada" con la caja abierta. Ver la nota larga en
+ * `tablero.ts`.
+ */
+export const turnoDeCajaSchema: z.ZodType<TurnoDeCaja, TurnoDeCaja> = z.object({
+  id: idSchema,
+  abiertoEn: z.string(),
+  abiertoPor: z.string(),
+  apertura: z.number().int(),
+  desgloseDeApertura: z.array(denominacionSchema),
+  cerradoEn: z.string().nullable(),
+  cerradoPor: z.string().nullable(),
+  contado: z.number().int().nullable(),
+  esperado: z.number().int().nullable(),
+  desgloseDeCierre: z.array(denominacionSchema),
+  ventasEnEfectivo: z.number().int().nullable(),
+  movimientos: z.number().int().nullable(),
+  diferencia: z.number().int().nullable()
+});
+
 export const filaDeTurnoSchema = z
   .object({
     id: idSchema,
@@ -207,6 +232,17 @@ export interface MovimientoDeCaja {
   ordenId: string | null;
   creadoEn: string;
 }
+
+/** El mismo movimiento, ya en dominio. Ver la nota de `turnoDeCajaSchema`. */
+export const movimientoDeCajaSchema: z.ZodType<MovimientoDeCaja, MovimientoDeCaja> = z.object({
+  id: idSchema,
+  turnoId: idSchema,
+  tipo: cashMovementKindSchema,
+  monto: z.number().int(),
+  motivo: z.string(),
+  ordenId: z.string().nullable(),
+  creadoEn: z.string()
+});
 
 export const filaDeMovimientoSchema = z
   .object({

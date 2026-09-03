@@ -3,6 +3,7 @@
 // despues. Por eso vive en shared/ y no adentro de una rebanada.
 export {
   NOMBRES_DE_CONSULTA,
+  UN_NUMERO,
   abrirLosTickets,
   elegirImpresora,
   escribir,

@@ -569,9 +569,11 @@ export function Banco() {
               grupos={GRUPOS_DE_MUESTRA}
               variantes={VARIANTES_DE_MUESTRA}
               promociones={PROMOS_DEL_MOTOR}
-              alCobrar={() =>
-                Promise.resolve({ ok: false, motivo: 'El banco no cobra de verdad.' })
-              }
+              /* EL BANCO SI COBRA. No escribe nada —no hay replica— pero
+                 contesta que si, y eso es lo unico que hace falta para poder
+                 mirar la pantalla de despues de cobrar por su camino real, en
+                 vez de dibujarla suelta con datos inventados. */
+              alCobrar={() => Promise.resolve({ ok: true, numero: 'K1-042' })}
             />
           ) : vista === 'dashboard' ? (
             <Tablero

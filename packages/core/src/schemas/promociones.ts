@@ -29,7 +29,7 @@ export const horaDelDiaSchema = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'la hora va como HH:MM');
 
-const scopeSchema: z.ZodType<Scope> = z.discriminatedUnion('on', [
+const scopeSchema: z.ZodType<Scope, Scope> = z.discriminatedUnion('on', [
   z.object({ on: z.literal('order') }),
   z.object({ on: z.literal('products'), ids: z.array(idSchema).min(1) }),
   z.object({ on: z.literal('categories'), ids: z.array(idSchema).min(1) })
@@ -44,7 +44,14 @@ const scopeSchema: z.ZodType<Scope> = z.discriminatedUnion('on', [
  * teclear sin querer, y ninguna de las dos tiene un significado que valga la
  * pena adivinar.
  */
-export const promotionRuleSchema: z.ZodType<PromotionRule> = z.discriminatedUnion('kind', [
+/*
+ * `ZodType<X, X>` —entrada igual a salida— y no `ZodType<X>` a secas: con la
+ * forma corta, la ENTRADA queda en `unknown`, y eso se contagia a cualquier
+ * schema que lo contenga. Es lo que hace falta para que el candado de
+ * `useConsulta` sirva: ver la nota de `ordenDelTableroSchema`.
+ */
+export const promotionRuleSchema: z.ZodType<PromotionRule, PromotionRule> =
+  z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('buy_x_get_y'),
     productIds: z.array(idSchema).min(1),
@@ -65,8 +72,8 @@ export const promotionRuleSchema: z.ZodType<PromotionRule> = z.discriminatedUnio
     kind: z.literal('combo_price'),
     productIds: z.array(idSchema).min(2),
     price: colonesPositivosSchema
-  })
-]);
+    })
+  ]);
 
 /**
  * QUE SE PUEDE GUARDAR.
@@ -117,6 +124,62 @@ export function diasDeLaSemana(crudo: unknown): number[] {
   if (typeof crudo !== 'string' || crudo.trim() === '') return [];
   const numeros = [...crudo.matchAll(/\d+/g)].map((m) => Number(m[0]));
   return numeros.filter((d) => d >= 0 && d <= 6);
+}
+
+/**
+ * LA MISMA PROMO, YA EN DOMINIO — la que valida el renderer.
+ *
+ * Dos schemas para la misma fila porque el puente la valida dos veces, en dos
+ * procesos. Ver la nota larga de `ordenDelTableroSchema` en `tablero.ts`: con
+ * el schema equivocado, las promos se descartan en silencio y el 2x1 no aplica
+ * nunca — que es la peor forma de fallar, porque el total sale bien.
+ */
+export const promocionDelMotorSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  active: z.boolean(),
+  startsAt: z.string().optional(),
+  endsAt: z.string().optional(),
+  daysOfWeek: z.array(z.int()).optional(),
+  startTime: z.string().optional(),
+  endTime: z.string().optional(),
+  priority: z.number().int(),
+  stackable: z.boolean(),
+  rule: promotionRuleSchema
+});
+
+/**
+ * Lo que sale de ese schema, que NO es exactamente una `Promotion`.
+ *
+ * `exactOptionalPropertyTypes` esta puesto y zod y TypeScript no se ponen de
+ * acuerdo sobre que es una propiedad opcional: para el tipo, `startsAt?: string`
+ * significa "o esta con un string, o no esta"; para zod, `.optional()` produce
+ * `string | undefined`, o sea que TAMBIEN puede estar valiendo `undefined`.
+ */
+export type PromocionQueLlega = z.infer<typeof promocionDelMotorSchema>;
+
+/**
+ * Y la conversion, que borra las claves que llegaron en `undefined`.
+ *
+ * No es ceremonia de tipos: una promo con `startTime: undefined` presente y una
+ * sin la propiedad se comportan igual en el evaluador, pero distinto al
+ * serializarse — `JSON.stringify` conserva la clave — y esa diferencia termina
+ * en la fila que se guarda. Se limpia acá, una vez, en la frontera.
+ */
+export function comoLaComeElMotor(p: PromocionQueLlega): Promotion {
+  return {
+    id: p.id,
+    name: p.name,
+    active: p.active,
+    priority: p.priority,
+    stackable: p.stackable,
+    rule: p.rule,
+    ...(p.startsAt === undefined ? {} : { startsAt: p.startsAt }),
+    ...(p.endsAt === undefined ? {} : { endsAt: p.endsAt }),
+    ...(p.daysOfWeek === undefined ? {} : { daysOfWeek: p.daysOfWeek }),
+    ...(p.startTime === undefined ? {} : { startTime: p.startTime }),
+    ...(p.endTime === undefined ? {} : { endTime: p.endTime })
+  };
 }
 
 const reglaGuardadaSchema = z.union([z.string(), z.record(z.string(), z.unknown())]).transform(

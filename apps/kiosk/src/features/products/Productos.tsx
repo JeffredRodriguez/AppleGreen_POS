@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Boton, Campo, Cifra, Estado, Panel } from '@agk/ui-glass';
 import {
   categoriaSchema,
+  comoLaComeElMotor,
   comoSeEdita,
-  filaDePromocionSchema,
+  promocionDelMotorSchema,
   formatearColones,
   productoSchema,
   uuidV7
@@ -75,7 +76,7 @@ export interface ProductosProps {
 export function Productos({ ahora }: ProductosProps) {
   const categorias = useConsulta('categorias', categoriaSchema);
   const productos = useConsulta('productos', productoSchema);
-  const promociones = useConsulta('promociones', filaDePromocionSchema);
+  const promociones = useConsulta('promociones', promocionDelMotorSchema);
 
   const [editando, setEditando] = useState<Editando>({ que: 'nada' });
   const [aviso, setAviso] = useState('');
@@ -161,7 +162,9 @@ export function Productos({ ahora }: ProductosProps) {
     return (
       <ListaDePromociones
         promociones={
-          promociones.estado === 'listo' ? promociones.filas.map(comoSeEdita) : []
+          promociones.estado === 'listo'
+            ? promociones.filas.map(comoLaComeElMotor).map(comoSeEdita)
+            : []
         }
         productos={todosLosProductos}
         categorias={todasLasCategorias}

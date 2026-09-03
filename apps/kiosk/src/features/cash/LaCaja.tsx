@@ -1,15 +1,13 @@
 import { Panel } from '@agk/ui-glass';
 import {
-  filaDeCuentaSchema,
-  filaDeEmpleadoSchema,
-  filaDeMovimientoSchema,
-  filaDeSumaSchema,
-  filaDeTurnoSchema,
+  empleadoSchema,
+  movimientoDeCajaSchema,
   nombreDelEmpleado,
+  turnoDeCajaSchema,
   uuidV7
 } from '@agk/core';
 import type { Denominacion, Empleado, TurnoDeCaja } from '@agk/core';
-import { escribir, useConsulta } from '../../shared/datos/index.js';
+import { UN_NUMERO, escribir, useConsulta } from '../../shared/datos/index.js';
 import { Caja } from './Caja.js';
 import type { ResultadoDeCaja } from './Caja.js';
 import './caja.css';
@@ -38,10 +36,10 @@ export interface LaCajaProps {
 }
 
 export function LaCaja({ dia }: LaCajaProps) {
-  const turnos = useConsulta('turnoAbierto', filaDeTurnoSchema);
-  const cerrados = useConsulta('turnosCerrados', filaDeTurnoSchema);
-  const empleados = useConsulta('empleados', filaDeEmpleadoSchema);
-  const huerfanas = useConsulta('huerfanasDelDia', filaDeCuentaSchema, [dia]);
+  const turnos = useConsulta('turnoAbierto', turnoDeCajaSchema);
+  const cerrados = useConsulta('turnosCerrados', turnoDeCajaSchema);
+  const empleados = useConsulta('empleados', empleadoSchema);
+  const huerfanas = useConsulta('huerfanasDelDia', UN_NUMERO, [dia]);
 
   if (turnos.estado === 'cargando') {
     return (
@@ -114,7 +112,7 @@ function ConElTurnoAbierto({
   huerfanas: number;
   quien: (id: string) => string;
 }) {
-  const movimientos = useConsulta('movimientosDelTurno', filaDeMovimientoSchema, [turno.id]);
+  const movimientos = useConsulta('movimientosDelTurno', movimientoDeCajaSchema, [turno.id]);
   /*
    * EL DIA VA COMO PARAMETRO junto al turno: la consulta suma también las
    * huérfanas del mismo día de negocio, que son las que `open_shift` adopta del
@@ -122,7 +120,7 @@ function ConElTurnoAbierto({
    * la caja no aparecería acá y quien cuenta el cajón anotaría una diferencia
    * falsa.
    */
-  const efectivo = useConsulta('efectivoDelTurno', filaDeSumaSchema, [turno.id, dia]);
+  const efectivo = useConsulta('efectivoDelTurno', UN_NUMERO, [turno.id, dia]);
 
   return (
     <Caja

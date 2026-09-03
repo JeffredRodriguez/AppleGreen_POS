@@ -32,15 +32,22 @@ export interface DiaDelReporte {
   descuentos: number;
 }
 
-export const filaDeDiaSchema = z
-  .object({
-    dia: businessDaySchema,
-    ordenes: z.number().int(),
-    anuladas: z.number().int(),
-    total: z.number().int(),
-    descuentos: z.number().int()
-  })
-  .transform((f): DiaDelReporte => f);
+/*
+ * SIN `transform`: la fila y el dominio son lo MISMO acá.
+ *
+ * Las cinco agregaciones ya salen del SQL con los nombres del dominio —`AS
+ * dia`, `AS ordenes`— asi que no hay nada que convertir. Y eso importa mas de
+ * lo que parece: el puente valida la misma fila dos veces, una en cada proceso,
+ * y un schema que transforma no sirve para la segunda (ver la nota de
+ * `ordenDelTableroSchema`). Sin transform, uno solo alcanza para las dos.
+ */
+export const filaDeDiaSchema: z.ZodType<DiaDelReporte, DiaDelReporte> = z.object({
+  dia: businessDaySchema,
+  ordenes: z.number().int(),
+  anuladas: z.number().int(),
+  total: z.number().int(),
+  descuentos: z.number().int()
+});
 
 export interface PagoDelReporte {
   metodo: PaymentMethod;
@@ -51,14 +58,12 @@ export interface PagoDelReporte {
   cuantos: number;
 }
 
-export const filaDePagoSchema = z
-  .object({
-    metodo: paymentMethodSchema,
-    total: z.number().int(),
-    anulado: z.number().int(),
-    cuantos: z.number().int()
-  })
-  .transform((f): PagoDelReporte => f);
+export const filaDePagoSchema: z.ZodType<PagoDelReporte, PagoDelReporte> = z.object({
+  metodo: paymentMethodSchema,
+  total: z.number().int(),
+  anulado: z.number().int(),
+  cuantos: z.number().int()
+});
 
 export interface ProductoDelReporte {
   id: string;
@@ -77,14 +82,13 @@ export interface ProductoDelReporte {
   total: number;
 }
 
-export const filaDeProductoVendidoSchema = z
-  .object({
+export const filaDeProductoVendidoSchema: z.ZodType<ProductoDelReporte, ProductoDelReporte> =
+  z.object({
     id: z.string(),
     nombre: z.string(),
     cantidad: z.number().int(),
     total: z.number().int()
-  })
-  .transform((f): ProductoDelReporte => f);
+  });
 
 export interface EmpleadoDelReporte {
   /** El id: el nombre lo resuelve la pantalla con la consulta de empleados. */
@@ -93,13 +97,12 @@ export interface EmpleadoDelReporte {
   total: number;
 }
 
-export const filaDeEmpleadoVendedorSchema = z
-  .object({
+export const filaDeEmpleadoVendedorSchema: z.ZodType<EmpleadoDelReporte, EmpleadoDelReporte> =
+  z.object({
     id: z.string(),
     ordenes: z.number().int(),
     total: z.number().int()
-  })
-  .transform((f): EmpleadoDelReporte => f);
+  });
 
 export interface DescuentoDelReporte {
   motivo: DiscountReason;
@@ -107,13 +110,12 @@ export interface DescuentoDelReporte {
   cuantos: number;
 }
 
-export const filaDeDescuentoSchema = z
-  .object({
+export const filaDeDescuentoSchema: z.ZodType<DescuentoDelReporte, DescuentoDelReporte> =
+  z.object({
     motivo: discountReasonSchema,
     total: z.number().int(),
     cuantos: z.number().int()
-  })
-  .transform((f): DescuentoDelReporte => f);
+  });
 
 /* ==========================================================================
    Y LAS CUENTAS QUE SE HACEN CON ESO.

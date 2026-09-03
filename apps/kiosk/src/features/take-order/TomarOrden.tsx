@@ -1,7 +1,8 @@
 import { Panel } from '@agk/ui-glass';
 import {
   categoriaSchema,
-  filaDePromocionSchema,
+  comoLaComeElMotor,
+  promocionDelMotorSchema,
   grupoDeVariantesSchema,
   productoSchema,
   uuidV7,
@@ -55,7 +56,7 @@ export function TomarOrden({ ahora }: TomarOrdenProps) {
    * `estaVigente`, con la zona horaria del negocio adentro, y escribirla otra
    * vez en el SQL de la consulta serían dos definiciones de lo mismo.
    */
-  const promociones = useConsulta('promociones', filaDePromocionSchema);
+  const promociones = useConsulta('promociones', promocionDelMotorSchema);
 
   if (categorias.estado === 'cargando' || productos.estado === 'cargando') {
     return (
@@ -96,7 +97,9 @@ export function TomarOrden({ ahora }: TomarOrdenProps) {
         /* Si las promos no cargaron se vende SIN ellas, igual que con las
            variantes: cobrar precio de lista es un error que se ve y se
            corrige; frenar la venta por una promo es perderla. */
-        promociones={promociones.estado === 'listo' ? promociones.filas : []}
+        promociones={
+          promociones.estado === 'listo' ? promociones.filas.map(comoLaComeElMotor) : []
+        }
         ahora={ahora}
         alCobrar={(carrito, ordenId, pagos) => cobrar(carrito, ordenId, pagos)}
       />

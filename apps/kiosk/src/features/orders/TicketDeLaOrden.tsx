@@ -1,4 +1,4 @@
-import { filaDeTicketSchema, renglonesDelTicket } from '@agk/core';
+import { ticketGuardadoSchema, renglonesDelTicket } from '@agk/core';
 import type { TicketDocument } from '@agk/core';
 import { useConsulta } from '../../shared/datos/index.js';
 
@@ -21,7 +21,7 @@ export interface TicketDeLaOrdenProps {
 }
 
 export function TicketDeLaOrden({ ordenId }: TicketDeLaOrdenProps) {
-  const filas = useConsulta('ticketDeLaOrden', filaDeTicketSchema, [ordenId]);
+  const filas = useConsulta('ticketDeLaOrden', ticketGuardadoSchema, [ordenId]);
 
   if (filas.estado === 'cargando') return <p className="orden-detalle-vacio">Abriendo…</p>;
   if (filas.estado === 'sin-datos') {

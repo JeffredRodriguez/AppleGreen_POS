@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Boton, Campo, Estado, Panel } from '@agk/ui-glass';
-import { LARGO_PIN, ROLES, esPinCompleto, filaDeEmpleadoSchema, uuidV7 } from '@agk/core';
+import { LARGO_PIN, ROLES, esPinCompleto, empleadoSchema, uuidV7 } from '@agk/core';
 import type { Empleado, Role } from '@agk/core';
 import { escribir, useConsulta } from '../shared/datos/index.js';
 
@@ -40,7 +40,7 @@ type Editando =
  * las pantallas, por la misma razón: poder mirarla en el banco.
  */
 export function Empleados() {
-  const empleados = useConsulta('empleados', filaDeEmpleadoSchema);
+  const empleados = useConsulta('empleados', empleadoSchema);
   const [aviso, setAviso] = useState('');
 
   const hacer = (operacion: unknown, alSalir: () => void): void => {

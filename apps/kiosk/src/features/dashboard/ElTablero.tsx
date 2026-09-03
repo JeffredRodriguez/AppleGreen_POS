@@ -1,17 +1,15 @@
 import { Panel } from '@agk/ui-glass';
 import {
-  filaDeCuentaSchema,
   filaDeDiaSchema,
-  filaDeMovimientoSchema,
-  filaDeOrdenSchema,
   filaDePagoSchema,
   filaDeProductoVendidoSchema,
-  filaDeSumaSchema,
-  filaDeTurnoSchema,
-  loQueDeberiaHaber
+  loQueDeberiaHaber,
+  movimientoDeCajaSchema,
+  ordenDelTableroSchema,
+  turnoDeCajaSchema
 } from '@agk/core';
 import type { DiaDelReporte, OrdenDelTablero, PagoDelReporte, ProductoDelReporte, TurnoDeCaja } from '@agk/core';
-import { useConsulta } from '../../shared/datos/index.js';
+import { UN_NUMERO, useConsulta } from '../../shared/datos/index.js';
 import { Tablero } from './Tablero.js';
 import './pulso.css';
 
@@ -47,9 +45,9 @@ export function ElTablero({ dia, ahora, alIrA }: ElTableroProps) {
   const hoy = useConsulta('ventasPorDia', filaDeDiaSchema, soloHoy);
   const pagos = useConsulta('pagosPorMetodo', filaDePagoSchema, soloHoy);
   const productos = useConsulta('productosVendidos', filaDeProductoVendidoSchema, soloHoy);
-  const ordenes = useConsulta('ordenesDelDia', filaDeOrdenSchema, [dia]);
-  const turnos = useConsulta('turnoAbierto', filaDeTurnoSchema);
-  const huerfanas = useConsulta('huerfanasDelDia', filaDeCuentaSchema, [dia]);
+  const ordenes = useConsulta('ordenesDelDia', ordenDelTableroSchema, [dia]);
+  const turnos = useConsulta('turnoAbierto', turnoDeCajaSchema);
+  const huerfanas = useConsulta('huerfanasDelDia', UN_NUMERO, [dia]);
 
   if (hoy.estado === 'sin-datos') {
     return (
@@ -91,10 +89,10 @@ function ConLaCajaAbierta({
   dia,
   ...resto
 }: Omit<Parameters<typeof Tablero>[0], 'turno' | 'enElCajon'> & { turno: TurnoDeCaja }) {
-  const movimientos = useConsulta('movimientosDelTurno', filaDeMovimientoSchema, [turno.id]);
+  const movimientos = useConsulta('movimientosDelTurno', movimientoDeCajaSchema, [turno.id]);
   /* Con el día como segundo parámetro: la consulta suma también las huérfanas,
      que son las que `open_shift` adopta del lado del servidor (README 5.6). */
-  const efectivo = useConsulta('efectivoDelTurno', filaDeSumaSchema, [turno.id, dia]);
+  const efectivo = useConsulta('efectivoDelTurno', UN_NUMERO, [turno.id, dia]);
 
   const enElCajon = loQueDeberiaHaber(
     turno.apertura,

@@ -1,5 +1,25 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import type { ZodType } from 'zod';
+import {
+  categoriaSchema,
+  empleadoSchema,
+  filaDeDescuentoSchema,
+  filaDeDiaSchema,
+  filaDeEmpleadoVendedorSchema,
+  filaDePagoSchema,
+  filaDeProductoVendidoSchema,
+  grupoDeVariantesSchema,
+  movimientoDeCajaSchema,
+  ordenDelTableroSchema,
+  productoSchema,
+  promocionDelMotorSchema,
+  ticketGuardadoSchema,
+  turnoDeCajaSchema,
+  varianteSchema
+} from '@agk/core';
 import { CONSULTAS, esConsultaConocida, leerFilas, leerParametros } from './consultas.js';
+import type { NombreDeConsulta } from './consultas.js';
 
 const ID = '01930000-5555-7000-8000-000000000001';
 const OTRO = '01930000-5555-7000-8000-000000000002';
@@ -343,5 +363,210 @@ describe('los reportes', () => {
       { metodo: 'cheque', total: 1000, anulado: 0, cuantos: 1 }
     ]);
     expect(buenas).toHaveLength(1);
+  });
+});
+
+/* ==========================================================================
+   LA COSTURA ENTRE LOS DOS SCHEMAS DE LA MISMA FILA.
+
+   El puente valida la MISMA fila dos veces, en dos procesos: el main con el
+   schema de la fila —que ademas transforma al dominio— y el renderer con el
+   schema del dominio. Son dos, y tienen que decir lo mismo.
+
+   Cuando no lo dicen, no falla nada: el renderer descarta TODAS las filas y la
+   pantalla queda vacia con la base llena. Paso dos veces —el tablero de ordenes
+   estuvo asi desde F4, y la caja decia "cerrada" con la caja abierta— y las dos
+   veces se descubrio usando la app, no en CI.
+
+   El tipo de `useConsulta` ya impide pasarle un schema que transforme. Esto
+   cubre la otra mitad: que lo que sale del primero ENTRE en el segundo.
+   ========================================================================== */
+
+describe('lo que sale del main entra en el schema del renderer', () => {
+  const UUID = '01930000-2222-7000-8000-000000000001';
+  const OTRO_UUID = '01930000-2222-7000-8000-000000000002';
+
+  /**
+   * Una fila cruda de ejemplo por consulta, y el schema con el que la pantalla
+   * la vuelve a leer. Si alguna consulta no esta en esta lista, el ultimo test
+   * del bloque lo dice.
+   */
+  const COSTURAS: {
+    consulta: NombreDeConsulta;
+    cruda: Record<string, unknown>;
+    delRenderer: ZodType<unknown, unknown>;
+  }[] = [
+    {
+      consulta: 'categorias',
+      cruda: { id: UUID, name: 'Bebidas', sort_order: 1, is_active: 1, deleted_at: null },
+      delRenderer: categoriaSchema
+    },
+    {
+      consulta: 'productos',
+      cruda: {
+        id: UUID,
+        category_id: OTRO_UUID,
+        name: 'Café',
+        price: 1500,
+        image_url: null,
+        is_available: 1,
+        is_active: 1,
+        deleted_at: null
+      },
+      delRenderer: productoSchema
+    },
+    {
+      consulta: 'gruposDeVariantes',
+      cruda: { id: UUID, product_id: OTRO_UUID, name: 'Tamaño', min: 1, max: 1, deleted_at: null },
+      delRenderer: grupoDeVariantesSchema
+    },
+    {
+      consulta: 'variantes',
+      cruda: { id: UUID, group_id: OTRO_UUID, name: 'Grande', price_delta: 500, deleted_at: null },
+      delRenderer: varianteSchema
+    },
+    {
+      consulta: 'ordenesDelDia',
+      cruda: {
+        id: UUID,
+        device_id: 'K1',
+        seq: 42,
+        order_type: 'dine_in',
+        status: 'pending',
+        customer_name: null,
+        total: 4950,
+        created_at: '2026-09-02T18:30:00.000Z',
+        cancel_reason: null
+      },
+      delRenderer: ordenDelTableroSchema
+    },
+    {
+      consulta: 'ticketDeLaOrden',
+      cruda: { id: UUID, ticket_document: '{}' },
+      delRenderer: ticketGuardadoSchema
+    },
+    {
+      consulta: 'turnoAbierto',
+      cruda: {
+        id: UUID,
+        opened_at: '2026-09-02T12:00:00.000Z',
+        opened_by: OTRO_UUID,
+        opening_amount: 50000,
+        opening_breakdown: '[{"valor":10000,"cantidad":5}]',
+        closed_at: null,
+        closed_by: null,
+        counted_amount: null,
+        expected_amount: null,
+        closing_breakdown: null,
+        cash_sales: null,
+        movements_total: null,
+        difference: null
+      },
+      delRenderer: turnoDeCajaSchema
+    },
+    {
+      consulta: 'turnosCerrados',
+      cruda: {
+        id: UUID,
+        opened_at: '2026-09-02T12:00:00.000Z',
+        opened_by: OTRO_UUID,
+        opening_amount: 50000,
+        opening_breakdown: '[]',
+        closed_at: '2026-09-02T23:00:00.000Z',
+        closed_by: OTRO_UUID,
+        counted_amount: 50400,
+        expected_amount: 52400,
+        closing_breakdown: '[]',
+        cash_sales: 22400,
+        movements_total: -20000,
+        difference: -2000
+      },
+      delRenderer: turnoDeCajaSchema
+    },
+    {
+      consulta: 'movimientosDelTurno',
+      cruda: {
+        id: UUID,
+        shift_id: OTRO_UUID,
+        kind: 'drop',
+        amount: -20000,
+        reason: 'Retiro a la bóveda',
+        order_id: null,
+        created_at: '2026-09-02T17:00:00.000Z'
+      },
+      delRenderer: movimientoDeCajaSchema
+    },
+    { consulta: 'efectivoDelTurno', cruda: { total: 137400 }, delRenderer: z.number().int() },
+    { consulta: 'huerfanasDelDia', cruda: { cuantas: 2 }, delRenderer: z.number().int() },
+    {
+      consulta: 'empleados',
+      cruda: { id: UUID, name: 'Jafet', role: 'owner', is_active: 1, deleted_at: null },
+      delRenderer: empleadoSchema
+    },
+    {
+      consulta: 'promociones',
+      cruda: {
+        id: UUID,
+        name: '2x1 en batidos',
+        active: 1,
+        starts_at: null,
+        ends_at: null,
+        days_of_week: '[2]',
+        start_time: '14:00',
+        end_time: '17:00',
+        priority: 1,
+        stackable: 1,
+        rule: '{"kind":"buy_x_get_y","productIds":["' + OTRO_UUID + '"],"buyQty":2,"freeQty":1}'
+      },
+      delRenderer: promocionDelMotorSchema
+    },
+    {
+      consulta: 'ventasPorDia',
+      cruda: { dia: '2026-09-02', ordenes: 9, anuladas: 1, total: 51800, descuentos: 1500 },
+      delRenderer: filaDeDiaSchema
+    },
+    {
+      consulta: 'pagosPorMetodo',
+      cruda: { metodo: 'cash', total: 402600, anulado: 3800, cuantos: 84 },
+      delRenderer: filaDePagoSchema
+    },
+    {
+      consulta: 'productosVendidos',
+      cruda: { id: UUID, nombre: 'Café', cantidad: 143, total: 214500 },
+      delRenderer: filaDeProductoVendidoSchema
+    },
+    {
+      consulta: 'ventasPorEmpleado',
+      cruda: { id: UUID, ordenes: 84, total: 512300 },
+      delRenderer: filaDeEmpleadoVendedorSchema
+    },
+    {
+      consulta: 'descuentosPorMotivo',
+      cruda: { motivo: '2x1', total: 14800, cuantos: 12 },
+      delRenderer: filaDeDescuentoSchema
+    }
+  ];
+
+  for (const costura of COSTURAS) {
+    it(`'${costura.consulta}' cruza el puente sin perder la fila`, () => {
+      const [delMain] = leerFilas(CONSULTAS[costura.consulta], [costura.cruda]);
+
+      // Primero: el main la acepta. Si no, la muestra de este test esta mal.
+      expect(delMain).toBeDefined();
+
+      // Y despues: el renderer acepta lo que el main mando.
+      const leida = costura.delRenderer.safeParse(delMain);
+      expect(leida.success).toBe(true);
+    });
+  }
+
+  /**
+   * Y QUE NO FALTE NINGUNA. Una consulta nueva sin su renglon acá es
+   * exactamente el caso que no se cubre, y se descubriria usando la app.
+   */
+  it('estan las de la lista cerrada, todas', () => {
+    expect([...new Set(COSTURAS.map((c) => c.consulta))].sort()).toEqual(
+      Object.keys(CONSULTAS).sort()
+    );
   });
 });

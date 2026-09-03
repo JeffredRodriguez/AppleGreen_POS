@@ -34,6 +34,15 @@ export interface Empleado {
   eliminado: boolean;
 }
 
+/** El mismo empleado, ya en dominio. Ver la nota de `ordenDelTableroSchema`. */
+export const empleadoSchema: z.ZodType<Empleado, Empleado> = z.object({
+  id: idSchema,
+  nombre: z.string(),
+  rol: roleSchema,
+  activo: z.boolean(),
+  eliminado: z.boolean()
+});
+
 export const filaDeEmpleadoSchema = z
   .strictObject({
     id: idSchema,

@@ -539,6 +539,16 @@ Cuatro decisiones que se toman ahora, no después:
 - **Cola de impresión con reintento.** Impresora apagada ≠ ticket perdido.
 - **La impresora se elige en Ajustes**, nunca hardcodeada. `NoopPrinter` activo mientras no
   haya ninguna configurada.
+
+  **Aterrizó con un tercer adaptador que el plan no tenía: `ImpresoraDelSistema`.** Manda el
+  ticket a la impresora que haya en la PC con `silent: true` —sin diálogo, sin preguntar— y es
+  el valor por defecto. Su `isReady` contesta "hay impresora", así que sin ninguna instalada la
+  cola espera en vez de fallar: imprime si hay con qué, y si no, no molesta.
+
+  Y **el PDF ya no se abre solo**. Fuera del instalador el valor por defecto era la vista previa
+  con `abrir = true`, o sea un visor de PDF encima de la pantalla de cobro **por cada venta**.
+  Peor que no imprimir: tapa el mostrador y hay que cerrarlo a mano, una ventana por venta. El
+  archivo se sigue guardando; la carpeta se abre desde Ajustes.
 - **El ancho de papel (58/80 mm) es parámetro del `TicketDocument`**, no del adaptador. Se
   decide cuando compren la impresora, sin tocar código de negocio.
 
@@ -1675,6 +1685,33 @@ mismo.
 **El PIN no se muestra nunca, ni el propio.** De un hash no se vuelve. Si alguien lo olvidó, el
 dueño le pone uno nuevo — que además es lo correcto: un PIN que alguien más pudo leer dejó de
 ser de esa persona.
+
+#### El bug que vaciaba pantallas en silencio
+
+Salió de usar la app, no de la suite, y es el peor que ha tenido este puente.
+
+**La misma fila se valida dos veces, en dos procesos, con dos schemas.** El main la lee de
+SQLite y la valida con el schema de la FILA, que además la transforma al dominio: entra
+`{ device_id, seq }` y sale `{ numero }`. Lo que cruza el IPC es esa salida, y el renderer la
+vuelve a validar — porque lo que cruza una frontera se valida (§11).
+
+Pasarle al renderer el schema de la fila parece lo natural y es exactamente lo que no funciona:
+espera `device_id`, recibe `numero`, y **descarta todas las filas**. La pantalla queda vacía, sin
+ningún error visible, con la base llena. El tablero de órdenes estuvo así **desde F4**; la caja
+decía "cerrada" con la caja abierta; y las promos, los empleados y los turnos de F5 nacieron con
+el mismo defecto. Lo que sí funcionaba —el Tablero, los reportes— era lo que por casualidad no
+transformaba nada.
+
+Se cerró en tres capas, porque una sola no alcanza:
+
+1. **El tipo.** `useConsulta` pide `ZodType<T, T>` —entrada igual a salida—, así que un schema
+   con `transform` ya no compila. El compilador señaló los ocho lugares.
+2. **El guardia.** `consultas.test.ts` pasa una fila cruda de ejemplo por el schema del main y
+   comprueba que el del renderer acepta lo que salió, para **las dieciocho** consultas. Un
+   renglón que falte lo dice otro test.
+3. **El síntoma.** Una fila descartada en el renderer ya no se calla: la pantalla dice que los
+   datos no tienen la forma que espera. Del otro lado sigue siendo indulgente a propósito —una
+   fila rota no puede tumbar el catálogo—; acá un descarte es siempre un bug.
 
 #### Dos pruebas que solo pasaban el día que se escribieron
 

@@ -11,6 +11,7 @@
  * `sin-datos` con su motivo, y las pantallas muestran su vacio.
  */
 import { useEffect, useState } from 'react';
+import { z } from 'zod';
 import type { ZodType } from 'zod';
 
 interface PuenteDeDatos {
@@ -65,6 +66,15 @@ export const NOMBRES_DE_CONSULTA = [
 
 export type NombreDeConsulta = (typeof NOMBRES_DE_CONSULTA)[number];
 
+/**
+ * LO QUE DEVUELVE UNA CONSULTA QUE CUENTA O SUMA.
+ *
+ * `SELECT count(*)` y `SELECT sum(...)` devuelven UNA fila con UN numero, y del
+ * otro lado del puente ya viene desenvuelto. Vive acá y no en cada pantalla
+ * porque es una forma del puente, no de ninguna vista.
+ */
+export const UN_NUMERO = z.number().int();
+
 /** El mismo arreglo siempre: uno nuevo por render reiniciaria el efecto. */
 const SIN_PARAMETROS: readonly unknown[] = [];
 
@@ -96,7 +106,30 @@ interface Aviso {
  */
 export function useConsulta<T>(
   nombre: NombreDeConsulta,
-  fila: ZodType<T>,
+  /*
+   * `ZodType<T, T>` —entrada IGUAL a salida— y no `ZodType<T>`, que es el
+   * candado que impide repetir el peor bug que tuvo este puente.
+   *
+   * ────────────────────────────────────────────────────────────────────────
+   * LA MISMA FILA SE VALIDA DOS VECES, EN DOS PROCESOS, CON DOS SCHEMAS.
+   *
+   * El main la lee de SQLite y la valida con el schema de la FILA, que además
+   * la transforma al dominio: `{ device_id, seq }` entra y `{ numero }` sale.
+   * Lo que cruza el IPC es esa salida, y acá se vuelve a validar — porque lo
+   * que cruza una frontera se valida (README 11).
+   *
+   * Pasarle acá el schema de la fila parece lo natural y es exactamente lo que
+   * no funciona: espera `device_id`, recibe `numero`, y descarta TODAS las
+   * filas. La pantalla queda vacía, sin ningún error visible, con un mensaje
+   * en la consola que nadie mira. El tablero de órdenes estuvo así desde F4, y
+   * la caja decía "cerrada" con la caja abierta.
+   *
+   * Un schema con `transform` tiene entrada distinta de la salida, así que ya
+   * no compila. Uno de dominio —o uno de fila que no transforma nada, como los
+   * de los reportes— sí.
+   * ────────────────────────────────────────────────────────────────────────
+   */
+  fila: ZodType<T, T>,
   parametros: readonly unknown[] = SIN_PARAMETROS
 ): Consulta<T> {
   const [consulta, setConsulta] = useState<Consulta<T>>({ estado: 'cargando' });
@@ -120,13 +153,39 @@ export function useConsulta<T>(
 
     let vivo = true;
 
-    const leer = (filas: unknown): T[] =>
-      (Array.isArray(filas) ? filas : []).flatMap((cruda) => {
+    /**
+     * UNA FILA DESCARTADA ACA NO ES UN DATO RARO: ES UN BUG, Y SE VE.
+     *
+     * Del otro lado, `leerFilas` descarta la fila rota y sigue a proposito —un
+     * producto con una columna extraña no puede dejar el catalogo en blanco—.
+     * Acá es al reves: lo que llega ya lo validó el main, asi que si este
+     * schema lo rechaza es que los dos no dicen lo mismo. Y eso, callado,
+     * produce lo peor: una pantalla vacia, sin error, con la base llena.
+     *
+     * Paso dos veces. Se prefiere una pantalla que dice que algo anda mal.
+     */
+    const leer = (filas: unknown): T[] | string => {
+      const crudas = Array.isArray(filas) ? filas : [];
+      const buenas: T[] = [];
+      for (const cruda of crudas) {
         const leida = fila.safeParse(cruda);
-        if (leida.success) return [leida.data];
-        console.error('[datos] el proceso principal mando una fila inesperada', leida.error);
-        return [];
-      });
+        if (!leida.success) {
+          console.error('[datos] el proceso principal mando una fila inesperada', leida.error);
+          return `Los datos de '${nombre}' no tienen la forma que esta pantalla espera.`;
+        }
+        buenas.push(leida.data);
+      }
+      return buenas;
+    };
+
+    const poner = (filas: unknown): void => {
+      const leidas = leer(filas);
+      setConsulta(
+        typeof leidas === 'string'
+          ? { estado: 'sin-datos', motivo: leidas }
+          : { estado: 'listo', filas: leidas }
+      );
+    };
 
     // El oyente se enchufa ANTES de pedir la suscripcion: al reves, un cambio
     // que llegue entre las dos lineas se pierde y la pantalla queda vieja
@@ -138,7 +197,7 @@ export function useConsulta<T>(
       // consulta con distinto argumento —el ticket de dos ordenes— y sin
       // comparar los parametros cada una se quedaria con las filas de la otra.
       if (cual !== nombre || JSON.stringify(suyos ?? []) !== firma) return;
-      setConsulta({ estado: 'listo', filas: leer(filas) });
+      poner(filas);
     });
 
     void p
@@ -156,7 +215,7 @@ export function useConsulta<T>(
           });
           return;
         }
-        setConsulta({ estado: 'listo', filas: leer(r.filas) });
+        poner(r.filas);
       })
       .catch((causa: unknown) => {
         console.error('[datos] no se pudo suscribir a', nombre, causa);
@@ -273,6 +332,8 @@ export interface EstadoDeImpresion {
   nombre: string;
   esperando: number;
   carpeta: string;
+  /** Las que ve el sistema. Vacío significa que no hay ninguna instalada. */
+  impresoras: string[];
 }
 
 /** `undefined` en el navegador: el banco no imprime. */
@@ -285,7 +346,10 @@ export async function estadoDeImpresion(): Promise<EstadoDeImpresion | undefined
       tipo: typeof r.tipo === 'string' ? r.tipo : 'ninguna',
       nombre: typeof r.nombre === 'string' ? r.nombre : 'Sin impresora',
       esperando: typeof r.esperando === 'number' ? r.esperando : 0,
-      carpeta: typeof r.carpeta === 'string' ? r.carpeta : ''
+      carpeta: typeof r.carpeta === 'string' ? r.carpeta : '',
+      impresoras: Array.isArray(r.impresoras)
+        ? r.impresoras.filter((i): i is string => typeof i === 'string')
+        : []
     };
   } catch (causa) {
     console.error('[impresion] no se pudo leer el estado', causa);

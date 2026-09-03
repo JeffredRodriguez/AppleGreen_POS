@@ -168,13 +168,6 @@
   letter-spacing: 0;
   color: var(--txt-fuerte);
 }
-/* El acuse del último cobro. Es un dato —qué se cobró— y no un mensaje de
-   felicitación (regla 7). */
-.orden-ultima {
-  font-size: 13px;
-  color: var(--ok);
-}
-
 /* Cómo se lleva. Dos botones, no un desplegable: son dos, se ven los dos, y
    se cambia con un toque. */
 .orden-tipo {
@@ -683,4 +676,84 @@
   letter-spacing: 0.04em;
   color: var(--txt-tenue);
   padding: 0 6px;
+}
+
+/* ============================================================================
+   COBRADA — lo que queda en pantalla después de cobrar.
+
+   Ocupa la pantalla porque lo que dice es lo único que hay que hacer en ese
+   momento: contar el vuelto y decir el número. Antes era un renglón chiquito
+   arriba de un mostrador vacío.
+   ============================================================================ */
+
+.cobrada {
+  display: grid;
+  place-items: center;
+  min-height: 60vh;
+}
+.cobrada > .panel {
+  width: min(30rem, 100%);
+}
+.cobrada-cuerpo {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  text-align: center;
+  padding: 8px 0;
+}
+.cobrada-hecho {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ok);
+}
+.cobrada-vuelto {
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+}
+.cobrada-etiqueta {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+.cobrada-orden {
+  margin: 0;
+  font-size: 15px;
+  color: var(--txt);
+  overflow-wrap: anywhere;
+}
+
+/* LA CUENTA ATRÁS SE VE VENIR. Una pantalla que desaparece sola mientras
+   alguien la lee es peor que una que se queda: con la barra, se sabe cuánto
+   falta, y el botón de arriba la salta. */
+.cobrada-cuenta {
+  position: relative;
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bor-sutil);
+}
+.cobrada-barra {
+  position: absolute;
+  top: -1px;
+  left: 0;
+  height: 2px;
+  background: var(--acc);
+  border-radius: var(--r-pastilla);
+}
+.cobrada-falta {
+  font-size: 12px;
+  color: var(--txt-tenue);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Con movimiento reducido la barra no se anima: el texto ya dice los segundos,
+   y una franja que se encoge sola es exactamente lo que esa preferencia pide
+   que no pase. */
+@media (prefers-reduced-motion: reduce) {
+  .cobrada-barra {
+    display: none;
+  }
 }

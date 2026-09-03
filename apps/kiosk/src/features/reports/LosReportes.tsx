@@ -4,11 +4,11 @@ import {
   businessDayOf,
   filaDeDescuentoSchema,
   filaDeDiaSchema,
-  filaDeEmpleadoSchema,
+  empleadoSchema,
   filaDeEmpleadoVendedorSchema,
   filaDePagoSchema,
   filaDeProductoVendidoSchema,
-  filaDeTurnoSchema,
+  turnoDeCajaSchema,
   rangoDe
 } from '@agk/core';
 import type { Rango, Recorte, TurnoDeCaja } from '@agk/core';
@@ -58,7 +58,7 @@ export function LosReportes({ dia }: LosReportesProps) {
   const productos = useConsulta('productosVendidos', filaDeProductoVendidoSchema, parametros);
   const vendedores = useConsulta('ventasPorEmpleado', filaDeEmpleadoVendedorSchema, parametros);
   const descuentos = useConsulta('descuentosPorMotivo', filaDeDescuentoSchema, parametros);
-  const empleados = useConsulta('empleados', filaDeEmpleadoSchema);
+  const empleados = useConsulta('empleados', empleadoSchema);
   /*
    * LOS TURNOS NO SE FILTRAN EN SQL, y no es pereza: `cash_shifts` no tiene
    * columna de día de negocio —tiene `opened_at`, un instante— y calcularlo
@@ -66,7 +66,7 @@ export function LosReportes({ dia }: LosReportesProps) {
    * conoce (README 5.5). Se traen los últimos cierres y se filtran acá con
    * `businessDayOf`, la MISMA función que usó el servidor para adjudicarlos.
    */
-  const turnos = useConsulta('turnosCerrados', filaDeTurnoSchema);
+  const turnos = useConsulta('turnosCerrados', turnoDeCajaSchema);
 
   if (dias.estado === 'sin-datos') {
     return (

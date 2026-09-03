@@ -71,6 +71,51 @@ export const filaDeOrdenSchema = z
   );
 
 /**
+ * LA MISMA ORDEN, PERO YA EN DOMINIO.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * POR QUE HAY DOS SCHEMAS PARA LA MISMA FILA, y no es duplicacion.
+ *
+ * El puente valida DOS VECES la misma fila, en dos procesos distintos:
+ *
+ *   main      lee de SQLite y valida con `filaDeOrdenSchema`, que ademas
+ *             TRANSFORMA la fila cruda en el dominio.
+ *   renderer  recibe eso ya transformado y lo vuelve a validar, porque lo que
+ *             cruza un IPC se valida (README 11).
+ *
+ * O sea que el segundo NO puede usar el mismo schema que el primero: el
+ * primero espera `{ device_id, seq }` y lo que llega es `{ numero }`. Usar el
+ * de la fila del otro lado hace que TODAS las filas se descarten en silencio y
+ * la pantalla quede vacia — con un error en la consola que nadie mira.
+ *
+ * Paso de verdad: el tablero de ordenes estuvo vacio desde F4 por esto.
+ * Ahora `useConsulta` exige un schema cuya entrada sea igual a su salida, asi
+ * que pasarle uno con `transform` no compila.
+ * ────────────────────────────────────────────────────────────────────────────
+ */
+export const ordenDelTableroSchema: z.ZodType<OrdenDelTablero, OrdenDelTablero> = z.object({
+  id: idSchema,
+  numero: z.string(),
+  tipo: orderTypeSchema,
+  estado: orderStatusSchema,
+  cliente: z.string().nullable(),
+  total: z.number().int(),
+  creadaEn: z.string(),
+  motivoDeAnulacion: z.string().nullable()
+});
+
+/** Lo que devuelve `ticketDeLaOrden` una vez transformado. */
+export interface TicketGuardado {
+  id: string;
+  ticket: string | null;
+}
+
+export const ticketGuardadoSchema: z.ZodType<TicketGuardado, TicketGuardado> = z.object({
+  id: idSchema,
+  ticket: z.string().nullable()
+});
+
+/**
  * El ticket guardado, como texto.
  *
  * En la replica `ticket_document` es una columna de texto: el schema local de
@@ -80,7 +125,7 @@ export const filaDeOrdenSchema = z
  */
 export const filaDeTicketSchema = z
   .object({ id: idSchema, ticket_document: z.string().nullable() })
-  .transform((f) => ({ id: f.id, ticket: f.ticket_document }));
+  .transform((f): TicketGuardado => ({ id: f.id, ticket: f.ticket_document }));
 
 /* ==========================================================================
    CAMBIAR DE ESTADO.

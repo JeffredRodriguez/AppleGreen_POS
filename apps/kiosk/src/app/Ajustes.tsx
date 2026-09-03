@@ -242,6 +242,12 @@ export function Ajustes({ rol }: AjustesProps) {
  */
 const IMPRESORAS: { valor: string; texto: string; explicacion: string }[] = [
   {
+    valor: 'sistema',
+    texto: 'La que tenga la PC',
+    explicacion:
+      'Imprime solo si hay una impresora instalada, sin preguntar nada. Si no hay, no pasa nada: el ticket queda guardado igual.'
+  },
+  {
     valor: 'ninguna',
     texto: 'Sin impresora',
     explicacion: 'El ticket queda guardado con la orden y se puede reimprimir después.'
@@ -249,7 +255,8 @@ const IMPRESORAS: { valor: string; texto: string; explicacion: string }[] = [
   {
     valor: 'pdf',
     texto: 'Vista previa PDF',
-    explicacion: 'Guarda cada ticket como PDF, del ancho del rollo. Para probar sin la térmica.'
+    explicacion:
+      'Guarda cada ticket como PDF, del ancho del rollo, sin abrir nada. Para probar sin la térmica.'
   }
 ];
 
@@ -310,6 +317,25 @@ function Impresora() {
               </span>
             </label>
           ))}
+
+          {/*
+            QUE IMPRESORAS VE LA PC. Sin esto, "La que tenga la PC" elegida y
+            nada saliendo es indistinguible de un problema de la app — y la
+            respuesta casi siempre es que no hay ninguna instalada.
+          */}
+          {estado === undefined || estado.tipo !== 'sistema' ? null : estado.impresoras.length ===
+            0 ? (
+            <Estado forma="barra" tono="aviso">
+              <span>
+                La PC no tiene ninguna impresora instalada. Los tickets se guardan igual y salen
+                solos cuando se conecte una.
+              </span>
+            </Estado>
+          ) : (
+            <p className="impresora-explicacion">
+              La PC ve: {estado.impresoras.join(', ')}. Se usa la predeterminada.
+            </p>
+          )}
 
           {/* Cuántos esperan: impresora apagada ≠ ticket perdido (README 5.7),
               y esta es la única forma de ver que la cola está haciendo algo. */}

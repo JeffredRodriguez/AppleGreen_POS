@@ -194,17 +194,27 @@ export type {
 // --- Promociones: la mitad que valida (5.16) -------------------------------
 export {
   columnasDePromocion,
+  comoLaComeElMotor,
   comoSeEdita,
   diasDeLaSemana,
   filaDePromocionSchema,
   horaDelDiaSchema,
+  promocionDelMotorSchema,
   promocionSchema,
   promotionRuleSchema
 } from './schemas/promociones.js';
-export type { ColumnasDePromocion, Promocion } from './schemas/promociones.js';
+export type {
+  ColumnasDePromocion,
+  Promocion,
+  PromocionQueLlega
+} from './schemas/promociones.js';
 
 // --- Empleados: el rastro que las pantallas tienen que poder leer (5.8) ----
-export { filaDeEmpleadoSchema, nombreDelEmpleado } from './schemas/empleados.js';
+export {
+  empleadoSchema,
+  filaDeEmpleadoSchema,
+  nombreDelEmpleado
+} from './schemas/empleados.js';
 export type { Empleado } from './schemas/empleados.js';
 
 export {
@@ -214,9 +224,15 @@ export {
   filaDeOrdenSchema,
   filaDeTicketSchema,
   minutosDeEspera,
+  ordenDelTableroSchema,
+  ticketGuardadoSchema,
   totalVendido
 } from './schemas/tablero.js';
-export type { CambioDeEstadoPayload, OrdenDelTablero } from './schemas/tablero.js';
+export type {
+  CambioDeEstadoPayload,
+  OrdenDelTablero,
+  TicketGuardado
+} from './schemas/tablero.js';
 
 export {
   descuentoNuevoSchema,
@@ -251,7 +267,9 @@ export {
   filaDeMovimientoSchema,
   filaDeSumaSchema,
   filaDeTurnoSchema,
-  openShiftPayloadSchema
+  movimientoDeCajaSchema,
+  openShiftPayloadSchema,
+  turnoDeCajaSchema
 } from './schemas/caja.js';
 export type {
   CashMovementPayload,
