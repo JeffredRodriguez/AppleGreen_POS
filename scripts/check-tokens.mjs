@@ -35,7 +35,18 @@ function archivos(dir, ext, acc = []) {
     // 'out' es lo que arma electron-vite: el mismo CSS de siempre, ya
     // empaquetado. Escanearlo marca cada oklch de primitivos como si fuera
     // una violacion, y ademas no es codigo que nadie edite.
-    if (e === 'node_modules' || e === 'dist' || e === 'out' || e === '.git') continue;
+    // 'release' es lo que arma electron-builder: 400 MB de binarios de
+    // Chromium con sus licencias, donde cada '#def' de un HTML de terceros
+    // se leia como un color crudo nuestro. Hoy la salida vive fuera del
+    // repo, pero un build a medias deja restos aca y hay que ignorarlos.
+    if (
+      e === 'node_modules' ||
+      e === 'dist' ||
+      e === 'out' ||
+      e === 'release' ||
+      e === '.git'
+    )
+      continue;
     const p = join(dir, e);
     if (statSync(p).isDirectory()) archivos(p, ext, acc);
     else if (ext.some(x => e.endsWith(x))) acc.push(p);

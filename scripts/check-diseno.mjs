@@ -136,7 +136,18 @@ function recolectar(dir, acc = []) {
     return acc;
   }
   for (const e of entradas) {
-    if (e === 'node_modules' || e === 'dist' || e === 'out' || e === '.git') continue;
+    // 'release' es lo que arma electron-builder: 400 MB de binarios de
+    // Chromium con sus licencias, donde cada '#def' de un HTML de terceros
+    // se leia como un color crudo nuestro. Hoy la salida vive fuera del
+    // repo, pero un build a medias deja restos aca y hay que ignorarlos.
+    if (
+      e === 'node_modules' ||
+      e === 'dist' ||
+      e === 'out' ||
+      e === 'release' ||
+      e === '.git'
+    )
+      continue;
     const p = join(dir, e);
     if (statSync(p).isDirectory()) recolectar(p, acc);
     else if (/[.](css|tsx|ts)$/.test(e)) acc.push(p);

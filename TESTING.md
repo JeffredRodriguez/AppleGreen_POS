@@ -819,6 +819,33 @@ proceso muere sin cerrar el archivo. Después la app reabre la base, comprueba q
 transacción sin confirmar se deshizo entera y que **la cola sobrevivió**, que es lo único que
 importa: son ventas cobradas que solo existen en ese disco.
 
+**Y desde F6 hay un segundo apagón que corre en cada PR**, sin red y sin Supabase:
+`corteDeLuz.test.ts`. Aquel comprueba que la transacción sin confirmar se deshizo; este
+pregunta las otras tres cosas — que el archivo no se corrompió (`PRAGMA integrity_check`), que
+**todo lo que SQLite ya había confirmado sigue ahí**, y que después del corte se puede volver a
+escribir. Esa última importa: la primera venta tras un apagón pasa con un cliente enfrente, y
+que la base abra "para leer" no alcanza.
+
+#### Un test de apagón que no ve una corrupción no prueba nada
+
+La primera versión mataba el proceso **entre** dos transacciones. Pasaba. Y seguía pasando con
+la atomicidad rota a propósito —sacándole el `writeTransaction` al hijo—, o sea que estaba en
+verde sin comprobar nada: matar en el hueco entre dos transacciones es el caso fácil, y ahí la
+base queda entera aunque las escrituras vayan sueltas.
+
+Se arregló haciendo que el hijo avise **desde adentro** de la transacción, con la cabecera
+escrita y sus líneas todavía no, y que el padre mate justo ahí. Con eso, romper la atomicidad
+hace fallar el test — que es la única prueba de que sirve. Es `depcruise:verify` aplicado a la
+durabilidad: la regla se verifica rompiéndola.
+
+La pausa que el hijo mete adentro de la transacción no inventa un escenario. En la vida real
+ese microsegundo existe y el apagón puede caer justo ahí; lo único que hace la pausa es
+volverlo reproducible en vez de dejarlo librado a una carrera.
+
+Lo que ninguno de los dos prueba, y conviene tenerlo escrito: que el disco diga la verdad
+cuando le piden un fsync. `synchronous = FULL` le ordena a SQLite esperar al disco; si el disco
+miente —caché de escritura sin batería—, ninguna línea de código lo arregla. Eso es hardware.
+
 Lo que el guion automático **no** cubre y por eso la tabla sigue arriba: cortar la corriente de
 verdad —con el disco a medio escribir a nivel de hardware—, el wifi intermitente, el disco lleno
 y la actualización sobre una cola pendiente.
@@ -909,6 +936,10 @@ Si algún día hay que recortar, esto es lo que **no** se recorta:
 13. Sin ciclos de dependencia.
 14. Un rechazo permanente va al buzón, nunca al vacío.
 15. Un turno cerrado no cambia de número nunca más.
+16. El instalador lleva adentro la base de datos, y con el ABI de su Electron.
 
-Quince cosas. Cubren todos los fallos que dejarían al dueño con números equivocados o con una
-orden perdida — que son los únicos dos fallos que este negocio no puede tolerar.
+Dieciséis cosas. Las quince primeras cubren todos los fallos que dejarían al dueño con números
+equivocados o con una orden perdida — que son los únicos dos fallos que este negocio no puede
+tolerar. La dieciséis se sumó en F6 por un motivo concreto: las otras quince estaban en verde
+mientras el instalador salía sin la base de datos adentro. Un test que solo mira el código no
+ve lo que el empaquetador dejó afuera.

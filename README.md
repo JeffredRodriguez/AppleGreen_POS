@@ -639,6 +639,35 @@ Mismo patrón que el demo y que `pos-modern-v2`, sin cambios:
 Publicación en GitHub Releases (repo privado), `electron-builder --publish always`. El token
 va en `Token de publicacion.txt`, ignorado por git.
 
+**Son dos tokens distintos y conviene no mezclarlos.** El de ESCRITURA publica el release y
+vive en `GH_TOKEN` en la terminal de quien publica; nunca entra al instalador. El de LECTURA
+lo lleva la app para poder consultar los releases de un repo privado, entra por `UPDATE_TOKEN`
+en tiempo de compilación y queda dentro de `app.asar`. Ese segundo no va en
+`electron-builder.yml` —ahí terminaría en `resources/app-update.yml`, texto plano al lado del
+.exe— y lo hace cumplir un test. Lo que hace aceptable el riesgo es su alcance:
+fine-grained, `Contents: Read`, un solo repo.
+
+`electron-builder.yml` y `updater.ts` dicen dos veces dónde vive el repo, porque `setFeedURL`
+**reemplaza** la configuración del yml en vez de completarla. Cuando las dos copias no
+coinciden no falla nada al armar el instalador: se publica en un repo y la app busca en otro,
+y lo que se ve es "no hay ninguna versión publicada" para siempre sobre un release que existe.
+Las compara `updater.test.ts`.
+
+#### El instalador que arrancaba y no podía vender
+
+`@powersync/node` declara `better-sqlite3` como peer **opcional** y después lo carga igual, en
+runtime y con un import dinámico. Como la app nunca lo puso en sus dependencias, el primer
+instalador salió sin la base de datos adentro: 914 tests en verde, `pnpm build:app` sin una
+queja, y un .exe que abre la ventana y no puede cobrar.
+
+Nada de eso se ve sin empaquetar. En desarrollo `better-sqlite3` está en el `node_modules` de
+la raíz —lo instaló pnpm por la peer— y todo resuelve; lo que decide que entre al paquete es
+que esté declarado en el package.json de la app. Lo afirma `empaquetado.test.ts`, junto con
+las otras dos cosas que solo se descubren empaquetando: que lo nativo tiene que quedar FUERA
+del asar —`dlopen` no carga desde adentro de un archivo empaquetado— y que la salida del build
+no puede vivir en OneDrive, que retiene handles y hace fallar el `rename` final con un EPERM
+que no menciona OneDrive por ningún lado.
+
 ### 5.10 Rendimiento del glass
 
 `backdrop-filter: blur()` es caro en GPU. En una PC de mostrador modesta, veinte tarjetas con
@@ -1739,6 +1768,28 @@ Updater, firma de código, empaquetado NSIS, pruebas de corte de luz.
 > **Salida:** instalable en la PC del negocio, actualizable, y sobreviviendo a un apagón a
 > media orden sin corromper la base.
 
+**El apagón está probado y no a mano** (`apagon.test.ts`): un proceso de verdad escribe
+órdenes contra una réplica de verdad y se lo mata con SIGKILL **desde adentro de una
+transacción**, con la cabecera escrita y sus líneas todavía no. Al reabrir se exige lo mismo
+que el negocio necesita: la base íntegra, todas las órdenes que SQLite había confirmado, y
+ninguna partida por la mitad.
+
+Lo de "desde adentro" no es un detalle. La primera versión mataba el proceso entre dos
+transacciones y pasaba **también con la atomicidad rota a propósito** — o sea que no probaba
+nada. Se arregló haciendo que el hijo avise desde el medio de la transacción; con eso, sacarle
+el `writeTransaction` hace fallar el test, que es la única forma de saber que sirve. Es el
+mismo principio de `depcruise:verify` aplicado a la durabilidad.
+
+Lo que ese test **no** prueba, y conviene tenerlo escrito: que el disco de la PC diga la
+verdad cuando le piden un fsync. `synchronous = FULL` le ordena a SQLite esperar al disco; si
+el disco miente, ninguna línea de código lo arregla. Eso es hardware y se cubre con una UPS.
+
+**La firma de código sigue sin comprarse**, así que Windows SmartScreen advierte una vez por
+instalación ("Editor desconocido" → Más información → Ejecutar de todas formas). No afecta a
+la integridad: el updater verifica el sha512 de cada release, y eso es lo que impide instalar
+un archivo alterado. La firma agrega la identidad del editor, no la integridad del paquete —
+cuando se compre el certificado son tres líneas en `electron-builder.yml` y nada más cambia.
+
 ---
 
 ## 9. Reparto entre tres
@@ -1852,8 +1903,15 @@ pnpm db:new <nombre>        # F1 — nueva migración de Supabase
 pnpm db:push                # F1 — aplicar migraciones
 pnpm db:types               # F1 — regenerar database.types.ts
 pnpm db:check-parity        # verificar paridad Postgres ↔ local (también corre en pnpm test)
+pnpm package:app            # F6 — arma la carpeta sin instalador, para probarla
+pnpm dist                   # F6 — el instalador NSIS, sin publicar
 pnpm release                # F6 — build + publicar en GitHub Releases
 ```
+
+Los tres de F6 escriben en `%LOCALAPPDATA%/AppleGreenKiosk/release/<version>/` y **no** en
+el repo: el proyecto vive dentro de OneDrive, que retiene handles sobre lo que sincroniza y
+hace fallar con EPERM el `rename` con el que electron-builder termina. Además evita
+sincronizar 400 MB de binarios de Electron por cada build.
 
 ---
 
@@ -1916,10 +1974,30 @@ toda una clase de errores de punto flotante.
 | Spike de PowerSync | **Cumplido.** F2 desbloqueada ([`SPIKE.md`](./SPIKE.md)) | A, hecho en F0 |
 | RPC obligatorio para tablas de dinero (§5.11) | **Probado:** el INSERT directo da 403 por RLS | A, hecho en F0 |
 | Sesión offline con token vencido | Mitigación diseñada, sin implementar | A, F2 |
-| Firma de código (certificado OV, ~$200–400/año) | **Decisión del cliente, pendiente** | Preguntar antes de F6 |
+| Firma de código (certificado OV, ~$200–400/año) | **Decisión del cliente, pendiente.** El instalador sale sin firmar y SmartScreen advierte una vez | Cliente |
 | Rendimiento del glass en la PC real | Sin medir. Ya hay app de escritorio con la que medirlo | Todos, F0 |
 | Respaldo con una sola PC | Ver abajo | A, F6 |
 | Impresora: modelo y ancho de papel | Sin comprar | Cliente |
+| **ABI nativo: `better-sqlite3` no tiene prebuild para Electron 44** | **Abierto, y bloquea el instalador.** Ver abajo | A, F6 |
+
+**Sobre el ABI nativo.** `better-sqlite3` se distribuye como binario precompilado, y hay uno
+por cada ABI de Node y de Electron. El proyecto usa **Electron 44 (ABI 149)** y los prebuilds
+de `better-sqlite3` llegan hasta **Electron 42 (ABI 146)**. El instalador se arma igual y
+mete el binario de Node (ABI 137), así que la app instalada arranca, abre la ventana y muere
+al abrir la base:
+
+```
+The module '...better_sqlite3.node' was compiled against a different Node.js version
+using NODE_MODULE_VERSION 137. This version of Node.js requires NODE_MODULE_VERSION 149.
+```
+
+Tres salidas, y ninguna es gratis:
+
+| | Qué cuesta | Qué se gana |
+|---|---|---|
+| **Bajar a Electron 42** | Chromium unos meses más viejo | Build rápido, sin toolchain, en cualquier PC |
+| **Compilar desde fuente** | El workload C++ de Visual Studio (~7 GB) en toda máquina que arme el instalador, y minutos por build | Queda Electron 44 |
+| **Backend `node:sqlite`** | — | Descartada: el propio SDK la declara *"not currently tested and highly unstable"*, y esto es la base de un POS |
 
 **Sobre el respaldo:** Supabase es el respaldo, pero solo de lo que ya sincronizó. Si el
 disco muere con órdenes offline pendientes, esas órdenes solo existen en ese disco. Por eso

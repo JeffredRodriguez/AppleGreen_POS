@@ -39,7 +39,9 @@ function archivos(dir, acc = []) {
   for (const e of entradas) {
     // 'out' es la salida de electron-vite: el CSS del shell, ya empaquetado,
     // se leeria como una vista nombrando clases del cromo.
-    if (e === 'node_modules' || e === 'dist' || e === 'out') continue;
+// 'release' por lo mismo que en check-tokens: un build a medias deja
+    // 400 MB de Chromium adentro del repo, y escanearlos tarda minutos.
+    if (e === 'node_modules' || e === 'dist' || e === 'out' || e === 'release') continue;
     const p = join(dir, e);
     if (statSync(p).isDirectory()) archivos(p, acc);
     else if (/[.](css|tsx|ts)$/.test(e)) acc.push(p);

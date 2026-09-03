@@ -12,6 +12,10 @@ import {
 import { abrirElPuenteDeDatos, cerrarElPuenteDeDatos } from '../datos/puente.js';
 import { abrirElPuenteDeImpresion } from '../printing/puente.js';
 import {
+  abrirElPuenteDeActualizaciones,
+  cerrarElPuenteDeActualizaciones
+} from '../updater.js';
+import {
   abrirElEsquemaDeFotos,
   abrirElPuenteDeFotos,
   declararElEsquemaDeFotos,
@@ -220,6 +224,11 @@ app.whenReady().then(() => {
   abrirElPuenteDeFotos();
   abrirElPuenteDeImpresion();
 
+  // El updater DESPUES de la ventana no: sus canales tienen que existir antes
+  // de que Ajustes pregunte. La primera busqueda si es diferida —15 s— para no
+  // competir con la carga inicial (README 5.9).
+  abrirElPuenteDeActualizaciones();
+
   crearVentana();
 
   // macOS reabre la ventana al hacer clic en el dock. No corremos ahi, pero son
@@ -259,6 +268,7 @@ app.on('before-quit', (evento) => {
   cerrando = true;
   evento.preventDefault();
   cerrarElPuenteDeDatos();
+  cerrarElPuenteDeActualizaciones();
   pararLasFotos();
   void cerrarReplica().finally(() => app.quit());
 });

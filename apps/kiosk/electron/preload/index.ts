@@ -79,5 +79,29 @@ contextBridge.exposeInMainWorld('agk', {
     ipcRenderer.invoke('impresion:elegir', tipo),
   reimprimir: (ordenId: string): Promise<unknown> =>
     ipcRenderer.invoke('impresion:reimprimir', ordenId),
-  abrirLosTickets: (): Promise<unknown> => ipcRenderer.invoke('impresion:abrirCarpeta')
+  abrirLosTickets: (): Promise<unknown> => ipcRenderer.invoke('impresion:abrirCarpeta'),
+
+  /* ------------------------------------------------------------------------
+     LAS ACTUALIZACIONES (README 5.9). Tres verbos y un estado.
+
+     Los tres verbos son PEDIDOS, no ordenes: el main decide si corresponde
+     —no busca si ya hay una bajada, no baja dos veces— y lo unico que la
+     pantalla puede afirmar es lo que diga el estado. Es la misma forma que la
+     impresion: aca no hay ninguna funcion que reciba una URL ni una version.
+     ------------------------------------------------------------------------ */
+  actualizaciones: (): Promise<unknown> => ipcRenderer.invoke('updates:estado'),
+  buscarActualizacion: (): Promise<unknown> => ipcRenderer.invoke('updates:buscar'),
+  descargarActualizacion: (): Promise<unknown> => ipcRenderer.invoke('updates:descargar'),
+  instalarActualizacion: (): Promise<unknown> => ipcRenderer.invoke('updates:instalar'),
+
+  /**
+   * El avance de la descarga llega solo, varias veces por segundo. Devuelve
+   * como dejar de escuchar: sin eso, cada vez que alguien abre Ajustes queda
+   * un oyente mas y el mismo avance se procesa n veces.
+   */
+  alCambiarLaActualizacion: (escuchar: (estado: unknown) => void): (() => void) => {
+    const oyente = (_evento: unknown, estado: unknown): void => escuchar(estado);
+    ipcRenderer.on('updates:estado', oyente);
+    return () => ipcRenderer.off('updates:estado', oyente);
+  }
 });

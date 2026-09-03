@@ -103,7 +103,23 @@ export default defineConfig({
       'process.env.SUPABASE_ANON_KEY': JSON.stringify(entorno['SUPABASE_ANON_KEY'] ?? ''),
       // La instancia de PowerSync. Tampoco es un secreto: sin un JWT valido no
       // entrega un byte, y el JWT sale de auth-pin.
-      'process.env.POWERSYNC_URL': JSON.stringify(entorno['POWERSYNC_URL'] ?? '')
+      'process.env.POWERSYNC_URL': JSON.stringify(entorno['POWERSYNC_URL'] ?? ''),
+      /*
+       * Y este SI es un secreto, aunque chico: el token de LECTURA con el que la
+       * app consulta los releases del repo privado (README 5.9).
+       *
+       * Entra por aca y no por `electron-builder.yml` a proposito: en el yml
+       * terminaria en `resources/app-update.yml`, texto plano dentro de la
+       * carpeta de instalacion. Compilado queda adentro de app.asar, que no es
+       * un escondite serio pero si es mejor que un .yml al lado del .exe. Lo
+       * que hace aceptable el riesgo es el ALCANCE del token —`Contents: Read`
+       * sobre un solo repo—, no lo dificil que sea encontrarlo.
+       *
+       * Vacio en desarrollo: sin instalador no hay nada que actualizar, y la
+       * pantalla lo dice.
+       */
+      'process.env.UPDATE_TOKEN': JSON.stringify(entorno['UPDATE_TOKEN'] ?? ''),
+      'process.env.UPDATER_DEV': JSON.stringify(entorno['UPDATER_DEV'] ?? '')
     },
     build: { lib: { entry: aqui('./electron/main/index.ts') } }
   },

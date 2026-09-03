@@ -67,10 +67,51 @@ const ResultadoReconciliacion = z.discriminatedUnion('ok', [
 export type Informe = z.infer<typeof Informe>;
 export type ResultadoReconciliacion = z.infer<typeof ResultadoReconciliacion>;
 
+/**
+ * LO QUE EL MAIN SABE DE LAS ACTUALIZACIONES (README 5.9).
+ *
+ * Se valida entero aunque llegue varias veces por segundo mientras baja: es lo
+ * mas barato de este puente —un objeto plano de doce campos— y es justo el que
+ * mas veces cruza, o sea el que mas oportunidades tiene de llegar de otra
+ * forma cuando el main cambie.
+ */
+const Actualizaciones = z.object({
+  estado: z.enum([
+    'unsupported',
+    'idle',
+    'checking',
+    'up-to-date',
+    'available',
+    'downloading',
+    'ready',
+    'error'
+  ]),
+  versionActual: z.string(),
+  version: z.string().nullable(),
+  notas: z.string().nullable(),
+  publicadaEn: z.string().nullable(),
+  bytes: z.number().nullable(),
+  porcentaje: z.number(),
+  bajados: z.number(),
+  total: z.number(),
+  bytesPorSegundo: z.number(),
+  motivo: z
+    .enum(['network', 'no_releases', 'unauthorized', 'not_configured', 'unknown'])
+    .nullable(),
+  buscadoEn: z.number().nullable()
+});
+
+export type Actualizaciones = z.infer<typeof Actualizaciones>;
+
 interface Puente {
   version: () => Promise<unknown>;
   reloj: () => Promise<unknown>;
   reconciliar: () => Promise<unknown>;
+  actualizaciones: () => Promise<unknown>;
+  buscarActualizacion: () => Promise<unknown>;
+  descargarActualizacion: () => Promise<unknown>;
+  instalarActualizacion: () => Promise<unknown>;
+  alCambiarLaActualizacion: (escuchar: (estado: unknown) => void) => () => void;
 }
 
 function puente(): Puente | undefined {
@@ -129,4 +170,77 @@ export async function reconciliarElDia(): Promise<ResultadoReconciliacion | unde
     return undefined;
   }
   return leido.data;
+}
+
+/* ==========================================================================
+   LAS ACTUALIZACIONES.
+
+   Cuatro funciones y ni una mas. La pantalla no elige version, ni URL, ni
+   momento: pide, y despues lee el estado. Todo lo que decide —si corresponde
+   buscar, si ya hay algo bajado, cuando se instala— vive en el main.
+   ========================================================================== */
+
+/** El estado ahora mismo, o `undefined` si no hay proceso principal detras. */
+export async function estadoDeLaActualizacion(): Promise<Actualizaciones | undefined> {
+  const p = puente();
+  if (p === undefined || typeof p.actualizaciones !== 'function') return undefined;
+  const leido = Actualizaciones.safeParse(await p.actualizaciones());
+  if (!leido.success) {
+    console.error('[updater] el proceso principal devolvió algo inesperado', leido.error);
+    return undefined;
+  }
+  return leido.data;
+}
+
+/**
+ * Enterarse del avance sin preguntar. Devuelve como dejar de escuchar.
+ *
+ * Una fila que no se puede leer se DESCARTA y no se avisa: acá lo que llega es
+ * el mismo estado otra vez, cinco veces por segundo, y una pantalla que se
+ * rompe por un avance mal formado sería peor que una que se queda con el
+ * anterior. Es la diferencia con `useConsulta`, donde una fila descartada es
+ * una venta que no se ve.
+ */
+export function alCambiarLaActualizacion(
+  escuchar: (estado: Actualizaciones) => void
+): () => void {
+  const p = puente();
+  if (p === undefined || typeof p.alCambiarLaActualizacion !== 'function') return () => undefined;
+  return p.alCambiarLaActualizacion((crudo) => {
+    const leido = Actualizaciones.safeParse(crudo);
+    if (leido.success) escuchar(leido.data);
+    else console.error('[updater] llegó un estado inesperado', leido.error);
+  });
+}
+
+/**
+ * Un verbo del updater, si el main de enfrente lo tiene.
+ *
+ * La comprobación por verbo y no una sola por el puente entero: este archivo
+ * existe porque un renderer nuevo puede quedar hablando con un main viejo, y
+ * ese main viejo tiene `version` —lo que mira `puente()`— y no tiene esto. Un
+ * `?.` sobre una propiedad ausente no alcanza: `p.buscar()` con `buscar`
+ * indefinido es un TypeError, no un undefined.
+ */
+async function pedir(verbo: 'buscarActualizacion' | 'descargarActualizacion' | 'instalarActualizacion'): Promise<void> {
+  const p = puente();
+  if (p === undefined || typeof p[verbo] !== 'function') return;
+  await p[verbo]();
+}
+
+/** Buscar, bajar, instalar. Los tres son pedidos: el main decide. */
+export async function buscarActualizacion(): Promise<void> {
+  await pedir('buscarActualizacion');
+}
+
+export async function descargarActualizacion(): Promise<void> {
+  await pedir('descargarActualizacion');
+}
+
+/**
+ * Cierra la app e instala. NO devuelve nada útil: si funciona, este proceso
+ * deja de existir antes de que la promesa se resuelva.
+ */
+export async function instalarActualizacion(): Promise<void> {
+  await pedir('instalarActualizacion');
 }

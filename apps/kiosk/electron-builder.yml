@@ -1,0 +1,128 @@
+# EL INSTALADOR (README 8, F6).
+#
+# Lo que arma `pnpm release`: un NSIS para Windows que se publica en GitHub
+# Releases y del que la app se actualiza sola (electron/updater.ts).
+
+appId: com.applegreen.kiosk
+productName: Apple Green
+
+# En un workspace pnpm, electron vive en el node_modules de la RAIZ y
+# electron-builder no siempre lo encuentra desde apps/kiosk ("Cannot compute
+# electron version from installed node modules"). Fijar la version evita la
+# adivinanza. Mantener en sync con la devDependency `electron` de la raiz —lo
+# compara `updater.test.ts`, para que no se olvide en la proxima subida.
+electronVersion: 44.1.0
+
+# ──────────────────────────────────────────────────────────────────────────────
+# EL INSTALADOR SE ARMA FUERA DE ONEDRIVE, y no es una preferencia.
+#
+# Este repo vive en `OneDrive\Documentos\...`, y el empaquetador arma la carpeta
+# como `win-unpacked.tmp` y despues la RENOMBRA. OneDrive tiene handles abiertos
+# sobre lo que esta sincronizando, asi que ese rename falla:
+#
+#     EPERM: operation not permitted, rename '...\win-unpacked.tmp' -> '...'
+#
+# Reproducible: falla las dos veces, con la carpeta recien borrada. Y no es solo
+# una molestia de build — dejar 300 MB de binarios de Electron sincronizandose a
+# la nube por cada `pnpm dist` es tambien lo que no hay que hacer.
+#
+# `LOCALAPPDATA` existe en toda PC Windows y OneDrive nunca lo sincroniza.
+# `pnpm release` imprime la ruta final al terminar.
+# ──────────────────────────────────────────────────────────────────────────────
+directories:
+  output: ${env.LOCALAPPDATA}/AppleGreenKiosk/release/${version}
+  buildResources: build
+
+files:
+  - out/**/*
+  - package.json
+
+# ──────────────────────────────────────────────────────────────────────────────
+# LO QUE NO PUEDE VIVIR DENTRO DEL ASAR.
+#
+# `app.asar` es un archivo empaquetado, y el sistema operativo no puede cargar
+# una biblioteca nativa desde adentro: `dlopen` necesita una ruta real en el
+# disco. Dos piezas de esta app son nativas y las dos son la base de datos, o
+# sea lo unico sin lo cual no arranca:
+#
+#   - `better-sqlite3`, que carga su prebuild `.node` desde `prebuilds/`.
+#   - `@powersync/node`, que carga `powersync_x64.dll` como extension de SQLite.
+#
+# Sin estas dos lineas la app empaquetada abre la ventana y muere al primer
+# `new PowerSyncDatabase`, con un error de modulo que no menciona el asar. Es
+# exactamente el fallo que "instalable en la PC del negocio" tiene que cerrar.
+# ──────────────────────────────────────────────────────────────────────────────
+asarUnpack:
+  - '**/node_modules/better-sqlite3/**'
+  - '**/node_modules/@powersync/node/lib/**'
+
+win:
+  # El .ico va HECHO y no convertido al vuelo: el conversor WASM de
+  # electron-builder pide un bloque grande de memoria de una sola vez y en esta
+  # maquina falla ("WebAssembly.Memory(): could not allocate memory"), tirando
+  # abajo el build DESPUES de empaquetar todo. Lo arma `scripts/hacer-icono.mjs`
+  # a partir del mismo `build/icon.png`, y se corre solo cuando cambie la marca.
+  icon: build/icon.ico
+  target:
+    - nsis
+
+nsis:
+  # Con asistente y no de un clic: la PC del negocio se instala una vez, a mano
+  # y mirando, y un instalador que se ejecuta sin decir nada es indistinguible
+  # de algo que no habia que abrir.
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  # Diferencial: al actualizar se baja solo lo que cambio, no el instalador
+  # entero. Con la conexion del local, es la diferencia entre 8 MB y 90 MB.
+  differentialPackage: true
+  createDesktopShortcut: true
+  shortcutName: Apple Green
+
+# SIN FIRMA DE CODIGO POR AHORA.
+#
+# Windows SmartScreen va a advertir la primera vez ("Editor desconocido") y hay
+# que darle a "Mas informacion -> Ejecutar de todas formas". Es feo y es una vez
+# por instalacion, no por arranque.
+#
+# El certificado OV cuesta ~$200-400 al año y es decision del cliente (README
+# 13). Cuando se compre, van tres lineas mas —`certificateFile`,
+# `certificatePassword`, `signingHashAlgorithms`— y nada mas cambia: el updater
+# ya verifica el sha512 de cada release, que es lo que impide que un archivo
+# alterado se instale. La firma agrega la identidad del editor, no la
+# integridad del paquete.
+
+# ──────────────────────────────────────────────────────────────────────────────
+# DONDE SE PUBLICA.
+#
+# El repo es privado, asi que la app necesita un token de LECTURA para consultar
+# los releases. Ese token NO va aca: en un archivo de config terminaria en
+# `resources/app-update.yml`, texto plano dentro de la carpeta de instalacion.
+# La propia doc de electron-builder lo dice del campo `token`: "Never specify it
+# in the configuration files. Only for setFeedURL."
+#
+# Se inyecta en tiempo de compilacion desde el .env y se aplica con `setFeedURL`
+# (electron/updater.ts), asi que queda compilado adentro de app.asar.
+#
+# El GH_TOKEN del entorno es OTRA COSA: es el de ESCRITURA, y solo lo usa quien
+# publica el release desde su terminal. Nunca entra al instalador.
+# ──────────────────────────────────────────────────────────────────────────────
+publish:
+  provider: github
+  owner: ByJafetDG
+  repo: Apple-Green-Kiosk-Prod
+  private: true
+  # El default de electron-builder es `draft`, para obligar a revisar antes de
+  # que el release salga. Aca publica de una: el que arma el instalador es el
+  # mismo que decide publicarlo, y el paso manual en GitHub solo agregaba una
+  # oportunidad de olvidarse. Las notas no se pierden —viajan por `releaseInfo`,
+  # ver abajo—, no por el cuerpo del release.
+  releaseType: release
+
+# EL "QUE CAMBIA" QUE LEE EL EMPLEADO SALE DE ACA.
+#
+# En un repo privado electron-updater NO lee la descripcion del release: baja el
+# asset `latest.yml` y lo parsea. Este archivo es lo que electron-builder mete
+# adentro de ese `latest.yml`. Escribir las notas en la web de GitHub no tiene
+# ningun efecto sobre la app.
+releaseInfo:
+  releaseNotesFile: release-notes.md

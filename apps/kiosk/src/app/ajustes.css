@@ -223,3 +223,84 @@
   color: var(--txt-tenue);
   font-size: 12px;
 }
+
+/* ============================================================================
+   ACTUALIZACIONES (README 5.9).
+
+   Sin cristal propio: va dentro de un Panel, que ya es la frontera de blur de
+   esta pantalla. Una barra de avance con su propio backdrop-filter sería la
+   segunda en reposo, y el presupuesto es una (README 5.10).
+   ============================================================================ */
+
+.actualizacion {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+}
+.actualizacion h2 {
+  font-family: var(--fuente-titulo);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+}
+.actualizacion-titulo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.actualizacion-cuerpo {
+  display: grid;
+  gap: 12px;
+  /* `justify-items: start` para que el botón mida lo que dice y no el ancho
+     del panel: "Descargar" a 720 px de ancho parece el botón de otra cosa. */
+  justify-items: start;
+}
+
+.actualizacion-version {
+  color: var(--txt);
+}
+.actualizacion-version strong {
+  color: var(--txt-fuerte);
+  font-variant-numeric: tabular-nums;
+}
+
+.actualizacion-nota {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+
+/* Las notas del release: texto de otra persona, así que se lee como una cita
+   y no como parte de la interfaz. `pre-wrap` conserva los renglones que el
+   main dejó al aplanar el markdown. */
+.actualizacion-notas {
+  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--txt);
+  padding-left: 12px;
+  border-left: 2px solid var(--bor-sutil);
+}
+
+/* --- La barra de avance ---------------------------------------------------
+   Ancho completo y no un porcentaje del texto: es lo único de la sección que
+   se mira de lejos mientras baja. */
+.actualizacion-avance {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--r-pastilla);
+  background: var(--bor-sutil);
+  overflow: hidden;
+}
+.actualizacion-barra {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pastilla);
+  background: var(--acc);
+  /* La transición existe porque el avance llega a saltos: sin ella la barra
+     da tirones aunque la descarga sea pareja. Corta —120 ms— para que siga
+     leyéndose como progreso y no como animación. */
+  transition: width 120ms linear;
+}

@@ -2,8 +2,16 @@ import { useEffect, useState } from 'react';
 import { Boton, Cifra, Estado, Panel } from '@agk/ui-glass';
 import { can, formatearColones } from '@agk/core';
 import { Empleados } from './Empleados.js';
-import { reconciliarElDia } from './puente.js';
-import type { Informe, ResultadoReconciliacion } from './puente.js';
+import {
+  alCambiarLaActualizacion,
+  buscarActualizacion,
+  descargarActualizacion,
+  estadoDeLaActualizacion,
+  instalarActualizacion,
+  reconciliarElDia
+} from './puente.js';
+import type { Actualizaciones, Informe, ResultadoReconciliacion } from './puente.js';
+import { PORQUE_FALLO, comoVaLaBajada, cuandoSeBusco, enMegas } from './actualizacion.js';
 import {
   abrirLosTickets,
   elegirImpresora,
@@ -226,6 +234,8 @@ export function Ajustes({ rol }: AjustesProps) {
 
       <Impresora />
 
+      <Actualizacion />
+
       {can(rol, 'manage-employees') ? <Empleados /> : null}
     </div>
   );
@@ -357,5 +367,180 @@ function Impresora() {
         </div>
       </Panel>
     </section>
+  );
+}
+
+/* ============================================================================
+   LAS ACTUALIZACIONES (README 5.9).
+
+   Tres botones como mucho, y nunca los tres a la vez: en cada estado hay UNA
+   cosa que hacer. Un panel con "buscar", "descargar" e "instalar" siempre
+   visibles obliga a saber en qué orden van; con uno solo, el orden lo dice la
+   pantalla.
+   ============================================================================ */
+
+/**
+ * La sección sola, sin el puente. Se exporta para el banco: ahí se la puede
+ * mirar en los ocho estados sin tener que publicar un release de verdad — que
+ * es la única otra forma de ver `downloading` y `ready`.
+ */
+export function PanelDeActualizacion({
+  estado,
+  ahora,
+  ocupado = false,
+  alBuscar,
+  alDescargar,
+  alInstalar
+}: {
+  estado: Actualizaciones;
+  /** El reloj, pasado: `cuandoSeBusco` se prueba sin congelar nada. */
+  ahora: number;
+  ocupado?: boolean;
+  alBuscar: () => void;
+  alDescargar: () => void;
+  alInstalar: () => void;
+}) {
+  const buscando = estado.estado === 'checking';
+  const bajando = estado.estado === 'downloading';
+
+  return (
+    <section className="actualizacion">
+      <div className="actualizacion-titulo">
+        <h2>Actualizaciones</h2>
+        {/* Buscar a mano existe porque la búsqueda automática es cada seis
+            horas: quien acaba de recibir "ya está publicada" por teléfono no
+            va a esperar seis horas. */}
+        {estado.estado === 'unsupported' ? null : (
+          <Boton
+            variante="fantasma"
+            onClick={alBuscar}
+            disabled={ocupado || buscando || bajando || estado.estado === 'ready'}
+          >
+            {buscando ? 'Buscando…' : 'Buscar ahora'}
+          </Boton>
+        )}
+      </div>
+
+      <Panel>
+        <div className="actualizacion-cuerpo">
+          {/* La versión instalada, SIEMPRE. Es el primer dato que pide
+              cualquiera que llame por un problema, y la única forma de saber
+              si la actualización de ayer entró. */}
+          <p className="actualizacion-version">
+            Versión instalada <strong>{estado.versionActual}</strong>
+          </p>
+
+          {estado.estado === 'unsupported' ? (
+            <p className="actualizacion-nota">
+              Esta copia corre desde el código, no desde el instalador. Las
+              actualizaciones funcionan en la app instalada.
+            </p>
+          ) : estado.estado === 'error' && estado.motivo !== null ? (
+            <Estado
+              forma="barra"
+              tono={estado.motivo === 'network' ? 'aviso' : 'error'}
+            >
+              <span>{PORQUE_FALLO[estado.motivo]}</span>
+            </Estado>
+          ) : estado.estado === 'up-to-date' ? (
+            <Estado forma="barra" tono="ok">
+              <span>Está al día.</span>
+            </Estado>
+          ) : estado.estado === 'available' ? (
+            <>
+              <Estado forma="barra" tono="neutro">
+                <span>
+                  Hay una versión nueva: {estado.version}
+                  {enMegas(estado.bytes) === '' ? '' : ` · ${enMegas(estado.bytes)}`}
+                </span>
+              </Estado>
+              {estado.notas === null ? null : (
+                /* Texto plano y en un <p>: las notas vienen de GitHub, o sea
+                   de la red, y el main ya les sacó el marcado. Acá no se
+                   vuelve a interpretar nada. */
+                <p className="actualizacion-notas">{estado.notas}</p>
+              )}
+              <Boton variante="acento" peso="principal" onClick={alDescargar}>
+                Descargar
+              </Boton>
+              <p className="actualizacion-nota">
+                Se descarga ahora y se instala cuando cierres la app. No
+                interrumpe una venta.
+              </p>
+            </>
+          ) : bajando ? (
+            <>
+              <div className="actualizacion-avance">
+                <span
+                  className="actualizacion-barra"
+                  style={{ width: `${String(Math.round(estado.porcentaje))}%` }}
+                  aria-hidden="true"
+                />
+              </div>
+              <p className="actualizacion-nota">
+                Bajando — {comoVaLaBajada(estado)}
+              </p>
+            </>
+          ) : estado.estado === 'ready' ? (
+            <>
+              <Estado forma="barra" tono="ok">
+                <span>La versión {estado.version} está lista para instalarse.</span>
+              </Estado>
+              <Boton variante="acento" peso="principal" onClick={alInstalar}>
+                Cerrar la app e instalar
+              </Boton>
+              <p className="actualizacion-nota">
+                O no hagas nada: se instala sola la próxima vez que cierres la
+                app. Nunca en medio de un turno.
+              </p>
+            </>
+          ) : null}
+
+          {estado.estado === 'unsupported' ? null : (
+            <p className="actualizacion-nota">
+              {cuandoSeBusco(estado.buscadoEn, ahora)} Se busca sola cada seis
+              horas.
+            </p>
+          )}
+        </div>
+      </Panel>
+    </section>
+  );
+}
+
+function Actualizacion() {
+  const [estado, setEstado] = useState<Actualizaciones | undefined>(undefined);
+  const [sinPuente, setSinPuente] = useState(false);
+
+  useEffect(() => {
+    void estadoDeLaActualizacion().then((e) => {
+      setSinPuente(e === undefined);
+      setEstado(e);
+    });
+    /* Y después llega solo. El avance de la descarga se emite varias veces por
+       segundo desde el main: preguntarlo con un temporizador desde acá sería
+       una barra que salta o una que va tarde. */
+    return alCambiarLaActualizacion(setEstado);
+  }, []);
+
+  if (sinPuente || estado === undefined) {
+    return (
+      <section className="actualizacion">
+        <h2>Actualizaciones</h2>
+        <Panel>
+          <p>Las actualizaciones necesitan la aplicación de escritorio.</p>
+        </Panel>
+      </section>
+    );
+  }
+
+  return (
+    <PanelDeActualizacion
+      estado={estado}
+      ahora={Date.now()}
+      alBuscar={() => void buscarActualizacion()}
+      alDescargar={() => void descargarActualizacion()}
+      alInstalar={() => void instalarActualizacion()}
+    />
   );
 }
