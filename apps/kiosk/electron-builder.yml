@@ -10,8 +10,26 @@ productName: Apple Green
 # electron-builder no siempre lo encuentra desde apps/kiosk ("Cannot compute
 # electron version from installed node modules"). Fijar la version evita la
 # adivinanza. Mantener en sync con la devDependency `electron` de la raiz —lo
-# compara `updater.test.ts`, para que no se olvide en la proxima subida.
-electronVersion: 44.1.0
+# compara `empaquetado.test.ts`, para que no se olvide en la proxima subida.
+#
+# ──────────────────────────────────────────────────────────────────────────────
+# Y LA VERSION MAYOR NO SE SUBE SIN MIRAR ESTO PRIMERO.
+#
+# `better-sqlite3` se distribuye como binario precompilado, uno por cada ABI de
+# Node y de Electron, y sus prebuilds llegan hasta **Electron 42 (ABI 146)**.
+# Con Electron 44 (ABI 149) el instalador se arma igual y mete el binario de
+# Node, asi que la app instalada arranca, abre la ventana y muere al abrir la
+# base:
+#
+#     The module '...better_sqlite3.node' was compiled against a different
+#     Node.js version using NODE_MODULE_VERSION 137. This version of Node.js
+#     requires NODE_MODULE_VERSION 149.
+#
+# No lo ve ningun test que mire el codigo: hay que empaquetar y arrancar. Antes
+# de subir Electron, comprobar que existe el prebuild del ABI nuevo —o estar
+# dispuesto a compilar desde fuente, que pide el workload C++ de Visual Studio
+# en toda maquina que arme el instalador—.
+electronVersion: 42.11.1
 
 # ──────────────────────────────────────────────────────────────────────────────
 # EL INSTALADOR SE ARMA FUERA DE ONEDRIVE, y no es una preferencia.

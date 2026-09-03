@@ -842,8 +842,20 @@ La pausa que el hijo mete adentro de la transacción no inventa un escenario. En
 ese microsegundo existe y el apagón puede caer justo ahí; lo único que hace la pausa es
 volverlo reproducible en vez de dejarlo librado a una carrera.
 
-Lo que ninguno de los dos prueba, y conviene tenerlo escrito: que el disco diga la verdad
-cuando le piden un fsync. `synchronous = FULL` le ordena a SQLite esperar al disco; si el disco
+#### Y dos guardias que solo existen porque empaquetamos de verdad
+
+`empaquetado.test.ts` y `csp.test.ts` no prueban lógica: prueban que lo que sale del
+empaquetador sea lo que la app necesita. Los dos nacieron de fallos reales encontrados
+arrancando el .exe, con la suite entera en verde — el instalador salía sin `better-sqlite3`
+adentro, y con una CSP que bloqueaba las fotos del catálogo. Ninguno de los dos se ve mirando
+el código, y los dos rompen el negocio entero.
+
+Es la lección que vale más allá de F6: **la corrida de tests prueba el repositorio, no el
+producto.** Todo lo que decide un empaquetador —qué entra, contra qué ABI, qué política rige
+en `file://`— necesita su propio guardia o no está probado.
+
+Lo que ninguno de los dos apagones prueba, y conviene tenerlo escrito: que el disco diga la
+verdad cuando le piden un fsync. `synchronous = FULL` le ordena a SQLite esperar al disco; si el disco
 miente —caché de escritura sin batería—, ninguna línea de código lo arregla. Eso es hardware.
 
 Lo que el guion automático **no** cubre y por eso la tabla sigue arriba: cortar la corriente de
@@ -937,9 +949,10 @@ Si algún día hay que recortar, esto es lo que **no** se recorta:
 14. Un rechazo permanente va al buzón, nunca al vacío.
 15. Un turno cerrado no cambia de número nunca más.
 16. El instalador lleva adentro la base de datos, y con el ABI de su Electron.
+17. La CSP del HTML empaquetado permite lo mismo que la cabecera del main.
 
-Dieciséis cosas. Las quince primeras cubren todos los fallos que dejarían al dueño con números
+Diecisiete cosas. Las quince primeras cubren todos los fallos que dejarían al dueño con números
 equivocados o con una orden perdida — que son los únicos dos fallos que este negocio no puede
-tolerar. La dieciséis se sumó en F6 por un motivo concreto: las otras quince estaban en verde
-mientras el instalador salía sin la base de datos adentro. Un test que solo mira el código no
-ve lo que el empaquetador dejó afuera.
+tolerar. Las dos últimas se sumaron en F6 por el mismo motivo: las otras quince estaban en
+verde mientras el instalador salía sin la base de datos adentro y con el catálogo sin fotos.
+Un test que solo mira el código no ve lo que el empaquetador dejó afuera.

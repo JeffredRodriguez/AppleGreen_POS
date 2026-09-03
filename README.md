@@ -1784,6 +1784,15 @@ Lo que ese test **no** prueba, y conviene tenerlo escrito: que el disco de la PC
 verdad cuando le piden un fsync. `synchronous = FULL` le ordena a SQLite esperar al disco; si
 el disco miente, ninguna línea de código lo arregla. Eso es hardware y se cubre con una UPS.
 
+**El instalable existe y está probado.** `pnpm dist` produce `Apple Green Setup <version>.exe`
+(~106 MB) con su `.blockmap` para el diferencial y el `latest.yml` que lee el updater — sha512,
+tamaño y las notas de `release-notes.md`. El `app-update.yml` que queda instalado lleva
+owner/repo/provider/private **y ningún token**, como debe ser.
+
+Verificado sobre el paquete armado, no sobre el código: que `better-sqlite3` cargue y escriba
+con el Electron del propio paquete (ABI 146), que las dos piezas nativas queden fuera del asar,
+y que la CSP del HTML empaquetado sea la que se espera.
+
 **La firma de código sigue sin comprarse**, así que Windows SmartScreen advierte una vez por
 instalación ("Editor desconocido" → Más información → Ejecutar de todas formas). No afecta a
 la integridad: el updater verifica el sha512 de cada release, y eso es lo que impide instalar
@@ -1978,26 +1987,53 @@ toda una clase de errores de punto flotante.
 | Rendimiento del glass en la PC real | Sin medir. Ya hay app de escritorio con la que medirlo | Todos, F0 |
 | Respaldo con una sola PC | Ver abajo | A, F6 |
 | Impresora: modelo y ancho de papel | Sin comprar | Cliente |
-| **ABI nativo: `better-sqlite3` no tiene prebuild para Electron 44** | **Abierto, y bloquea el instalador.** Ver abajo | A, F6 |
+| **ABI nativo del binario de SQLite** | **Cerrado en F6:** Electron fijado en 42, y `scripts/empaquetar.mjs` pone el binario que toca. Ver abajo | A |
 
-**Sobre el ABI nativo.** `better-sqlite3` se distribuye como binario precompilado, y hay uno
-por cada ABI de Node y de Electron. El proyecto usa **Electron 44 (ABI 149)** y los prebuilds
-de `better-sqlite3` llegan hasta **Electron 42 (ABI 146)**. El instalador se arma igual y
-mete el binario de Node (ABI 137), así que la app instalada arranca, abre la ventana y muere
-al abrir la base:
+**Sobre el ABI nativo, que es lo que decidió la versión de Electron.**
+
+`better-sqlite3` se distribuye como binario precompilado, y hay uno distinto por cada ABI: el
+de Node (137 en Node 24) y el de cada Electron. Son incompatibles entre sí, y los dos se leen
+del mismo archivo — `node_modules/better-sqlite3/build/Release/better_sqlite3.node` —, así que
+no se pueden tener los dos puestos:
+
+- `pnpm test` corre en Node y necesita el de **Node**.
+- El instalador corre en Electron y necesita el de **Electron**.
+
+electron-builder debería encargarse: llama a `@electron/rebuild` y hasta anuncia *"installing
+native dependencies / completed"*. **En este workspace no hace nada**, porque con pnpm el
+módulo vive en el `node_modules` de la raíz y `@electron/rebuild` busca en `apps/kiosk`. No
+encuentra qué reconstruir, no se queja, y el empaquetador copia tranquilo el binario de Node
+adentro del instalador. El resultado es un .exe que arranca, abre la ventana y muere al abrir
+la base — con todos los tests en verde, porque los tests corren en Node.
 
 ```
 The module '...better_sqlite3.node' was compiled against a different Node.js version
-using NODE_MODULE_VERSION 137. This version of Node.js requires NODE_MODULE_VERSION 149.
+using NODE_MODULE_VERSION 137. This version of Node.js requires NODE_MODULE_VERSION 146.
 ```
 
-Tres salidas, y ninguna es gratis:
+**Lo hace `scripts/empaquetar.mjs`**: baja el prebuild de Electron, empaqueta, y en un
+`finally` restaura el de Node. El `finally` es la parte importante — si el build se cae a la
+mitad y el binario queda en la versión de Electron, `pnpm test` empieza a fallar con un error
+que no menciona nada de esto. Los tres comandos de F6 pasan por ahí.
 
-| | Qué cuesta | Qué se gana |
-|---|---|---|
-| **Bajar a Electron 42** | Chromium unos meses más viejo | Build rápido, sin toolchain, en cualquier PC |
-| **Compilar desde fuente** | El workload C++ de Visual Studio (~7 GB) en toda máquina que arme el instalador, y minutos por build | Queda Electron 44 |
-| **Backend `node:sqlite`** | — | Descartada: el propio SDK la declara *"not currently tested and highly unstable"*, y esto es la base de un POS |
+**Y por eso Electron quedó en 42 y no en 44.** Los prebuilds de `better-sqlite3` llegan hasta
+Electron 42 (ABI 146); con Electron 44 (ABI 149) no hay binario que bajar. Las otras dos
+salidas se evaluaron y se descartaron:
+
+| | Por qué no |
+|---|---|
+| **Compilar desde fuente** | Pide el workload C++ de Visual Studio (~7 GB) en **toda** máquina que arme el instalador, y suma minutos a cada build. El día que haya que sacar una corrección urgente, el build no puede depender de eso |
+| **Backend `node:sqlite`** | El propio SDK lo declara *"not currently tested and highly unstable"*. Es la base de datos de un POS |
+
+Antes de subir la versión mayor de Electron: comprobar que existe el prebuild del ABI nuevo.
+Va escrito también en `electron-builder.yml`, al lado de la versión.
+
+**Y una segunda cosa que solo se vio empaquetando: la CSP.** El main pone una política por
+cabecera y el HTML del build lleva otra en un `<meta>`, porque `onHeadersReceived` **no se
+dispara para `file://`** — o sea que en la app instalada manda la meta, y solo la meta. A la
+meta le faltaba `agk-img:`, el esquema propio que sirve las fotos del catálogo: en desarrollo
+se veían todas, y en la app instalada el menú salía entero sin una sola imagen. Las dos
+políticas ahora las compara `csp.test.ts`, incluido lo que la cabecera deja bajo un ternario.
 
 **Sobre el respaldo:** Supabase es el respaldo, pero solo de lo que ya sincronizó. Si el
 disco muere con órdenes offline pendientes, esas órdenes solo existen en ese disco. Por eso

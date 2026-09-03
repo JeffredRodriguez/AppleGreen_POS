@@ -31,7 +31,20 @@ const politicaEnElHtml = (): Plugin => ({
       // su duracion por ahi), y eso lo bloquea style-src sin la excepcion.
       "style-src 'self' 'unsafe-inline'",
       "font-src 'self' data:",
-      "img-src 'self' data:",
+      /*
+       * `agk-img:` es el esquema propio que sirve la carpeta de fotos bajadas
+       * (imagenes/puente.ts), y FALTABA aca.
+       *
+       * No era un olvido inocuo: esta meta es la unica politica que rige en la
+       * app instalada —`onHeadersReceived` no se dispara para `file://`, que es
+       * justo por lo que existe—, asi que el catalogo salia sin ninguna foto en
+       * el unico sitio donde importa. En desarrollo se veian bien, porque ahi
+       * manda la cabecera del main, que si lo tenia.
+       *
+       * Se descubrio leyendo el HTML de adentro del asar. Las dos politicas
+       * ahora las compara `csp.test.ts`.
+       */
+      "img-src 'self' data: agk-img:",
       "connect-src 'self'"
     ].join('; ');
     return html.replace(
