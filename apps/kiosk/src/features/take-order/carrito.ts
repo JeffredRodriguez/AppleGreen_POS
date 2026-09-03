@@ -20,10 +20,12 @@
  * ────────────────────────────────────────────────────────────────────────────
  */
 import {
+  applyPromotions,
   loQueSeAplica,
   maxDiscountFor,
   orderTotals,
   percentDiscountAmount,
+  recortarHasta,
   unitPriceWithVariants,
   uuidV7,
   vuelto
@@ -34,6 +36,8 @@ import type {
   DiscountReason,
   OrderType,
   PaymentMethod,
+  Promotion,
+  PromotionCartLine,
   TotalesDeOrden
 } from '@agk/core';
 
@@ -460,6 +464,110 @@ export const lineasCon2x1 = (carrito: Carrito): LineaDelCarrito[] =>
 
 export function quitarDescuento(carrito: Carrito, descuentoId: string): Carrito {
   return { ...carrito, descuentos: carrito.descuentos.filter((d) => d.id !== descuentoId) };
+}
+
+/* ==========================================================================
+   LAS PROMOCIONES AUTOMATICAS.
+   ========================================================================== */
+
+/**
+ * EL CARRITO CON SUS PROMOS PUESTAS.
+ *
+ * El motor vive en `@agk/core/promotions/apply.ts` y no sabe nada del carrito:
+ * recibe lineas, promos y un instante, y devuelve descuentos resueltos. Esto es
+ * la traduccion entre los dos, y las cuatro decisiones que lleva:
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * 1. SE VUELVE A EVALUAR DESDE CERO, SIEMPRE.
+ *
+ * Los descuentos automaticos que ya estaban se TIRAN antes de evaluar. Sumar
+ * sobre lo anterior es como un 2x1 termina aplicado dos veces cuando alguien
+ * agrega y saca una unidad: el motor es una funcion del carrito, no un
+ * historial de lo que fue pasando.
+ *
+ * 2. LOS DE MANO NO SE TOCAN. Manual y automatico conviven (README 5.16): el
+ * motor propone y el cajero puede sumar un descuento encima. Lo que el motor
+ * borra es lo suyo, reconocible por tener `promotionId`.
+ *
+ * 3. EL ID SE CONSERVA cuando la promo sigue aplicando a la misma linea. Ese id
+ * es la clave de idempotencia de la fila de `order_discounts` (README 5.17), y
+ * regenerarlo en cada toque significaria que un reintento de la cola escribe un
+ * descuento nuevo en vez de reconocer el que ya subio.
+ *
+ * 4. LO QUE LAS PROMOS PUEDEN OCUPAR ES LO QUE SOBRA. El motor recorta al
+ * subtotal, pero no ve los descuentos manuales; sin este segundo recorte, un
+ * carrito con una cortesia del 100% mas un 2x1 le pediria a `orderTotals` un
+ * descuento mayor que el subtotal, y `orderTotals` corta con una excepcion — la
+ * pantalla de cobro se caeria con la orden ya armada.
+ * ────────────────────────────────────────────────────────────────────────────
+ */
+export function conLasPromos(
+  carrito: Carrito,
+  promociones: readonly Promotion[],
+  categoriaDe: (productoId: string) => string,
+  ahora: Date,
+  nuevoId: () => string = uuidV7
+): Carrito {
+  const aMano = carrito.descuentos.filter((d) => d.promotionId === undefined);
+  if (promociones.length === 0) {
+    return aMano.length === carrito.descuentos.length ? carrito : { ...carrito, descuentos: aMano };
+  }
+
+  const lineas: PromotionCartLine[] = carrito.lineas.map((l) => ({
+    id: l.id,
+    productId: l.productoId,
+    categoryId: categoriaDe(l.productoId),
+    qty: l.cantidad,
+    unitPriceWithVariants: precioDeUnaUnidad(l)
+  }));
+
+  const subtotal = lineas.reduce((s, l) => s + l.qty * l.unitPriceWithVariants, 0);
+  const yaDescontado = aMano.reduce((s, d) => s + d.amount, 0);
+
+  const resueltos = recortarHasta(
+    applyPromotions(lineas, promociones, ahora),
+    maxDiscountFor(subtotal, yaDescontado)
+  );
+
+  // El id que YA tenia cada par (promo, linea), para no regenerarlo.
+  const clave = (promotionId: string, lineaId?: string): string =>
+    `${promotionId}|${lineaId ?? ''}`;
+  const yaEstaban = new Map(
+    carrito.descuentos
+      .filter((d) => d.promotionId !== undefined)
+      .map((d) => [clave(d.promotionId as string, d.lineaId), d.id])
+  );
+
+  const automaticos: DescuentoDelCarrito[] = resueltos.map((r) => ({
+    id: yaEstaban.get(clave(r.promotionId, r.orderItemId)) ?? nuevoId(),
+    kind: r.kind,
+    value: r.value,
+    reason: r.reason,
+    amount: r.amount,
+    promotionId: r.promotionId,
+    ...(r.orderItemId === undefined ? {} : { lineaId: r.orderItemId })
+  }));
+
+  return { ...carrito, descuentos: [...aMano, ...automaticos] };
+}
+
+/** Si un descuento lo puso el motor y no una persona. */
+export const esAutomatico = (d: DescuentoDelCarrito): boolean => d.promotionId !== undefined;
+
+/**
+ * COMO SE LLAMA LA PROMO QUE PUSO ESTE DESCUENTO.
+ *
+ * La linea del carrito dice "2x1" o "promo" —el `reason` tipificado—, que no es
+ * lo que el cliente pregunta. Lo que pregunta es por que su cuenta bajó ¢500, y
+ * eso lo contesta el NOMBRE: "2x1 en batidos". Es la razon numero 2 por la que
+ * el README 5.16 eligio cuatro tipos cerrados en vez de un motor de reglas.
+ */
+export function nombreDeLaPromo(
+  d: DescuentoDelCarrito,
+  promociones: readonly Promotion[]
+): string | undefined {
+  if (d.promotionId === undefined) return undefined;
+  return promociones.find((p) => p.id === d.promotionId)?.name;
 }
 
 /* ==========================================================================

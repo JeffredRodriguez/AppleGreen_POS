@@ -22,7 +22,8 @@ export {
 } from './money.js';
 export type { Colones, LineaCobrable, TotalesDeOrden } from './money.js';
 
-export { BUSINESS_DAY_CUTOFF_HOUR, BUSINESS_TZ, businessDayOf } from './time.js';
+export { BUSINESS_DAY_CUTOFF_HOUR, BUSINESS_TZ, businessDayOf, relojDelNegocio } from './time.js';
+export type { RelojDelNegocio } from './time.js';
 
 export { numeroVisible, uuidV7 } from './ids.js';
 export type { FuenteDeAzar } from './ids.js';
@@ -64,6 +65,15 @@ export type {
   ResolvedDiscount,
   Scope
 } from './promotions/types.js';
+
+// El motor de F5. La firma vivia congelada desde F1 (README 9).
+export {
+  applyPromotions,
+  enOrdenDeEvaluacion,
+  estaVigente,
+  loQueDescuenta,
+  recortarHasta
+} from './promotions/apply.js';
 
 // --- Zod en toda frontera (README 11) --------------------------------------
 export {
@@ -144,6 +154,18 @@ export type {
   Producto,
   Variante
 } from './schemas/catalogo.js';
+
+// --- Promociones: la mitad que valida (5.16) -------------------------------
+export {
+  columnasDePromocion,
+  comoSeEdita,
+  diasDeLaSemana,
+  filaDePromocionSchema,
+  horaDelDiaSchema,
+  promocionSchema,
+  promotionRuleSchema
+} from './schemas/promociones.js';
+export type { ColumnasDePromocion, Promocion } from './schemas/promociones.js';
 
 // --- Empleados: el rastro que las pantallas tienen que poder leer (5.8) ----
 export { filaDeEmpleadoSchema, nombreDelEmpleado } from './schemas/empleados.js';

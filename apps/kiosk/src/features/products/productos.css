@@ -465,3 +465,166 @@
   justify-content: end;
   gap: 6px;
 }
+
+/* ============================================================================
+   PROMOCIONES — una regla sobre el catálogo, configurada eligiendo.
+
+   Lo que manda acá es que la promo se LEA: el dueño la configura una vez y la
+   revisa cuando algo no cuadra, y en las dos ocasiones lo que necesita es la
+   frase, no los campos.
+   ============================================================================ */
+
+.promo-lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+.promo-lista li {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--bor-sutil);
+}
+.promo-lista li:first-child {
+  border-top: none;
+}
+.promo-fila-que {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.promo-fila-nombre {
+  color: var(--txt-fuerte);
+  font-size: 15px;
+}
+/* La frase es lo que se lee de un vistazo: qué le hace a la cuenta. */
+.promo-fila-frase {
+  color: var(--txt);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.promo-fila-cuando {
+  color: var(--txt-tenue);
+  font-size: 12px;
+}
+.promo-fila-estado {
+  display: flex;
+  justify-content: end;
+}
+.promo-vacio {
+  margin: 0;
+  color: var(--txt-tenue);
+  font-size: 13px;
+}
+
+/* --- El editor ------------------------------------------------------------ */
+.promo-editor {
+  max-width: 46rem;
+}
+.promo-forma {
+  display: grid;
+  gap: 16px;
+}
+.promo-titulo h1 {
+  margin: 0;
+  font-size: 22px;
+}
+/* La promo leída, arriba de todo: es donde se ve el error antes de guardarlo. */
+.promo-frase {
+  margin: 6px 0 0;
+  color: var(--acc);
+  font-size: 15px;
+}
+.promo-ayuda {
+  margin: 0;
+  color: var(--txt-tenue);
+  font-size: 12px;
+}
+
+.promo-grupo {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-panel);
+}
+.promo-grupo legend {
+  padding: 0 6px;
+  color: var(--txt-tenue);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.promo-tipos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 8px;
+}
+.promo-tipo {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  text-align: left;
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--txt);
+  background: var(--sup-panel);
+  border: 1px solid var(--bor-encuentro);
+  border-radius: var(--r-control);
+  cursor: pointer;
+}
+.promo-tipo[data-puesto='si'] {
+  border-color: var(--acc);
+  background: var(--sup-elevada);
+  color: var(--txt-fuerte);
+}
+.promo-tipo:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 1px;
+}
+.promo-tipo-nombre {
+  font-size: 14px;
+}
+.promo-tipo-ejemplo {
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
+
+.promo-campos {
+  display: grid;
+  gap: 10px;
+}
+.promo-numeros,
+.promo-horas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 10px;
+}
+.promo-dias,
+.promo-combina,
+.promo-pastillas,
+.promo-alcance-tipos,
+.promo-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.promo-acciones {
+  justify-content: end;
+  gap: 8px;
+}
+.promo-alcance,
+.promo-eleccion {
+  display: grid;
+  gap: 6px;
+}
+.promo-eleccion-etiqueta {
+  color: var(--txt-tenue);
+  font-size: 12px;
+}

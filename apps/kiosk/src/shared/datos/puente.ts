@@ -49,6 +49,7 @@ export const NOMBRES_DE_CONSULTA = [
   'variantes',
   'ordenesDelDia',
   'ticketDeLaOrden',
+  'promociones',
   'turnoAbierto',
   'turnosCerrados',
   'movimientosDelTurno',

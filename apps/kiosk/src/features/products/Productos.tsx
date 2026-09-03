@@ -1,10 +1,20 @@
 import { useState } from 'react';
 import { Boton, Campo, Cifra, Estado, Panel } from '@agk/ui-glass';
-import { categoriaSchema, formatearColones, productoSchema, uuidV7 } from '@agk/core';
-import type { Categoria, Producto } from '@agk/core';
+import {
+  categoriaSchema,
+  comoSeEdita,
+  filaDePromocionSchema,
+  formatearColones,
+  productoSchema,
+  uuidV7
+} from '@agk/core';
+import type { Categoria, Producto, Promocion } from '@agk/core';
 import { escribir, useConsulta, urlDeFoto } from '../../shared/datos/index.js';
 import { EditorDeCategoria } from './EditorDeCategoria.js';
 import { EditorDeProducto } from './EditorDeProducto.js';
+import { EditorDePromocion } from './EditorDePromocion.js';
+import { ListaDePromociones } from './ListaDePromociones.js';
+import { promocionNueva } from './promociones.js';
 import {
   agrupar,
   buscar,
@@ -44,11 +54,28 @@ import './productos.css';
 type Editando =
   | { que: 'nada' }
   | { que: 'producto'; producto: Producto; esNuevo: boolean }
-  | { que: 'categoria'; categoria: Categoria; esNueva: boolean };
+  | { que: 'categoria'; categoria: Categoria; esNueva: boolean }
+  /*
+   * LAS PROMOS VIVEN ADENTRO DE PRODUCTOS y no son una octava vista.
+   *
+   * `navigation.ts` es uno de los dos archivos compartidos entre los tres devs
+   * y se acuerda por PR (README 9): una vista mas no se agrega para una
+   * pantalla que el dueño abre una vez al mes. Y ademas pertenece acá: una
+   * promo es una regla SOBRE el catalogo, y se configura eligiendo productos y
+   * categorias que estan a un clic de distancia.
+   */
+  | { que: 'promociones' }
+  | { que: 'promocion'; promocion: Promocion; esNueva: boolean };
 
-export function Productos() {
+export interface ProductosProps {
+  /** El reloj CORREGIDO: decide qué promo está corriendo ahora (README 5.5). */
+  ahora: () => Date;
+}
+
+export function Productos({ ahora }: ProductosProps) {
   const categorias = useConsulta('categorias', categoriaSchema);
   const productos = useConsulta('productos', productoSchema);
+  const promociones = useConsulta('promociones', filaDePromocionSchema);
 
   const [editando, setEditando] = useState<Editando>({ que: 'nada' });
   const [aviso, setAviso] = useState('');
@@ -105,11 +132,60 @@ export function Productos() {
     );
   }
 
+  // --- Las promociones ----------------------------------------------------
+  const guardar = (operacion: unknown): void => {
+    setAviso('');
+    void escribir(operacion).then((r) => {
+      if (!r.ok) setAviso(r.motivo);
+    });
+  };
+
+  if (editando.que === 'promocion') {
+    return (
+      <EditorDePromocion
+        promocion={editando.promocion}
+        esNueva={editando.esNueva}
+        productos={todosLosProductos}
+        categorias={todasLasCategorias}
+        aviso={aviso}
+        alCancelar={() => setEditando({ que: 'promociones' })}
+        alGuardar={(promocion) => {
+          guardar({ nombre: 'guardarPromocion', promocion });
+          setEditando({ que: 'promociones' });
+        }}
+      />
+    );
+  }
+
+  if (editando.que === 'promociones') {
+    return (
+      <ListaDePromociones
+        promociones={
+          promociones.estado === 'listo' ? promociones.filas.map(comoSeEdita) : []
+        }
+        productos={todosLosProductos}
+        categorias={todasLasCategorias}
+        ahora={ahora()}
+        aviso={aviso}
+        alEditar={(promocion) => setEditando({ que: 'promocion', promocion, esNueva: false })}
+        alPrender={(id, activa) => guardar({ nombre: 'promocionActiva', id, activa })}
+        alCrear={() =>
+          setEditando({ que: 'promocion', promocion: promocionNueva(), esNueva: true })
+        }
+        alVolver={() => setEditando({ que: 'nada' })}
+      />
+    );
+  }
+
   return (
     <ListaDeCatalogo
       categorias={todasLasCategorias}
       productos={todosLosProductos}
       aviso={aviso}
+      alVerPromociones={() => {
+        setAviso('');
+        setEditando({ que: 'promociones' });
+      }}
       alHacer={(operacion) => {
         setAviso('');
         void escribir(operacion).then((r) => {
@@ -158,6 +234,8 @@ export interface ListaDeCatalogoProps {
   productos: readonly Producto[];
   aviso?: string;
   alHacer: (operacion: unknown) => void;
+  /** Las promos son una regla SOBRE el catálogo: se llega desde acá. */
+  alVerPromociones?: () => void;
   alEditarProducto: (producto: Producto) => void;
   alEditarCategoria: (categoria: Categoria) => void;
   alCrearProducto: (categoriaId: string) => void;
@@ -170,6 +248,7 @@ export function ListaDeCatalogo({
   productos,
   aviso = '',
   alHacer,
+  alVerPromociones,
   alEditarProducto,
   alEditarCategoria,
   alCrearProducto,
@@ -187,6 +266,11 @@ export function ListaDeCatalogo({
       <div className="productos-encabezado">
         <h1>Productos</h1>
         <div className="productos-acciones">
+          {alVerPromociones === undefined ? null : (
+            <Boton variante="normal" onClick={alVerPromociones}>
+              Promociones
+            </Boton>
+          )}
           <Boton variante="normal" onClick={alCrearCategoria}>
             Nueva categoría
           </Boton>

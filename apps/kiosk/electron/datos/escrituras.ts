@@ -38,11 +38,13 @@ import {
   columnasDeProducto,
   columnasDeVariante,
   closeShiftPayloadSchema,
+  columnasDePromocion,
   createOrderPayloadSchema,
   denominacionSchema,
   grupoDeVariantesSchema,
   loQueDeberiaHaber,
   openShiftPayloadSchema,
+  promocionSchema,
   nuevaOrdenSchema,
   numeroVisible,
   productoSchema,
@@ -54,6 +56,7 @@ import type {
   Categoria,
   CreateOrderPayload,
   Denominacion,
+  Promocion,
   GrupoDeVariantes,
   NuevaOrden,
   PaperWidth,
@@ -138,6 +141,21 @@ export const escrituraSchema = z.discriminatedUnion('nombre', [
     id: idSchema,
     desglose: z.array(denominacionSchema)
   }),
+  /* --- Las promociones (README 5.16) ---------------------------------------
+   *
+   * NO HAY 'eliminarPromocion', y no es un olvido: `promotions` no tiene
+   * `deleted_at` y ninguna tabla de `public` tiene policy de DELETE. Una promo
+   * ademas la referencian las filas de `order_discounts` que genero, y esas son
+   * ventas: borrarla dejaria descuentos sin nadie que los explique. Lo que se
+   * hace es apagarla.
+   */
+  z.object({ nombre: z.literal('guardarPromocion'), promocion: promocionSchema }),
+  z.object({
+    nombre: z.literal('promocionActiva'),
+    id: idSchema,
+    activa: z.boolean()
+  }),
+
   z.object({
     nombre: z.literal('movimientoDeCaja'),
     id: idSchema,
@@ -353,6 +371,10 @@ export async function aplicar(
       return cerrarTurno(db, escritura, contexto, ahora);
     case 'movimientoDeCaja':
       return movimientoDeCaja(db, escritura, ahora);
+    case 'guardarPromocion':
+      return guardarPromocion(db, escritura.promocion);
+    case 'promocionActiva':
+      return prenderPromocion(db, escritura.id, escritura.activa);
   }
 }
 
@@ -1153,4 +1175,41 @@ async function movimientosDelTurno(tx: Transaccion, turnoId: string): Promise<nu
     [turnoId]
   );
   return filas[0]?.total ?? 0;
+}
+
+/* ==========================================================================
+   LAS PROMOCIONES.
+
+   Van por CRUD normal, como el catalogo: `promotions` tiene policies de insert
+   y de update, asi que estas escrituras terminan en un POST o un PATCH de
+   PostgREST sin pasar por ningun RPC (`agrupar` las manda tal cual).
+   ========================================================================== */
+
+async function guardarPromocion(
+  db: BaseEscribible,
+  promocion: Promocion
+): Promise<ResultadoEscritura> {
+  await db.writeTransaction(async (tx) => {
+    await guardar(tx, 'promotions', promocion.id, columnasDePromocion(promocion));
+  });
+  return { ok: true, id: promocion.id };
+}
+
+/**
+ * PRENDER Y APAGAR ES SU PROPIA OPERACION, de una sola columna.
+ *
+ * Es lo mismo que "se acabo" en el catalogo y por la misma razon: es lo que mas
+ * se toca —una promo se apaga y se prende varias veces— y guardarla entera
+ * subiria tambien la regla y la vigencia. Si otra PC acaba de corregir el
+ * porcentaje, apagarla desde aca lo pisaria con el que esta tenia en memoria.
+ */
+async function prenderPromocion(
+  db: BaseEscribible,
+  id: string,
+  activa: boolean
+): Promise<ResultadoEscritura> {
+  await db.writeTransaction(async (tx) => {
+    await tx.execute('UPDATE promotions SET active = ? WHERE id = ?', [activa ? 1 : 0, id]);
+  });
+  return { ok: true, id };
 }

@@ -919,6 +919,44 @@ gratis cuesta ¢300. **La regla es la que el cliente ya entiende por "lleve dos,
 Manual y automático conviven: el motor propone, el cajero puede sumar un descuento a mano
 encima. Los dos terminan como filas de `OrderDiscount`.
 
+#### Cómo aterrizó el motor (F5)
+
+Cuatro cosas que el plan no decía y que salieron de escribirlo.
+
+**Al contrato congelado le faltaba una cosa: el id de la línea.** `ResolvedDiscount.orderItemId`
+existe para decir de qué línea es el descuento, y `PromotionCartLine` no traía ninguno — o sea
+que no había forma de llenarlo. Un 2x1 que sale como descuento de la orden entera cuadra igual
+en el total y deja sin respuesta la pregunta que este mismo apartado dice que hay que poder
+contestar: *"¿cuánto regalé en 2x1, y de qué?"*. Se agregó `id` a `PromotionCartLine`, que
+además es el desempate que hace determinista la elección de la unidad que se regala cuando dos
+valen lo mismo.
+
+**`stackable` se define en una frase: una promo no apilable no convive con ninguna otra.** En
+la práctica, recorriendo en orden de `priority`: la primera que descuenta algo y no es apilable,
+si todavía no se aplicó nada, se aplica sola y termina la evaluación; si ya se aplicó algo, se
+saltea —no combina—; las apilables se van sumando. Así `priority` significa lo que parece: la
+que va primero es la que manda.
+
+**Cuando las promos suman más que la cuenta se recorta el MONTO, no se tira la fila.** El total
+no puede ser negativo, pero `discount_total == Σ OrderDiscount.amount` es un invariante de la
+lista corta, y una fila descartada lo rompe. Se recorta desde la última —la de menor prioridad,
+la que el dueño puso después— hasta que entre. Y hay un segundo recorte en el carrito, con otro
+tope: lo que las promos pueden ocupar es lo que sobra **después de los descuentos manuales**,
+que el evaluador no ve. Sin él, una cortesía del 100% más un 2x1 hacía que `orderTotals` cortara
+con una excepción, con la orden ya armada.
+
+**Una franja horaria al revés cruza la medianoche.** De 22:00 a 02:00 se lee como "desde las
+diez de la noche **o** hasta las dos". Con la comparación ingenua esa franja no aplicaría nunca,
+y una promo que no se activa jamás es la clase de falla que nadie reporta: se supone que no
+había clientes.
+
+Y la pantalla del dueño (`features/products/`, adentro de Productos porque **una promo es una
+regla sobre el catálogo**) tiene una sola cosa arriba de todo: **la promo, leída**. "Lleve 2,
+pague 1 en Batido verde". Se rearma con cada toque, y no es decoración — configurar una promo
+es lo único de toda la app donde alguien puede equivocarse *sin enterarse nunca*: un producto
+con el precio mal se ve al cobrarlo, un 2x1 con el producto equivocado regala plata en silencio
+hasta que alguien cuadre el mes.
+
 ### 5.17 Idempotencia universal
 
 **Toda escritura que sale de esta app lleva una clave de idempotencia.** No solo las órdenes:
@@ -1586,7 +1624,7 @@ ve (§5.8). Hasta acá los empleados vienen sembrados desde F1.
 > **Salida:** el arqueo de caja cuadra con el reporte de ventas del mismo día de negocio, y un
 > 2x1 configurado por el dueño se aplica solo en Tomar Orden, sin red.
 
-**Caja ya está.** Abrir contando el cajón, anotar entradas y salidas, y cerrar contra lo que
+**Caja y el motor de promociones ya están.** Abrir contando el cajón, anotar entradas y salidas, y cerrar contra lo que
 debería haber — con las tres decisiones que salieron de construirla anotadas en §5.6. El
 esqueleto del servidor existía desde F2 (`open_shift`, `add_cash_movement`, `close_shift` y el
 cierre diferido); lo que faltaba era la mitad de arriba, y con ella una consulta que el puente
@@ -1598,6 +1636,13 @@ Y apareció una costura sin vigilar: la lista de nombres de consulta existe **do
 renderer no puede importar código del proceso principal— y hasta acá nadie comparaba las dos.
 Un nombre en el renderer que el main no conoce compila perfecto y deja la pantalla en blanco al
 abrirla. Lo cuida `scripts/check-consultas.mjs`, sexto guardia de CI.
+
+**El motor de promociones** llegó completo: el evaluador puro en `@agk/core/promotions/apply.ts`
+—37 pruebas, con el determinismo a la cabeza—, la pantalla donde el dueño lo configura, y la
+mitad del carrito que lo aplica solo en cada toque. Las cuatro decisiones que salieron de
+escribirlo están en §5.16.
+
+Falta de F5: **Dashboard, Reportes y la gestión de empleados en Ajustes.**
 
 ### F6 — Endurecimiento y despliegue
 

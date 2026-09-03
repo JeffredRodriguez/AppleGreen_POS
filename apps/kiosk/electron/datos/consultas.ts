@@ -44,6 +44,7 @@ import {
   filaDeMovimientoSchema,
   filaDeOrdenSchema,
   filaDeProductoSchema,
+  filaDePromocionSchema,
   filaDeSumaSchema,
   filaDeTicketSchema,
   filaDeTurnoSchema,
@@ -191,6 +192,24 @@ export const CONSULTAS = {
     sql: 'SELECT id, ticket_document FROM orders WHERE id = ?',
     fila: filaDeTicketSchema,
     parametros: conForma(idSchema)
+  },
+
+  /*
+   * LAS PROMOCIONES, ENTERAS Y SIN FILTRAR POR VIGENCIA.
+   *
+   * El `where` tendria que ser "activa Y dentro de fechas Y del dia correcto Y
+   * en la franja", y eso es la funcion `estaVigente` de `@agk/core` escrita otra
+   * vez en SQL — con la zona horaria del negocio, que SQLite no conoce. Dos
+   * definiciones de lo mismo, y la de acá se desincronizaria en silencio.
+   *
+   * Son unas pocas filas para todo el negocio. Bajan todas y decide el
+   * evaluador, que es donde esa regla ya vive y esta probada.
+   */
+  promociones: {
+    sql:
+      'SELECT id, name, active, starts_at, ends_at, days_of_week, start_time, end_time, ' +
+      'priority, stackable, rule FROM promotions ORDER BY priority, id',
+    fila: filaDePromocionSchema
   },
 
   /* ------------------------------------------------------------------------

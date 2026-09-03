@@ -38,22 +38,40 @@ const RELOJ_LOCAL = new Intl.DateTimeFormat('en-CA', {
   month: '2-digit',
   day: '2-digit',
   hour: '2-digit',
+  minute: '2-digit',
   hourCycle: 'h23'
 });
 
 const dosDigitos = (n: number): string => String(n).padStart(2, '0');
 
+/** El reloj de pared del negocio, leido de una vez. */
+export interface RelojDelNegocio {
+  anio: number;
+  mes: number;
+  dia: number;
+  hora: number;
+  minuto: number;
+  /** 0 = domingo, como `getDay()`. "Solo martes" es 2. */
+  diaDeLaSemana: number;
+  /** 'HH:MM' con ceros adelante, para comparar franjas como texto. */
+  hhmm: string;
+}
+
 /**
- * El dia de negocio al que pertenece un instante, como 'YYYY-MM-DD'.
+ * QUE HORA ES EN EL NEGOCIO.
  *
- * Es lo que se materializa en `Order.business_day` — no se calcula al vuelo en
- * cada consulta, porque recalcular la zona horaria por fila es lento y da lugar
- * a que dos consultas discrepen (README 7).
+ * Existe con nombre propio desde F5, cuando el motor de promociones necesito
+ * preguntar dos cosas que `businessDayOf` ya sabia y no decia: que dia de la
+ * semana es y que hora del reloj de pared. "20% en bebidas los martes de 2 a 5"
+ * evaluado contra UTC corre seis horas: a las 8 de la noche de un lunes en
+ * Bagaces ya es martes en Londres, y la promo se activaria un dia antes.
+ *
+ * El dia de la semana se calcula desde la fecha LOCAL ya resuelta, no desde el
+ * instante: `getDay()` sobre el `Date` daria el dia de la zona de la maquina.
  */
-export function businessDayOf(instant: Date): string {
-  const t = instant.getTime();
-  if (Number.isNaN(t)) {
-    throw new RangeError('businessDayOf recibio una fecha invalida');
+export function relojDelNegocio(instant: Date): RelojDelNegocio {
+  if (Number.isNaN(instant.getTime())) {
+    throw new RangeError('relojDelNegocio recibio una fecha invalida');
   }
 
   const partes = RELOJ_LOCAL.formatToParts(instant);
@@ -67,6 +85,33 @@ export function businessDayOf(instant: Date): string {
   const mes = leer('month');
   const dia = leer('day');
   const hora = leer('hour');
+  const minuto = leer('minute');
+
+  return {
+    anio,
+    mes,
+    dia,
+    hora,
+    minuto,
+    // Date.UTC con la fecha local y sin hora: no la puede mover ningun offset.
+    diaDeLaSemana: new Date(Date.UTC(anio, mes - 1, dia)).getUTCDay(),
+    hhmm: `${dosDigitos(hora)}:${dosDigitos(minuto)}`
+  };
+}
+
+/**
+ * El dia de negocio al que pertenece un instante, como 'YYYY-MM-DD'.
+ *
+ * Es lo que se materializa en `Order.business_day` — no se calcula al vuelo en
+ * cada consulta, porque recalcular la zona horaria por fila es lento y da lugar
+ * a que dos consultas discrepen (README 7).
+ */
+export function businessDayOf(instant: Date): string {
+  if (Number.isNaN(instant.getTime())) {
+    throw new RangeError('businessDayOf recibio una fecha invalida');
+  }
+
+  const { anio, mes, dia, hora } = relojDelNegocio(instant);
 
   // >= y no >: a las 05:00:00 en punto la venta ya es del dia nuevo. Un `<` de
   // mas aca mueve todas las ventas de las cinco de la mañana al dia anterior.

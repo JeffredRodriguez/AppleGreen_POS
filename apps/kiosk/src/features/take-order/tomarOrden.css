@@ -672,3 +672,15 @@
   justify-content: end;
   gap: 8px;
 }
+
+/* LA MARCA DE QUE ESTE DESCUENTO NO LO PUSO NADIE.
+   Va donde estaría la ×, para que la fila no se desarme: el motor la vuelve a
+   poner en el toque siguiente, así que una × sería un botón que deshace algo
+   por un segundo. Se dice, y se dice tenue: quien cobra tiene que poder
+   distinguirla de un descuento a mano sin que le grite. */
+.orden-descuento-auto {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--txt-tenue);
+  padding: 0 6px;
+}

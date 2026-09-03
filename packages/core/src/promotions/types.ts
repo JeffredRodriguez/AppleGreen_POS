@@ -78,6 +78,21 @@ export type ApplyPromotions = (
 
 /** Lo minimo que el evaluador necesita saber de una linea del carrito. */
 export interface PromotionCartLine {
+  /**
+   * EL ID DE LA LINEA, y es lo unico que este contrato no tenia cuando se
+   * congelo en F1.
+   *
+   * Se agrego al escribir el evaluador (F5) porque sin el, un 2x1 no se puede
+   * atribuir: `ResolvedDiscount.orderItemId` existe justamente para decir de
+   * que linea es el descuento, y no habia forma de llenarlo. Un descuento de
+   * linea que sale como descuento de la orden entera cuadra igual en el total y
+   * deja sin respuesta la pregunta que el README 5.16 dice que hay que poder
+   * contestar: "¿cuanto regale en 2x1, y de que?".
+   *
+   * Ademas es el desempate que hace determinista la eleccion de la unidad que
+   * se regala cuando dos valen lo mismo.
+   */
+  id: string;
   productId: string;
   categoryId: string;
   qty: number;

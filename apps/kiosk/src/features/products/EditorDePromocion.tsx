@@ -1,0 +1,446 @@
+import { useState } from 'react';
+import { Boton, Campo, Estado, Panel } from '@agk/ui-glass';
+import { estaEnElMenu, seMuestraLaCategoria } from '@agk/core';
+import type { Categoria, Producto, Promocion, PromotionRule, Scope } from '@agk/core';
+import {
+  DIAS_DE_LA_SEMANA,
+  TIPOS_DE_PROMO,
+  comoSeLlaman,
+  explicarLaRegla,
+  loQueFalta,
+  reglaEnBlanco
+} from './promociones.js';
+
+/**
+ * CONFIGURAR UNA PROMOCION.
+ *
+ * Es la pantalla que justifica que el motor sea una unión cerrada de cuatro
+ * tipos y no un motor de reglas genérico (README 5.16): **el dueño no va a
+ * escribir JSON**, necesita una pantalla, y una pantalla solo puede ofrecer lo
+ * que sabe dibujar.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * ARRIBA DE TODO, LA FRASE.
+ *
+ * Antes que cualquier campo, la promo se lee: "Lleve 2, pague 1 en Batido
+ * verde, los martes de 14:00 a 17:00". Se rearma con cada toque.
+ *
+ * No es decoración. Configurar una promo es la única cosa de toda la app donde
+ * alguien puede equivocarse **sin enterarse nunca**: un producto con el precio
+ * mal se ve al cobrarlo, un 2x1 con el producto equivocado regala plata en
+ * silencio hasta que alguien cuadre el mes. La frase es el lugar donde ese
+ * error se ve antes de guardarlo.
+ * ────────────────────────────────────────────────────────────────────────────
+ *
+ * No sabe de IPC: recibe listas y devuelve la promo. La misma costura que los
+ * otros dos editores de esta rebanada.
+ */
+
+export interface EditorDePromocionProps {
+  promocion: Promocion;
+  esNueva: boolean;
+  productos: readonly Producto[];
+  categorias: readonly Categoria[];
+  aviso?: string;
+  alGuardar: (promocion: Promocion) => void;
+  alCancelar: () => void;
+}
+
+export function EditorDePromocion({
+  promocion,
+  esNueva,
+  productos,
+  categorias,
+  aviso = '',
+  alGuardar,
+  alCancelar
+}: EditorDePromocionProps) {
+  const [borrador, setBorrador] = useState<Promocion>(promocion);
+  const [tocado, setTocado] = useState(false);
+
+  const como = comoSeLlaman(productos, categorias);
+  const falta = loQueFalta(borrador);
+  const frase = explicarLaRegla(borrador.regla, como);
+
+  const cambiar = (parte: Partial<Promocion>): void => {
+    setTocado(true);
+    setBorrador((b) => ({ ...b, ...parte }));
+  };
+  const cambiarRegla = (regla: PromotionRule): void => cambiar({ regla });
+
+  /**
+   * UNA HORA VACIA SE BORRA, no se guarda en `undefined`.
+   *
+   * `exactOptionalPropertyTypes` esta puesto, y ademas las dos cosas no
+   * significan lo mismo aguas abajo: `columnasDePromocion` escribe `null` si la
+   * propiedad no esta, y una propiedad presente con `undefined` sobrevive a un
+   * `JSON.stringify` como si nada.
+   */
+  const cambiarHora = (campo: 'horaDesde' | 'horaHasta', valor: string): void => {
+    setTocado(true);
+    setBorrador((b) => {
+      const copia: Promocion = { ...b };
+      if (valor === '') delete copia[campo];
+      else copia[campo] = valor;
+      return copia;
+    });
+  };
+
+  const delMenu = productos.filter(estaEnElMenu);
+  const visibles = categorias.filter(seMuestraLaCategoria);
+
+  return (
+    <div className="promo-editor">
+      <Panel>
+        <section className="promo-forma">
+          <header className="promo-titulo">
+            <h1>{esNueva ? 'Nueva promoción' : 'Editar la promoción'}</h1>
+            {/* La promo, leída. Se rearma con cada toque. */}
+            <p className="promo-frase">{frase}</p>
+          </header>
+
+          <Campo
+            etiqueta="¿Cómo se llama?"
+            value={borrador.nombre}
+            maxLength={60}
+            placeholder="2x1 en batidos"
+            onChange={(e) => cambiar({ nombre: e.target.value })}
+          />
+
+          {/* --- Qué hace ------------------------------------------------- */}
+          <fieldset className="promo-grupo">
+            <legend>Qué hace</legend>
+            <div className="promo-tipos">
+              {TIPOS_DE_PROMO.map((t) => (
+                <button
+                  key={t.kind}
+                  type="button"
+                  className="promo-tipo"
+                  data-puesto={borrador.regla.kind === t.kind ? 'si' : 'no'}
+                  aria-pressed={borrador.regla.kind === t.kind}
+                  onClick={() => cambiarRegla(reglaEnBlanco(t.kind))}
+                >
+                  <span className="promo-tipo-nombre">{t.texto}</span>
+                  <span className="promo-tipo-ejemplo">{t.ejemplo}</span>
+                </button>
+              ))}
+            </div>
+
+            <CamposDeLaRegla
+              regla={borrador.regla}
+              productos={delMenu}
+              categorias={visibles}
+              alCambiar={cambiarRegla}
+            />
+          </fieldset>
+
+          {/* --- Cuándo --------------------------------------------------- */}
+          <fieldset className="promo-grupo">
+            <legend>Cuándo</legend>
+            {/*
+              NINGUN DIA ELEGIDO SIGNIFICA TODOS LOS DIAS, y se dice con esas
+              palabras. Sin el texto, un dueño que quiere "todos los días" no
+              sabe si tiene que marcar los siete o ninguno, y marcar los siete
+              produce exactamente el mismo resultado por un camino más largo.
+            */}
+            <p className="promo-ayuda">
+              {borrador.dias.length === 0
+                ? 'Sin días marcados aplica todos los días.'
+                : 'Solo los días marcados.'}
+            </p>
+            <div className="promo-dias">
+              {DIAS_DE_LA_SEMANA.map((d) => (
+                <Boton
+                  key={d.valor}
+                  variante={borrador.dias.includes(d.valor) ? 'normal' : 'fantasma'}
+                  aria-pressed={borrador.dias.includes(d.valor)}
+                  onClick={() =>
+                    cambiar({
+                      dias: borrador.dias.includes(d.valor)
+                        ? borrador.dias.filter((x) => x !== d.valor)
+                        : [...borrador.dias, d.valor]
+                    })
+                  }
+                >
+                  {d.corto}
+                </Boton>
+              ))}
+            </div>
+
+            <div className="promo-horas">
+              <Campo
+                etiqueta="Desde (opcional)"
+                type="time"
+                value={borrador.horaDesde ?? ''}
+                onChange={(e) => cambiarHora('horaDesde', e.target.value)}
+              />
+              <Campo
+                etiqueta="Hasta (opcional)"
+                type="time"
+                value={borrador.horaHasta ?? ''}
+                onChange={(e) => cambiarHora('horaHasta', e.target.value)}
+              />
+            </div>
+          </fieldset>
+
+          {/* --- Cómo se combina ------------------------------------------ */}
+          <fieldset className="promo-grupo">
+            <legend>Cómo se combina</legend>
+            <div className="promo-combina">
+              <Boton
+                variante={borrador.apilable ? 'normal' : 'fantasma'}
+                aria-pressed={borrador.apilable}
+                onClick={() => cambiar({ apilable: true })}
+              >
+                Se junta con otras
+              </Boton>
+              <Boton
+                variante={borrador.apilable ? 'fantasma' : 'normal'}
+                aria-pressed={!borrador.apilable}
+                onClick={() => cambiar({ apilable: false })}
+              >
+                Va sola
+              </Boton>
+            </div>
+            {/* `priority` se llama "orden" acá: es lo que significa, y el número
+                más chico se evalúa primero. */}
+            <Campo
+              etiqueta="Orden (el 1 se evalúa primero)"
+              inputMode="numeric"
+              value={String(borrador.orden)}
+              maxLength={3}
+              onChange={(e) => {
+                const limpio = e.target.value.replace(/[^\d]/g, '');
+                cambiar({ orden: limpio === '' ? 0 : Math.min(999, Number(limpio)) });
+              }}
+            />
+          </fieldset>
+
+          {aviso === '' ? null : (
+            <Estado forma="barra" tono="error">
+              <span>{aviso}</span>
+            </Estado>
+          )}
+
+          <div className="promo-acciones">
+            <Boton variante="fantasma" onClick={alCancelar}>
+              Cancelar
+            </Boton>
+            <Boton
+              variante="acento"
+              peso="principal"
+              disabled={falta !== null}
+              onClick={() => alGuardar({ ...borrador, nombre: borrador.nombre.trim() })}
+            >
+              {/* Lo que falta se dice EN el botón, como en los otros editores:
+                  un botón apagado sin motivo es un callejón sin salida. */}
+              {falta !== null && tocado ? falta : falta !== null ? 'Falta completarla' : 'Guardar'}
+            </Boton>
+          </div>
+        </section>
+      </Panel>
+    </div>
+  );
+}
+
+/* ==========================================================================
+   LOS CAMPOS DE CADA TIPO.
+   ========================================================================== */
+
+function CamposDeLaRegla({
+  regla,
+  productos,
+  categorias,
+  alCambiar
+}: {
+  regla: PromotionRule;
+  productos: readonly Producto[];
+  categorias: readonly Categoria[];
+  alCambiar: (regla: PromotionRule) => void;
+}) {
+  if (regla.kind === 'buy_x_get_y') {
+    return (
+      <div className="promo-campos">
+        <div className="promo-numeros">
+          <Campo
+            etiqueta="Se llevan"
+            inputMode="numeric"
+            maxLength={2}
+            value={String(regla.buyQty)}
+            onChange={(e) =>
+              alCambiar({ ...regla, buyQty: soloDigitos(e.target.value, 2) })
+            }
+          />
+          <Campo
+            etiqueta="Se regalan"
+            inputMode="numeric"
+            maxLength={2}
+            value={String(regla.freeQty)}
+            onChange={(e) =>
+              alCambiar({ ...regla, freeQty: soloDigitos(e.target.value, 1) })
+            }
+          />
+        </div>
+        <Eleccion
+          etiqueta="Sobre qué productos"
+          opciones={productos.map((p) => ({ id: p.id, nombre: p.nombre }))}
+          puestos={regla.productIds}
+          alCambiar={(ids) => alCambiar({ ...regla, productIds: ids })}
+        />
+      </div>
+    );
+  }
+
+  if (regla.kind === 'combo_price') {
+    return (
+      <div className="promo-campos">
+        <Campo
+          etiqueta="Precio del combo"
+          inputMode="numeric"
+          maxLength={7}
+          value={String(regla.price)}
+          onChange={(e) => alCambiar({ ...regla, price: soloDigitos(e.target.value, 0) })}
+        />
+        <Eleccion
+          etiqueta="Qué lleva el combo"
+          opciones={productos.map((p) => ({ id: p.id, nombre: p.nombre }))}
+          puestos={regla.productIds}
+          alCambiar={(ids) => alCambiar({ ...regla, productIds: ids })}
+        />
+      </div>
+    );
+  }
+
+  const cuanto =
+    regla.kind === 'percent_off'
+      ? { etiqueta: 'Porcentaje', valor: regla.percent, max: 3 }
+      : { etiqueta: 'Cuánto se descuenta', valor: regla.amount, max: 7 };
+
+  return (
+    <div className="promo-campos">
+      <Campo
+        etiqueta={cuanto.etiqueta}
+        inputMode="numeric"
+        maxLength={cuanto.max}
+        value={String(cuanto.valor)}
+        onChange={(e) => {
+          const n = soloDigitos(e.target.value, 0);
+          alCambiar(
+            regla.kind === 'percent_off'
+              ? { ...regla, percent: Math.min(100, n) }
+              : { ...regla, amount: n }
+          );
+        }}
+      />
+      <AlcanceDeLaRegla
+        scope={regla.scope}
+        productos={productos}
+        categorias={categorias}
+        alCambiar={(scope) => alCambiar({ ...regla, scope })}
+      />
+    </div>
+  );
+}
+
+const ALCANCES: readonly { on: Scope['on']; texto: string }[] = [
+  { on: 'order', texto: 'Toda la orden' },
+  { on: 'categories', texto: 'Unas categorías' },
+  { on: 'products', texto: 'Unos productos' }
+];
+
+function AlcanceDeLaRegla({
+  scope,
+  productos,
+  categorias,
+  alCambiar
+}: {
+  scope: Scope;
+  productos: readonly Producto[];
+  categorias: readonly Categoria[];
+  alCambiar: (scope: Scope) => void;
+}) {
+  return (
+    <div className="promo-alcance">
+      <div className="promo-alcance-tipos">
+        {ALCANCES.map((a) => (
+          <Boton
+            key={a.on}
+            variante={scope.on === a.on ? 'normal' : 'fantasma'}
+            aria-pressed={scope.on === a.on}
+            onClick={() =>
+              alCambiar(a.on === 'order' ? { on: 'order' } : { on: a.on, ids: [] })
+            }
+          >
+            {a.texto}
+          </Boton>
+        ))}
+      </div>
+
+      {scope.on === 'order' ? null : (
+        <Eleccion
+          etiqueta={scope.on === 'products' ? 'Cuáles productos' : 'Cuáles categorías'}
+          opciones={(scope.on === 'products' ? productos : categorias).map((x) => ({
+            id: x.id,
+            nombre: x.nombre
+          }))}
+          puestos={scope.ids}
+          alCambiar={(ids) => alCambiar({ on: scope.on, ids })}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * ELEGIR VARIOS DE UNA LISTA.
+ *
+ * Pastillas y no un `<select multiple>`: con un select hay que saber que se
+ * mantiene Ctrl, y en una pantalla táctil directamente no se puede. Acá cada
+ * cosa es un botón que se prende y se apaga.
+ */
+function Eleccion({
+  etiqueta,
+  opciones,
+  puestos,
+  alCambiar
+}: {
+  etiqueta: string;
+  opciones: readonly { id: string; nombre: string }[];
+  puestos: readonly string[];
+  alCambiar: (ids: string[]) => void;
+}) {
+  return (
+    <div className="promo-eleccion">
+      <span className="promo-eleccion-etiqueta">{etiqueta}</span>
+      {opciones.length === 0 ? (
+        <p className="promo-ayuda">No hay nada en el menú todavía.</p>
+      ) : (
+        <div className="promo-pastillas">
+          {opciones.map((o) => {
+            const puesto = puestos.includes(o.id);
+            return (
+              <Boton
+                key={o.id}
+                variante={puesto ? 'normal' : 'fantasma'}
+                aria-pressed={puesto}
+                onClick={() =>
+                  alCambiar(
+                    puesto ? puestos.filter((x) => x !== o.id) : [...puestos, o.id]
+                  )
+                }
+              >
+                {o.nombre}
+              </Boton>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Solo dígitos, y un piso: un campo vacío vale el mínimo, no `NaN`. */
+const soloDigitos = (texto: string, piso: number): number => {
+  const limpio = texto.replace(/[^\d]/g, '');
+  return limpio === '' ? piso : Number(limpio);
+};

@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import { formatearColones } from '@agk/core';
+import type { Categoria, Producto, Promocion } from '@agk/core';
+import {
+  DIAS_DE_LA_SEMANA,
+  TIPOS_DE_PROMO,
+  comoSeLlaman,
+  enumerar,
+  explicarLaRegla,
+  explicarLaVigencia,
+  loQueFalta,
+  promocionNueva,
+  reglaEnBlanco
+} from './promociones.js';
+
+/**
+ * LAS PROMOS, DICHAS EN CASTELLANO (TESTING capa 3).
+ *
+ * La frase no es adorno: es la mitad del argumento por el que el motor es una
+ * union cerrada de cuatro tipos (README 5.16). "¿Por que esta orden tiene ¢500
+ * menos?" tiene que poder contestarse leyendo.
+ *
+ * Y es donde un error se ve ANTES de guardarse: configurar una promo es la
+ * unica cosa de la app donde alguien se puede equivocar sin enterarse nunca —un
+ * 2x1 con el producto equivocado regala plata en silencio hasta que alguien
+ * cuadre el mes—.
+ */
+
+const BATIDO = '01930000-9999-7000-8000-000000000001';
+const CAFE = '01930000-9999-7000-8000-000000000002';
+const BEBIDAS = '01930000-8888-7000-8000-000000000001';
+
+const producto = (id: string, nombre: string): Producto => ({
+  id,
+  categoriaId: BEBIDAS,
+  nombre,
+  precio: 1600,
+  foto: null,
+  disponible: true,
+  activo: true,
+  eliminado: false
+});
+
+const PRODUCTOS = [producto(BATIDO, 'Batido verde'), producto(CAFE, 'Café')];
+const CATEGORIAS: Categoria[] = [
+  { id: BEBIDAS, nombre: 'Bebidas', orden: 1, activa: true, eliminada: false }
+];
+
+const COMO = comoSeLlaman(PRODUCTOS, CATEGORIAS);
+
+const base: Promocion = {
+  id: '01930000-7777-7000-8000-000000000001',
+  nombre: '2x1 en batidos',
+  activa: true,
+  dias: [],
+  orden: 1,
+  apilable: true,
+  regla: { kind: 'buy_x_get_y', productIds: [BATIDO], buyQty: 2, freeQty: 1 }
+};
+
+describe('enumerar', () => {
+  it('uno solo va solo', () => {
+    expect(enumerar(['Café'])).toBe('Café');
+  });
+
+  /* "Café, Casado y Fresco": la coma no reemplaza a la "y". */
+  it('dos o mas se unen con "y" al final', () => {
+    expect(enumerar(['Café', 'Casado'])).toBe('Café y Casado');
+    expect(enumerar(['Café', 'Casado', 'Fresco'])).toBe('Café, Casado y Fresco');
+  });
+
+  it('ninguno no deja el renglon en blanco', () => {
+    expect(enumerar([])).toBe('—');
+  });
+});
+
+describe('la frase de la regla', () => {
+  it('un 2x1 se lee como se dice en el mostrador', () => {
+    expect(explicarLaRegla(base.regla, COMO)).toBe('Lleve 2, pague 1 en Batido verde');
+  });
+
+  it('un 3x2 dice 3 y 2, no 3 y 1', () => {
+    expect(
+      explicarLaRegla({ kind: 'buy_x_get_y', productIds: [CAFE], buyQty: 3, freeQty: 1 }, COMO)
+    ).toBe('Lleve 3, pague 2 en Café');
+  });
+
+  it('un porcentaje sobre una categoria la nombra', () => {
+    expect(
+      explicarLaRegla(
+        { kind: 'percent_off', scope: { on: 'categories', ids: [BEBIDAS] }, percent: 20 },
+        COMO
+      )
+    ).toBe('20% en Bebidas');
+  });
+
+  it('un monto sobre la orden entera lo dice con esas palabras', () => {
+    expect(
+      explicarLaRegla({ kind: 'amount_off', scope: { on: 'order' }, amount: 500 }, COMO)
+    ).toBe('₡500 menos en toda la orden');
+  });
+
+  it('un combo nombra lo que lleva y su precio', () => {
+    expect(
+      explicarLaRegla({ kind: 'combo_price', productIds: [BATIDO, CAFE], price: 3500 }, COMO)
+      /* El separador de miles lo pone `formatearColones` y no es un espacio
+         comun: escribirlo a mano acá compara dos caracteres distintos que se
+         ven iguales. */
+    ).toBe(`Batido verde y Café por ${formatearColones(3500)}`);
+  });
+
+  /**
+   * UN PRODUCTO QUE YA NO ESTA NO DEJA LA FRASE ROTA.
+   *
+   * El catalogo se edita y las promos viejas quedan apuntando a ids que ya no
+   * existen. Un hueco en la frase se lee como un error de la pantalla; decirlo
+   * es lo que hace que el dueño sepa que tiene que arreglar la promo.
+   */
+  it('un producto borrado se dice, no se calla', () => {
+    expect(
+      explicarLaRegla(
+        { kind: 'buy_x_get_y', productIds: ['no-existe'], buyQty: 2, freeQty: 1 },
+        COMO
+      )
+    ).toContain('un producto que ya no está');
+  });
+});
+
+describe('la frase de la vigencia', () => {
+  it('sin restricciones dice "Siempre", no una lista vacia', () => {
+    expect(explicarLaVigencia(base)).toBe('Siempre');
+  });
+
+  it('los dias se dicen en orden de semana, no en el que se tocaron', () => {
+    expect(explicarLaVigencia({ ...base, dias: [4, 2] })).toBe('martes y jueves');
+  });
+
+  it('una franja completa se lee de corrido', () => {
+    expect(
+      explicarLaVigencia({ ...base, dias: [2], horaDesde: '14:00', horaHasta: '17:00' })
+    ).toBe('martes, de 14:00 a 17:00');
+  });
+
+  it('media franja tambien se lee', () => {
+    expect(explicarLaVigencia({ ...base, horaDesde: '14:00' })).toBe('desde las 14:00');
+    expect(explicarLaVigencia({ ...base, horaHasta: '17:00' })).toBe('hasta las 17:00');
+  });
+
+  it('los siete dias marcados es lo mismo que ninguno', () => {
+    expect(explicarLaVigencia({ ...base, dias: [0, 1, 2, 3, 4, 5, 6] })).toBe('Siempre');
+  });
+});
+
+describe('lo que falta antes de guardar', () => {
+  it('una promo completa no tiene nada que decir', () => {
+    expect(loQueFalta(base)).toBeNull();
+  });
+
+  it('sin nombre no se guarda: es lo que lee quien cobra', () => {
+    expect(loQueFalta({ ...base, nombre: '   ' })).not.toBeNull();
+  });
+
+  it('un 2x1 sin productos no se guarda', () => {
+    expect(
+      loQueFalta({
+        ...base,
+        regla: { kind: 'buy_x_get_y', productIds: [], buyQty: 2, freeQty: 1 }
+      })
+    ).not.toBeNull();
+  });
+
+  /* "Lleve 2, pague 0" no es una promocion: es regalar el producto. */
+  it('regalar tantas como se llevan no se guarda', () => {
+    expect(
+      loQueFalta({
+        ...base,
+        regla: { kind: 'buy_x_get_y', productIds: [BATIDO], buyQty: 2, freeQty: 2 }
+      })
+    ).not.toBeNull();
+  });
+
+  it('un combo con un solo producto no es un combo', () => {
+    expect(
+      loQueFalta({ ...base, regla: { kind: 'combo_price', productIds: [BATIDO], price: 3500 } })
+    ).not.toBeNull();
+  });
+
+  it('un porcentaje sobre categorias sin categorias no se guarda', () => {
+    expect(
+      loQueFalta({
+        ...base,
+        regla: { kind: 'percent_off', scope: { on: 'categories', ids: [] }, percent: 20 }
+      })
+    ).not.toBeNull();
+  });
+
+  /* Una franja de las 14:00 a las 14:00 es un instante, no una franja: no
+     aplicaria nunca, y una promo que no se activa jamas es la falla que nadie
+     reporta. */
+  it('una franja que empieza y termina a la misma hora no se guarda', () => {
+    expect(loQueFalta({ ...base, horaDesde: '14:00', horaHasta: '14:00' })).not.toBeNull();
+  });
+
+  it('media franja SI se guarda: "de las dos en adelante" es una promo de tarde', () => {
+    expect(loQueFalta({ ...base, horaDesde: '14:00' })).toBeNull();
+  });
+});
+
+describe('una promo nueva', () => {
+  /**
+   * NACE APAGADA. Entre "el dueño configuro una promo y no se aplico" y "el
+   * dueño abrio el formulario y el negocio empezo a regalar producto", el
+   * primero se nota al probarla y el segundo se descubre en el arqueo.
+   */
+  it('nace apagada', () => {
+    expect(promocionNueva().activa).toBe(false);
+  });
+
+  it('nace con un id propio cada vez', () => {
+    expect(promocionNueva().id).not.toBe(promocionNueva().id);
+  });
+});
+
+describe('cambiar de tipo', () => {
+  /* Los campos de un 2x1 y los de un combo no significan lo mismo: arrastrar un
+     `productIds` de uno a otro produce una promo que parece configurada. */
+  it('reemplaza la regla entera, sin arrastrar campos', () => {
+    const combo = reglaEnBlanco('combo_price');
+    expect(combo).toEqual({ kind: 'combo_price', productIds: [], price: 0 });
+  });
+
+  it('hay una regla en blanco para cada uno de los cuatro tipos', () => {
+    for (const t of TIPOS_DE_PROMO) {
+      expect(reglaEnBlanco(t.kind).kind).toBe(t.kind);
+    }
+  });
+
+  it('los cuatro tipos de la pantalla son los cuatro de la union', () => {
+    expect(TIPOS_DE_PROMO).toHaveLength(4);
+    expect(new Set(TIPOS_DE_PROMO.map((t) => t.kind)).size).toBe(4);
+  });
+});
+
+describe('los dias de la semana', () => {
+  it('estan los siete, y el domingo es el cero de getDay()', () => {
+    expect(DIAS_DE_LA_SEMANA).toHaveLength(7);
+    expect(DIAS_DE_LA_SEMANA.find((d) => d.texto === 'Domingo')?.valor).toBe(0);
+  });
+
+  /* La semana tica empieza el lunes: un dueño que busca "martes" lo busca
+     segundo, no tercero. */
+  it('empiezan en lunes', () => {
+    expect(DIAS_DE_LA_SEMANA[0]?.valor).toBe(1);
+  });
+});

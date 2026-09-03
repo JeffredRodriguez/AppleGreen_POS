@@ -13,12 +13,16 @@ import type {
   Colones,
   GrupoDeVariantes,
   Producto,
+  Promotion,
   Variante as VarianteDelCatalogo
 } from '@agk/core';
 import { urlDeFoto } from '../../shared/datos/index.js';
 import {
   agregar,
   aplicarDescuento,
+  conLasPromos,
+  esAutomatico,
+  nombreDeLaPromo,
   cambiarCantidad,
   TIPOS_DEL_MOSTRADOR,
   cambiarNota,
@@ -68,6 +72,23 @@ export interface MostradorProps {
   grupos: readonly GrupoDeVariantes[];
   variantes: readonly VarianteDelCatalogo[];
   /**
+   * Las promos configuradas, TODAS: la vigencia la decide el evaluador, que es
+   * donde esa regla vive y esta probada (README 5.16).
+   */
+  promociones?: readonly Promotion[];
+  /**
+   * QUE HORA ES, con el reloj CORREGIDO.
+   *
+   * Una funcion y no un `Date`: la vigencia de una promo se mide cuando el
+   * carrito cambia, no cuando se montó la pantalla, y un mostrador abierto ocho
+   * horas seguidas evaluaría toda la tarde con la hora de la mañana.
+   *
+   * El offset lo sabe el proceso principal (README 5.5). Con la hora cruda de
+   * una PC atrasada, una promo "de 2 a 5" arranca cuando la PC dice que son las
+   * dos — no cuando lo son.
+   */
+  ahora?: () => Date;
+  /**
    * Escribe la orden. `ordenId` es la clave de idempotencia (README 5.17): la
    * misma en cada reintento del mismo cobro, para que dos toques del boton no
    * produzcan dos ventas.
@@ -84,9 +105,11 @@ export function Mostrador({
   productos,
   grupos,
   variantes,
+  promociones = [],
+  ahora = () => new Date(),
   alCobrar
 }: MostradorProps) {
-  const [carrito, setCarrito] = useState<Carrito>(carritoVacio());
+  const [carrito, ponerCarrito] = useState<Carrito>(carritoVacio());
   const [categoriaActiva, setCategoriaActiva] = useState<string | null>(null);
   /** El producto cuyas variantes se estan eligiendo, si hay uno. */
   const [eligiendo, setEligiendo] = useState<Producto | null>(null);
@@ -109,6 +132,26 @@ export function Mostrador({
    */
   const [cobrando, setCobrando] = useState<string | null>(null);
   const [ultima, setUltima] = useState('');
+
+  /*
+   * TODO CAMBIO DEL CARRITO PASA POR ACA, y por eso las promos no se pueden
+   * quedar viejas: el motor es una funcion del carrito, y se vuelve a evaluar
+   * entero en cada toque en vez de ir sumando lo que fue pasando (README 5.16).
+   *
+   * Se reevalua al MOVER el carrito y no en cada render: una promo que cambia
+   * de vigencia a mitad de una orden ya armada movería el total mientras
+   * alguien lo lee en voz alta. En el próximo toque entra.
+   */
+  const setCarrito = (siguiente: Carrito | ((c: Carrito) => Carrito)): void => {
+    ponerCarrito((antes) => {
+      const c = typeof siguiente === 'function' ? siguiente(antes) : siguiente;
+      return conLasPromos(c, promociones, categoriaDelProducto, ahora());
+    });
+  };
+
+  /** La categoría de un producto, para el alcance de las promos. */
+  const categoriaDelProducto = (productoId: string): string =>
+    productos.find((p) => p.id === productoId)?.categoriaId ?? '';
 
   const visibles = categorias.filter(seMuestraLaCategoria);
   const activa = categoriaActiva ?? visibles[0]?.id ?? null;
@@ -372,22 +415,38 @@ export function Mostrador({
             {carrito.descuentos.length === 0 ? null : (
               <ul className="orden-descuentos">
                 {carrito.descuentos.map((d) => (
-                  <li key={d.id}>
+                  <li key={d.id} data-automatico={esAutomatico(d) ? 'si' : 'no'}>
                     <span>
-                      {comoSeLlamaElMotivo(d.reason)}
+                      {/* LA PROMO SE NOMBRA, el descuento a mano se motiva.
+                          "¿Por qué esta orden tiene ¢500 menos?" se contesta
+                          con "2x1 en batidos", no con la palabra "promo"
+                          (README 5.16). */}
+                      {nombreDeLaPromo(d, promociones) ?? comoSeLlamaElMotivo(d.reason)}
                       {d.kind === 'percent' ? ` ${String(d.value)}%` : ''}
                       {d.lineaId === undefined
                         ? ''
                         : ` · ${nombreDeLaLinea(carrito, d.lineaId)}`}
                     </span>
                     <Cifra>−{formatearColones(d.amount)}</Cifra>
-                    <Boton
-                      variante="fantasma"
-                      onClick={() => setCarrito((c) => quitarDescuento(c, d.id))}
-                      aria-label="Quitar el descuento"
-                    >
-                      ×
-                    </Boton>
+                    {/*
+                      UNA PROMO NO SE SACA A MANO. El motor la vuelve a poner en
+                      el toque siguiente, así que la × sería un botón que
+                      deshace algo por un segundo — la peor clase de control.
+                      Lo que se apaga es la promo, y eso se hace en su pantalla.
+                    */}
+                    {esAutomatico(d) ? (
+                      <span className="orden-descuento-auto" aria-label="Promoción automática">
+                        auto
+                      </span>
+                    ) : (
+                      <Boton
+                        variante="fantasma"
+                        onClick={() => setCarrito((c) => quitarDescuento(c, d.id))}
+                        aria-label="Quitar el descuento"
+                      >
+                        ×
+                      </Boton>
+                    )}
                   </li>
                 ))}
               </ul>

@@ -182,6 +182,24 @@ Combinaciones — la parte que rompe los motores de promociones:
 totales distintos, dos cajeros cobran distinto por el mismo pedido y nadie puede reproducir el
 problema después.
 
+**Los 37 corren desde F5**, y la lista creció en tres renglones que salieron de escribirlo:
+
+```
+✓ una franja de 22:00 a 02:00 aplica a las once de la noche
+✓ un combo más caro que sus partes no descuenta, tampoco cobra de más
+✓ el orden en que llegan las promos tampoco altera el resultado
+```
+
+El primero es una falla que nadie habría reportado: con la comparación ingenua —`hhmm >= desde
+&& hhmm <= hasta`— una franja que cruza la medianoche **no aplica nunca**, y una promo que no
+se activa jamás se ve igual que una noche sin clientes.
+
+Y **"una línea ya descontada a mano no recibe la misma promo dos veces"** se probó de la única
+forma en que la firma congelada lo permite: el evaluador no ve los descuentos manuales —no
+están en el carrito que recibe— así que lo que garantiza es que una promo emite **como mucho
+una fila por línea**. La otra mitad la cubre `carrito.ts`, que vuelve a evaluar desde cero en
+cada toque en vez de acumular; eso tiene sus propios tests en la capa 3.
+
 ### `time.ts`
 
 ```
@@ -269,7 +287,8 @@ Todo `.ts` de feature que no sea React. Ejemplos concretos:
 |---|---|
 | `orders/tablero.ts` | El orden del tablero —por estado y después la más vieja arriba, porque al revés la que lleva veinte minutos se hunde sola a medida que entran otras—, el tono de la espera, y que el siguiente paso salga de la tabla de transiciones de `@agk/core` y no de una copia |
 | `printing/cola.ts` | De a uno y en orden; que lo reintentable se reintente y lo que no va a funcionar nunca no; que se rinda sin quedarse trabada, y que una excepción del adaptador no deje de imprimir todo lo que venga detrás |
-| `take-order/carrito.ts` | Agregar, quitar, cambiar cantidad, variantes, **misma línea vs. línea nueva**, y los descuentos: que un porcentaje de línea use la línea como base y no el subtotal —con una sola línea los dos números coinciden, así que la prueba fácil no lo encuentra— y que sacar una línea se lleve sus descuentos, o el total puede quedar negativo |
+| `take-order/carrito.ts` | Agregar, quitar, cambiar cantidad, variantes, **misma línea vs. línea nueva**, y los descuentos: que un porcentaje de línea use la línea como base y no el subtotal —con una sola línea los dos números coinciden, así que la prueba fácil no lo encuentra— y que sacar una línea se lleve sus descuentos, o el total puede quedar negativo. Y desde F5, `conLasPromos`: que reevaluar no acumule, que el id del descuento automático **no cambie** mientras la promo siga aplicando (es su clave de idempotencia), y que una cortesía del 100% deje a la promo sin lugar en vez de reventar `orderTotals` |
+| `products/promociones.ts` | Que una promo se pueda **leer**: "Lleve 2, pague 1 en Batido verde", "martes, de 14:00 a 17:00". Es la mitad del argumento por el que el motor es una unión cerrada (§5.16), y el único lugar donde un 2x1 con el producto equivocado se ve **antes** de guardarse |
 | `caja/arqueo.ts` (en `@agk/core`) | `expected = apertura + ventas_en_efectivo + Σ movimientos`, **para mostrar** mientras el turno está abierto; el que se guarda lo calcula `close_shift`. Y el conteo del cajón: que el monto salga del desglose y no de un campo aparte |
 | `cash/turno.ts` | Lo que decide la pantalla: contar sin romperse mientras alguien corrige un renglón, y que la diferencia **no diga nada** hasta que se cuente algo — cero contado sobre ¢187 400 no es "faltan ¢187 400", es que todavía no empezó |
 | `reports/dateRange.ts` | Rangos preestablecidos (hoy, ayer, semana, mes) sobre día de negocio |

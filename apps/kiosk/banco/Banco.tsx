@@ -18,8 +18,10 @@ import { Comparacion } from '../src/app/Ajustes';
 import {
   EditorDeCategoria,
   EditorDeProducto,
+  EditorDePromocion,
   EditorDeVariantes,
-  ListaDeCatalogo
+  ListaDeCatalogo,
+  ListaDePromociones
 } from '../src/features/products';
 import { Mostrador } from '../src/features/take-order';
 import { TableroDeOrdenes } from '../src/features/orders';
@@ -226,6 +228,72 @@ const CIERRES_DE_MUESTRA = [
 const QUIEN_DE_MUESTRA = (id: string): string =>
   id === 'ffffffff-2222-7000-8000-000000000002' ? 'Jafet Duarte' : 'María Fernanda Rojas';
 
+/* LAS PROMOS, con los tres estados que la lista tiene que saber decir:
+   apagada, encendida y corriendo, y encendida esperando su dia. */
+const PROMOS_DE_MUESTRA = [
+  {
+    id: 'ffffffff-4444-7000-8000-000000000001',
+    nombre: '2x1 en batidos',
+    activa: true,
+    dias: [] as number[],
+    orden: 1,
+    apilable: true,
+    regla: {
+      kind: 'buy_x_get_y' as const,
+      productIds: [CAFE],
+      buyQty: 2,
+      freeQty: 1
+    }
+  },
+  {
+    id: 'ffffffff-4444-7000-8000-000000000002',
+    nombre: 'Tardes de martes',
+    activa: true,
+    dias: [2],
+    horaDesde: '14:00',
+    horaHasta: '17:00',
+    orden: 2,
+    apilable: true,
+    regla: {
+      kind: 'percent_off' as const,
+      scope: { on: 'order' as const },
+      percent: 20
+    }
+  },
+  {
+    id: 'ffffffff-4444-7000-8000-000000000003',
+    nombre: 'Combo del día',
+    activa: false,
+    dias: [] as number[],
+    orden: 3,
+    apilable: false,
+    regla: {
+      kind: 'combo_price' as const,
+      productIds: [CAFE, 'bbbbbbbb-0000-7000-8000-000000000003'],
+      price: 3500
+    }
+  }
+];
+
+/* La misma promo, en la forma que come el evaluador: el 2x1 que el mostrador
+   tiene que aplicar solo. Es lo unico que hace visible el renglon "auto" del
+   carrito y el nombre de la promo en vez del motivo. */
+const PROMOS_DEL_MOTOR = [
+  {
+    id: 'ffffffff-4444-7000-8000-000000000001',
+    name: '2x1 en café',
+    active: true,
+    priority: 1,
+    stackable: true,
+    rule: {
+      kind: 'buy_x_get_y' as const,
+      productIds: [CAFE],
+      buyQty: 2,
+      freeQty: 1
+    }
+  }
+];
+
 /* El tablero con los tres estados y una anulada: es lo que hay que poder mirar
    en las dos paletas, porque los tonos de la espera son casi todo el diseño. */
 const AHORA_DEL_BANCO = Date.parse('2026-09-02T18:00:00.000Z');
@@ -289,7 +357,9 @@ export function Banco() {
   /* En el banco los formularios SI se abren: es la unica forma de mirarlos en
      los dos shells y las dos paletas sin levantar Electron. Guardar falla con
      "no hay proceso principal detras", que tambien vale la pena ver. */
-  const [editando, setEditando] = useState<'nada' | 'producto' | 'categoria'>('nada');
+  const [editando, setEditando] = useState<
+    'nada' | 'producto' | 'categoria' | 'promociones' | 'promocion'
+  >('nada');
   const [modo, setModo] = useState<'catalogo' | 'shell' | 'login'>('catalogo');
   const [shell, setShell] = useState<TipoShell>('sidebar');
   /* Los dos estados de Caja. Abrir y cerrar los alternan; ver mas abajo. */
@@ -421,6 +491,7 @@ export function Banco() {
               productos={PRODUCTOS_DE_MUESTRA}
               grupos={GRUPOS_DE_MUESTRA}
               variantes={VARIANTES_DE_MUESTRA}
+              promociones={PROMOS_DEL_MOTOR}
               alCobrar={() =>
                 Promise.resolve({ ok: false, motivo: 'El banco no cobra de verdad.' })
               }
@@ -476,6 +547,28 @@ export function Banco() {
                 />
               }
             />
+          ) : vista === 'products' && editando === 'promocion' ? (
+            <EditorDePromocion
+              promocion={PROMOS_DE_MUESTRA[1] as never}
+              esNueva={false}
+              productos={PRODUCTOS_DE_MUESTRA}
+              categorias={CATEGORIAS_DE_MUESTRA}
+              alGuardar={() => setEditando('promociones')}
+              alCancelar={() => setEditando('promociones')}
+            />
+          ) : vista === 'products' && editando === 'promociones' ? (
+            <ListaDePromociones
+              promociones={PROMOS_DE_MUESTRA}
+              productos={PRODUCTOS_DE_MUESTRA}
+              categorias={CATEGORIAS_DE_MUESTRA}
+              /* Un martes a las 3 de la tarde: es el único instante donde los
+                 tres estados de la lista se ven a la vez. */
+              ahora={new Date('2026-09-01T21:00:00.000Z')}
+              alEditar={() => setEditando('promocion')}
+              alPrender={() => undefined}
+              alCrear={() => setEditando('promocion')}
+              alVolver={() => setEditando('nada')}
+            />
           ) : vista === 'products' && editando === 'categoria' ? (
             <EditorDeCategoria
               categoria={CATEGORIAS_DE_MUESTRA[0] as never}
@@ -491,6 +584,7 @@ export function Banco() {
               alEditarCategoria={() => setEditando('categoria')}
               alCrearProducto={() => setEditando('producto')}
               alCrearCategoria={() => setEditando('categoria')}
+              alVerPromociones={() => setEditando('promociones')}
             />
           ) : vista === 'settings' ? (
             <div className="ajustes">

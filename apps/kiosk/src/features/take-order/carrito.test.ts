@@ -8,6 +8,9 @@ import {
   cambiarNota,
   carritoVacio,
   clienteDeLaOrden,
+  conLasPromos,
+  esAutomatico,
+  nombreDeLaPromo,
   descuentoDe2x1,
   esLaMismaLinea,
   lineasCon2x1,
@@ -24,6 +27,7 @@ import {
   totales
 } from './carrito.js';
 import type { Carrito, PagoConVuelto, VarianteElegida } from './carrito.js';
+import type { Promotion } from '@agk/core';
 
 /**
  * EL CARRITO (TESTING capa 3).
@@ -652,5 +656,146 @@ describe('para comer aqui o para llevar', () => {
    */
   it('el mostrador ofrece dos, y ninguno es delivery', () => {
     expect(TIPOS_DEL_MOSTRADOR.map((t) => t.valor)).toEqual(['dine_in', 'pickup']);
+  });
+});
+
+describe('las promociones automaticas', () => {
+  const DOS_X_UNO: Promotion = {
+    id: 'promo-2x1',
+    name: '2x1 en café',
+    active: true,
+    priority: 1,
+    stackable: true,
+    rule: { kind: 'buy_x_get_y', productIds: [CAFE], buyQty: 2, freeQty: 1 }
+  };
+
+  const AHORA = new Date('2026-09-01T21:00:00.000Z');
+  const CATEGORIA = () => 'cat-1';
+
+  /** Ids predecibles: lo que se prueba acá es cuáles se conservan. */
+  const idsSeguidos = (): (() => string) => {
+    let n = 0;
+    return () => {
+      n += 1;
+      return `01930000-5555-7000-8000-${String(n).padStart(12, '0')}`;
+    };
+  };
+
+  /** Dos cafés en una línea: el par que el 2x1 necesita. */
+  const dosCafes = (): Carrito => {
+    const nuevo = contador();
+    return agregar(agregar(carritoVacio(), cafe, nuevo), cafe, nuevo);
+  };
+
+  it('un 2x1 configurado descuenta solo, sin que nadie lo toque', () => {
+    const carrito = dosCafes();
+    const con = conLasPromos(carrito, [DOS_X_UNO], CATEGORIA, AHORA, idsSeguidos());
+
+    expect(con.descuentos).toHaveLength(1);
+    expect(con.descuentos[0]?.amount).toBe(1500);
+    expect(con.descuentos[0]?.promotionId).toBe('promo-2x1');
+    expect(totales(con).total).toBe(1500);
+  });
+
+  it('sin promos vigentes no queda ningun descuento automatico', () => {
+    const carrito = dosCafes();
+    const apagada: Promotion = { ...DOS_X_UNO, active: false };
+    expect(conLasPromos(carrito, [apagada], CATEGORIA, AHORA).descuentos).toEqual([]);
+  });
+
+  /**
+   * SE VUELVE A EVALUAR DESDE CERO. Sumar sobre lo anterior es como un 2x1
+   * termina aplicado dos veces cuando alguien agrega y saca una unidad.
+   */
+  it('reevaluar dos veces no acumula descuentos', () => {
+    const carrito = dosCafes();
+    const una = conLasPromos(carrito, [DOS_X_UNO], CATEGORIA, AHORA, idsSeguidos());
+    const otra = conLasPromos(una, [DOS_X_UNO], CATEGORIA, AHORA, idsSeguidos());
+
+    expect(otra.descuentos).toHaveLength(1);
+    expect(totales(otra).total).toBe(1500);
+  });
+
+  /**
+   * EL ID SE CONSERVA. Es la clave de idempotencia de la fila de
+   * `order_discounts` (README 5.17): si cambiara en cada toque, un reintento de
+   * la cola escribiria un descuento nuevo en vez de reconocer el que ya subio.
+   */
+  it('el id del descuento automatico no cambia mientras la promo siga aplicando', () => {
+    const carrito = dosCafes();
+    const una = conLasPromos(carrito, [DOS_X_UNO], CATEGORIA, AHORA, idsSeguidos());
+    const otra = conLasPromos(una, [DOS_X_UNO], CATEGORIA, AHORA, idsSeguidos());
+
+    expect(otra.descuentos[0]?.id).toBe(una.descuentos[0]?.id);
+  });
+
+  it('si la promo deja de aplicar, su descuento se va', () => {
+    const carrito = dosCafes();
+    const con = conLasPromos(carrito, [DOS_X_UNO], CATEGORIA, AHORA, idsSeguidos());
+    const conUnaSola = cambiarCantidad(con, con.lineas[0]?.id ?? '', 1);
+    const despues = conLasPromos(conUnaSola, [DOS_X_UNO], CATEGORIA, AHORA, idsSeguidos());
+
+    expect(despues.descuentos).toEqual([]);
+  });
+
+  /** Manual y automatico conviven: el motor propone, el cajero suma encima. */
+  it('un descuento a mano sobrevive a la reevaluacion', () => {
+    const carrito = dosCafes();
+    const conMano = aplicarDescuento(carrito, {
+      kind: 'amount',
+      value: 200,
+      reason: 'cortesia'
+    });
+    if (!conMano.ok) throw new Error('el descuento a mano no entró');
+
+    const con = conLasPromos(conMano.carrito, [DOS_X_UNO], CATEGORIA, AHORA, idsSeguidos());
+    expect(con.descuentos.filter((d) => d.promotionId === undefined)).toHaveLength(1);
+    expect(con.descuentos.filter((d) => d.promotionId !== undefined)).toHaveLength(1);
+  });
+
+  /**
+   * LO QUE LAS PROMOS PUEDEN OCUPAR ES LO QUE SOBRA.
+   *
+   * El motor recorta al subtotal, pero no ve los descuentos manuales. Sin el
+   * segundo recorte, una cortesía del 100% más un 2x1 le pediría a
+   * `orderTotals` un descuento mayor que el subtotal — y `orderTotals` corta
+   * con una excepción, o sea que la pantalla de cobro se caería con la orden ya
+   * armada.
+   */
+  it('una cortesia del 100% deja a la promo sin lugar, y no revienta', () => {
+    const carrito = dosCafes();
+    const cortesia = aplicarDescuento(carrito, {
+      kind: 'percent',
+      value: 100,
+      reason: 'cortesia'
+    });
+    if (!cortesia.ok) throw new Error('la cortesía no entró');
+
+    const con = conLasPromos(cortesia.carrito, [DOS_X_UNO], CATEGORIA, AHORA, idsSeguidos());
+
+    expect(() => totales(con)).not.toThrow();
+    expect(totales(con).total).toBe(0);
+    expect(totales(con).discountTotal).toBe(3000);
+  });
+
+  it('el nombre de la promo es lo que se muestra, no el motivo', () => {
+    const carrito = dosCafes();
+    const con = conLasPromos(carrito, [DOS_X_UNO], CATEGORIA, AHORA, idsSeguidos());
+    const d = con.descuentos[0];
+    if (d === undefined) throw new Error('no hubo descuento');
+
+    expect(nombreDeLaPromo(d, [DOS_X_UNO])).toBe('2x1 en café');
+    expect(esAutomatico(d)).toBe(true);
+  });
+
+  it('un descuento a mano no tiene nombre de promo', () => {
+    const carrito = agregar(carritoVacio(), cafe, contador());
+    const conMano = aplicarDescuento(carrito, { kind: 'amount', value: 100, reason: 'ajuste' });
+    if (!conMano.ok) throw new Error('el descuento a mano no entró');
+    const d = conMano.carrito.descuentos[0];
+    if (d === undefined) throw new Error('no hubo descuento');
+
+    expect(nombreDeLaPromo(d, [DOS_X_UNO])).toBeUndefined();
+    expect(esAutomatico(d)).toBe(false);
   });
 });

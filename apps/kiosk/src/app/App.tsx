@@ -177,9 +177,13 @@ export function App() {
           {vista === 'settings' ? (
             <Ajustes />
           ) : vista === 'products' ? (
-            <Productos />
+            <Productos ahora={() => new Date(Date.now() - (reloj?.offsetMs ?? 0))} />
           ) : vista === 'take-order' ? (
-            <TomarOrden />
+            /* La hora CORREGIDA, como función: la vigencia de una promo se mide
+               cuando el carrito cambia, no cuando se montó la pantalla — un
+               mostrador abierto ocho horas evaluaría toda la tarde con la hora
+               de la mañana. */
+            <TomarOrden ahora={() => new Date(Date.now() - (reloj?.offsetMs ?? 0))} />
           ) : vista === 'orders' ? (
             /* El dia de negocio sale del reloj CORREGIDO y del corte de las 5
                am (README 5.5): a las 11 de la noche del martes la orden sigue

@@ -1,6 +1,7 @@
 import { Panel } from '@agk/ui-glass';
 import {
   categoriaSchema,
+  filaDePromocionSchema,
   grupoDeVariantesSchema,
   productoSchema,
   uuidV7,
@@ -26,7 +27,19 @@ import './tomarOrden.css';
  * `ContextoDeOrden` en `electron/datos/escrituras.ts`.
  */
 
-export function TomarOrden() {
+export interface TomarOrdenProps {
+  /**
+   * QUE HORA ES, con el reloj CORREGIDO (README 5.5).
+   *
+   * Llega desde afuera por la misma razón que el día de negocio del tablero: el
+   * offset lo mide el proceso principal, y la pantalla no tiene cómo saberlo.
+   * Con la hora cruda de una PC atrasada, una promo "de 2 a 5" arranca cuando
+   * la PC dice que son las dos.
+   */
+  ahora: () => Date;
+}
+
+export function TomarOrden({ ahora }: TomarOrdenProps) {
   const categorias = useConsulta('categorias', categoriaSchema);
   const productos = useConsulta('productos', productoSchema);
   /*
@@ -37,6 +50,12 @@ export function TomarOrden() {
    */
   const grupos = useConsulta('gruposDeVariantes', grupoDeVariantesSchema);
   const variantes = useConsulta('variantes', varianteSchema);
+  /*
+   * Las promos bajan ENTERAS y sin filtrar por vigencia: esa regla vive en
+   * `estaVigente`, con la zona horaria del negocio adentro, y escribirla otra
+   * vez en el SQL de la consulta serían dos definiciones de lo mismo.
+   */
+  const promociones = useConsulta('promociones', filaDePromocionSchema);
 
   if (categorias.estado === 'cargando' || productos.estado === 'cargando') {
     return (
@@ -74,6 +93,11 @@ export function TomarOrden() {
          */
         grupos={grupos.estado === 'listo' ? grupos.filas : []}
         variantes={variantes.estado === 'listo' ? variantes.filas : []}
+        /* Si las promos no cargaron se vende SIN ellas, igual que con las
+           variantes: cobrar precio de lista es un error que se ve y se
+           corrige; frenar la venta por una promo es perderla. */
+        promociones={promociones.estado === 'listo' ? promociones.filas : []}
+        ahora={ahora}
         alCobrar={(carrito, ordenId, pagos) => cobrar(carrito, ordenId, pagos)}
       />
     </div>
