@@ -1624,7 +1624,7 @@ ve (§5.8). Hasta acá los empleados vienen sembrados desde F1.
 > **Salida:** el arqueo de caja cuadra con el reporte de ventas del mismo día de negocio, y un
 > 2x1 configurado por el dueño se aplica solo en Tomar Orden, sin red.
 
-**Caja y el motor de promociones ya están.** Abrir contando el cajón, anotar entradas y salidas, y cerrar contra lo que
+**Caja, el motor de promociones, Reportes y el Tablero ya están.** Abrir contando el cajón, anotar entradas y salidas, y cerrar contra lo que
 debería haber — con las tres decisiones que salieron de construirla anotadas en §5.6. El
 esqueleto del servidor existía desde F2 (`open_shift`, `add_cash_movement`, `close_shift` y el
 cierre diferido); lo que faltaba era la mitad de arriba, y con ella una consulta que el puente
@@ -1642,7 +1642,41 @@ abrirla. Lo cuida `scripts/check-consultas.mjs`, sexto guardia de CI.
 mitad del carrito que lo aplica solo en cada toque. Las cuatro decisiones que salieron de
 escribirlo están en §5.16.
 
-Falta de F5: **Dashboard, Reportes y la gestión de empleados en Ajustes.**
+**Reportes y el Tablero** cierran la mitad que cuenta. Cinco agregaciones que hace SQLite —no
+se traen las órdenes del mes para sumarlas en JavaScript—, todas recortadas por `business_day` y
+nunca por `created_at`: una venta de las 00:30 del miércoles es del martes (§5.5), y un reporte
+que la ponga en el miércoles no cuadra con el arqueo del turno que la cobró.
+
+Y el criterio de salida quedó **en pantalla**: mirando un solo día, Reportes pone el efectivo
+que contó el reporte al lado del que calculó `close_shift`. Si coinciden, no falta ninguna
+venta. Si no, la diferencia dice cuánto se quedó sin subir — un dato que antes había que deducir
+mirando el buzón.
+
+El Tablero contesta cuatro preguntas y ninguna más: cuánto llevamos hoy, qué está esperando en
+el mostrador, si la caja está abierta y qué se está vendiendo. **No repite ninguna cuenta**:
+reusa las mismas consultas que abre cada botón, porque un `SELECT` propio "para el dashboard" es
+cómo el número de arriba termina diciendo algo distinto del de la pantalla de al lado.
+
+Falta de F5: **la gestión de empleados en Ajustes.**
+
+#### Dos pruebas que solo pasaban el día que se escribieron
+
+Salieron del deep-check de esta tanda y valen por lo que enseñan.
+
+`anulacionReal.test.ts` tenía el día de negocio **clavado a mano** (`'2026-09-02'`). Al día
+siguiente `open_shift` —que abre con `now()`— ya no adoptaba esa orden, porque la adopción es
+por `business_day` (§5.6): `cash_sales` salía en cero y la prueba fallaba sin que nada estuviera
+roto. Y `cierreRealDiferido.test.ts` calculaba el día con `toISOString().slice(0, 10)`, que es
+el día de **Greenwich**: entre las 6 de la tarde y la medianoche en Costa Rica ya es el día
+siguiente allá. Las dos usan ahora `businessDayOf`, que es la función que el servidor tiene
+espejada en SQL con su test de paridad detrás.
+
+La tercera era más fina: el mismo test leía el rastro de estados `order=changed_at` **mezclando
+dos relojes** — el `pending` con la hora de esta PC (va en el payload de `create_order`) y los
+otros dos con el `now()` del servidor, porque no mandaba `changedAt`. Con la PC apenas
+adelantada, el rastro salía `preparing, pending, ready`. El cliente de verdad manda siempre el
+suyo, del reloj corregido; el test no lo hacía, y por eso probaba una forma de payload que la
+app no usa.
 
 ### F6 — Endurecimiento y despliegue
 

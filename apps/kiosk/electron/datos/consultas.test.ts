@@ -257,3 +257,91 @@ describe('la caja', () => {
     expect(turno?.desgloseDeApertura).toEqual([]);
   });
 });
+
+describe('los reportes', () => {
+  const DEL_REPORTE = [
+    'ventasPorDia',
+    'pagosPorMetodo',
+    'productosVendidos',
+    'ventasPorEmpleado',
+    'descuentosPorMotivo'
+  ] as const;
+
+  /**
+   * TODO SE RECORTA POR `business_day`, NUNCA POR `created_at`.
+   *
+   * Una venta de las 00:30 del miércoles pertenece al martes (README 5.5). Una
+   * consulta que recorte por el instante la pone en el miércoles, y entonces el
+   * reporte no cuadra con el arqueo del turno que la cobró — que es exactamente
+   * el "la caja no cuadra con el reporte" del 5.6.
+   */
+  it('ninguna recorta por created_at', () => {
+    for (const nombre of DEL_REPORTE) {
+      expect(CONSULTAS[nombre].sql).toContain('business_day BETWEEN ? AND ?');
+      expect(CONSULTAS[nombre].sql).not.toMatch(/created_at/i);
+    }
+  });
+
+  it('las cinco piden dos dias de negocio', () => {
+    for (const nombre of DEL_REPORTE) {
+      expect(leerParametros(CONSULTAS[nombre], ['2026-08-27', '2026-09-02'])).toEqual([
+        '2026-08-27',
+        '2026-09-02'
+      ]);
+      // Un uuid no es un dia de negocio.
+      expect(
+        leerParametros(CONSULTAS[nombre], ['01930000-6666-7000-8000-000000000001', '2026-09-02'])
+      ).toBeNull();
+    }
+  });
+
+  /*
+   * LAS DOS REGLAS DE LAS ANULADAS, Y LAS DOS SON CORRECTAS.
+   *
+   * Lo que se VENDIO no las cuenta: una orden anulada no es una venta. Lo que
+   * se COBRO si, porque la plata entro al cajon — y lo que la saca es el
+   * movimiento `payout` de la anulacion (README 5.12).
+   */
+  it('lo vendido excluye las anuladas y las cuenta aparte', () => {
+    expect(CONSULTAS.ventasPorDia.sql).toContain('AS anuladas');
+    expect(CONSULTAS.ventasPorDia.sql).toContain(
+      "sum(CASE WHEN status = 'cancelled' THEN 0 ELSE total END)"
+    );
+  });
+
+  it('lo cobrado NO filtra las anuladas, y dice cuanto de eso lo es', () => {
+    expect(CONSULTAS.pagosPorMetodo.sql).not.toMatch(/status != 'cancelled'/);
+    expect(CONSULTAS.pagosPorMetodo.sql).toContain('AS anulado');
+  });
+
+  it('el top de productos y los descuentos si excluyen las anuladas', () => {
+    expect(CONSULTAS.productosVendidos.sql).toContain("status != 'cancelled'");
+    expect(CONSULTAS.descuentosPorMotivo.sql).toContain("status != 'cancelled'");
+  });
+
+  /**
+   * UN PRODUCTO BORRADO SIGUE HABIENDOSE VENDIDO. Con un `JOIN` a secas su
+   * renglon desaparece del top y la suma de la tabla ya no llega al total de
+   * arriba, que es de las cosas que cualquiera nota.
+   */
+  it('el top de productos no pierde los que ya no estan en el catalogo', () => {
+    expect(CONSULTAS.productosVendidos.sql).toContain('LEFT JOIN products');
+  });
+
+  it('una fila de venta por dia llega como dominio', () => {
+    const [dia] = leerFilas(CONSULTAS.ventasPorDia, [
+      { dia: '2026-09-02', ordenes: 9, anuladas: 1, total: 51800, descuentos: 1500 }
+    ]) as { dia: string; ordenes: number; total: number }[];
+
+    expect(dia?.dia).toBe('2026-09-02');
+    expect(dia?.total).toBe(51800);
+  });
+
+  it('un metodo de pago que no existe se descarta, no rompe la lista', () => {
+    const buenas = leerFilas(CONSULTAS.pagosPorMetodo, [
+      { metodo: 'cash', total: 402600, anulado: 3800, cuantos: 84 },
+      { metodo: 'cheque', total: 1000, anulado: 0, cuantos: 1 }
+    ]);
+    expect(buenas).toHaveLength(1);
+  });
+});

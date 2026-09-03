@@ -39,11 +39,16 @@ import {
   businessDaySchema,
   filaDeCategoriaSchema,
   filaDeCuentaSchema,
+  filaDeDescuentoSchema,
+  filaDeDiaSchema,
   filaDeEmpleadoSchema,
+  filaDeEmpleadoVendedorSchema,
   filaDeGrupoSchema,
   filaDeMovimientoSchema,
   filaDeOrdenSchema,
+  filaDePagoSchema,
   filaDeProductoSchema,
+  filaDeProductoVendidoSchema,
   filaDePromocionSchema,
   filaDeSumaSchema,
   filaDeTicketSchema,
@@ -192,6 +197,124 @@ export const CONSULTAS = {
     sql: 'SELECT id, ticket_document FROM orders WHERE id = ?',
     fila: filaDeTicketSchema,
     parametros: conForma(idSchema)
+  },
+
+  /* ------------------------------------------------------------------------
+     LOS REPORTES.
+
+     Cinco agregaciones, y las cinco las hace SQLite. Traer las ordenes del mes
+     para sumarlas en JavaScript serian miles de filas por el IPC cada vez que
+     alguien mueve el rango — y la suma la haria el proceso que ademas tiene que
+     dibujar.
+
+     TODAS RECORTAN POR `business_day`, nunca por `created_at`. Es la regla del
+     README 5.5 llevada a su consecuencia: una venta de las 00:30 del miercoles
+     pertenece al martes, y un reporte que la ponga en el miercoles no cuadra
+     con el arqueo del turno que la cobro.
+
+     `BETWEEN` sobre texto funciona porque 'YYYY-MM-DD' ordena igual como texto
+     que como fecha. Es la misma propiedad por la que el dia de negocio se
+     guarda asi.
+     ------------------------------------------------------------------------ */
+
+  /*
+   * LAS ANULADAS SE CUENTAN APARTE, NO SE FILTRAN.
+   *
+   * Una orden anulada no es una venta (README 5.12), asi que no entra en
+   * `total` ni en `ordenes`. Pero saber CUANTAS hubo es justo lo que el dueño
+   * necesita para preguntarse por que: un dia con seis anulaciones no se ve en
+   * ningun otro numero de la pantalla.
+   */
+  ventasPorDia: {
+    sql:
+      'SELECT business_day AS dia, ' +
+      "sum(CASE WHEN status = 'cancelled' THEN 0 ELSE 1 END) AS ordenes, " +
+      "sum(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS anuladas, " +
+      "coalesce(sum(CASE WHEN status = 'cancelled' THEN 0 ELSE total END), 0) AS total, " +
+      "coalesce(sum(CASE WHEN status = 'cancelled' THEN 0 ELSE discount_total END), 0) " +
+      'AS descuentos ' +
+      'FROM orders WHERE business_day BETWEEN ? AND ? ' +
+      'GROUP BY business_day ORDER BY business_day',
+    fila: filaDeDiaSchema,
+    parametros: conForma(businessDaySchema, businessDaySchema)
+  },
+
+  /*
+   * COMO PAGARON. Y acá las anuladas SI entran en el total, a proposito.
+   *
+   * Lo que se VENDIO no las cuenta; lo que se COBRO si, porque la plata entro
+   * de verdad al cajon — y lo que la saca es el movimiento `payout` de la
+   * anulacion, que vive en la caja (README 5.12).
+   *
+   * Por eso viaja tambien cuanto de ese total es de ordenes anuladas: es el
+   * unico par de numeros con el que el reporte y el arqueo del mismo dia se
+   * pueden comparar sin que nadie tenga que explicar la diferencia. Ese es,
+   * textual, el criterio de salida de F5.
+   */
+  pagosPorMetodo: {
+    sql:
+      'SELECT p.method AS metodo, coalesce(sum(p.amount), 0) AS total, ' +
+      "coalesce(sum(CASE WHEN o.status = 'cancelled' THEN p.amount ELSE 0 END), 0) AS anulado, " +
+      'count(*) AS cuantos ' +
+      'FROM order_payments p JOIN orders o ON o.id = p.order_id ' +
+      'WHERE o.business_day BETWEEN ? AND ? GROUP BY p.method ORDER BY sum(p.amount) DESC',
+    fila: filaDePagoSchema,
+    parametros: conForma(businessDaySchema, businessDaySchema)
+  },
+
+  /*
+   * LO QUE MAS SE VENDIO, con el nombre de HOY y no el congelado.
+   *
+   * Es al reves que el ticket (README 5.7) y las dos son correctas porque
+   * contestan preguntas distintas: el ticket dice QUE SE VENDIO ese dia, el
+   * reporte agrupa por PRODUCTO. Con el nombre congelado, "Café con leche" y
+   * "Cafe con leche" serian dos renglones del top que nadie puede sumar.
+   *
+   * El `LEFT JOIN` y no un `JOIN`: un producto borrado del catalogo sigue
+   * habiendose vendido, y perder su renglon haria que la suma del top no
+   * llegue nunca al total de arriba.
+   */
+  productosVendidos: {
+    sql:
+      "SELECT i.product_id AS id, coalesce(pr.name, 'Un producto que ya no está') AS nombre, " +
+      'sum(i.qty) AS cantidad, coalesce(sum(i.line_total), 0) AS total ' +
+      'FROM order_items i JOIN orders o ON o.id = i.order_id ' +
+      'LEFT JOIN products pr ON pr.id = i.product_id ' +
+      "WHERE o.business_day BETWEEN ? AND ? AND o.status != 'cancelled' " +
+      'GROUP BY i.product_id, pr.name ORDER BY sum(i.line_total) DESC LIMIT 20',
+    fila: filaDeProductoVendidoSchema,
+    parametros: conForma(businessDaySchema, businessDaySchema)
+  },
+
+  /*
+   * QUIEN COBRO. Solo el id: el nombre lo resuelve la pantalla con la consulta
+   * de empleados, que es la unica que toca esa tabla — al lado de `name` vive
+   * `pin_hash`, y una consulta mas que la lea es una superficie mas.
+   */
+  ventasPorEmpleado: {
+    sql:
+      'SELECT employee_id AS id, count(*) AS ordenes, coalesce(sum(total), 0) AS total ' +
+      "FROM orders WHERE business_day BETWEEN ? AND ? AND status != 'cancelled' " +
+      'GROUP BY employee_id ORDER BY sum(total) DESC',
+    fila: filaDeEmpleadoVendedorSchema,
+    parametros: conForma(businessDaySchema, businessDaySchema)
+  },
+
+  /*
+   * LO QUE SE REGALO, por motivo.
+   *
+   * Es la pregunta que el motivo tipificado existe para contestar (README
+   * 5.16): "¿cuanto regale en 2x1 este mes?". Con texto libre en `reason`, "se
+   * equivoco" y "error" serian dos renglones distintos y no habria respuesta.
+   */
+  descuentosPorMotivo: {
+    sql:
+      'SELECT d.reason AS motivo, coalesce(sum(d.amount), 0) AS total, count(*) AS cuantos ' +
+      'FROM order_discounts d JOIN orders o ON o.id = d.order_id ' +
+      "WHERE o.business_day BETWEEN ? AND ? AND o.status != 'cancelled' " +
+      'GROUP BY d.reason ORDER BY sum(d.amount) DESC',
+    fila: filaDeDescuentoSchema,
+    parametros: conForma(businessDaySchema, businessDaySchema)
   },
 
   /*

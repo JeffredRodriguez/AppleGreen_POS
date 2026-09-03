@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { PowerSyncDatabase } from '@powersync/node';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppSchema } from '@agk/db';
+import { businessDayOf } from '@agk/core';
 
 /**
  * EL CIERRE DE CAJA ESPERA A SUS VENTAS — CONTRA DEV. Capa 7 de TESTING.
@@ -178,7 +179,17 @@ describe.skipIf(process.env['E2E'] !== '1')('el cierre de caja espera a sus vent
     const turno = randomUUID();
     const buena = randomUUID();
     const rota = randomUUID();
-    const hoy = new Date().toISOString().slice(0, 10);
+    /*
+     * EL DIA DE NEGOCIO, no la fecha UTC.
+     *
+     * `toISOString().slice(0, 10)` da el dia de Greenwich: en Costa Rica, entre
+     * las 6 de la tarde y la medianoche ya es el dia siguiente alla, y entre
+     * medianoche y las 5 am el dia de negocio todavia es el anterior aca. En
+     * las dos franjas este test armaba ordenes de un dia que el turno no
+     * adopta. `businessDayOf` es la misma funcion que el servidor espeja en
+     * SQL, con su test de paridad detras.
+     */
+    const hoy = businessDayOf(new Date());
 
     const siguienteSeq = async (): Promise<number> => {
       const ultimo = await base.getAll<{ seq: number }>(

@@ -1,0 +1,155 @@
+/* ============================================================================
+   TABLERO — el pulso del día.
+
+   Se mira de pie, cinco segundos, entre dos órdenes. Así que manda una sola
+   cosa: que las cuatro respuestas estén sin buscar, y que ningún número esté
+   sin su unidad de tiempo — "₡148 300" solo no dice nada, "₡148 300 hoy" sí.
+
+   Dibuja contenido y nunca cromo: no sabe que hay una barra lateral.
+   ============================================================================ */
+
+.pulso {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+.pulso-encabezado {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pulso-encabezado h1 {
+  margin: 0;
+  font-size: 22px;
+}
+.pulso-cuando {
+  color: var(--txt-tenue);
+  font-size: 14px;
+}
+
+/* --- Cuánto llevamos ------------------------------------------------------ */
+.pulso-cifras {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+@media (max-width: 900px) {
+  .pulso-cifras {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pulso-grande {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  align-content: center;
+  padding: 18px 20px;
+  border: 1px solid var(--bor-encuentro);
+  border-radius: var(--r-panel);
+  background: var(--sup-elevada);
+}
+.pulso-que {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--txt-tenue);
+}
+.pulso-detalle {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+
+.pulso-pagos {
+  margin: 0;
+  padding: 12px 16px;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  align-content: center;
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-panel);
+  background: var(--sup-panel);
+}
+.pulso-pagos li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pulso-pagos .pulso-que {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 13px;
+}
+
+/* --- Los tres paneles ----------------------------------------------------- */
+.pulso-columnas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.pulso-panel {
+  display: grid;
+  gap: 10px;
+}
+.pulso-panel header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pulso-panel h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.pulso-esperando {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pulso-vacio {
+  margin: 0;
+  color: var(--txt-tenue);
+  font-size: 13px;
+}
+
+.pulso-top {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+.pulso-top li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--bor-sutil);
+  font-size: 13px;
+}
+.pulso-top li:first-child {
+  border-top: none;
+}
+.pulso-top .pulso-que {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 13px;
+  color: var(--txt-fuerte);
+  overflow-wrap: anywhere;
+}
+.pulso-top .pulso-detalle {
+  font-variant-numeric: tabular-nums;
+}
+
+.pulso-acciones {
+  display: flex;
+  justify-content: end;
+}

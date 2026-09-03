@@ -9,7 +9,9 @@ import { Login } from './Login.js';
 import { Reloj } from './Reloj.js';
 import { VistaPendiente } from './VistaPendiente.js';
 import { LaCaja } from '../features/cash/index.js';
+import { ElTablero } from '../features/dashboard/index.js';
 import { Ordenes } from '../features/orders/index.js';
+import { LosReportes } from '../features/reports/index.js';
 import { Productos } from '../features/products/index.js';
 import { TomarOrden } from '../features/take-order/index.js';
 import { ITEMS_NAVEGACION } from './itemsNavegacion.js';
@@ -190,6 +192,19 @@ export function App() {
                siendo del martes. Se calcula aca, donde ya se conoce el offset,
                y no adentro de la pantalla. */
             <Ordenes dia={dia} />
+          ) : vista === 'dashboard' ? (
+            /* El pulso junta lo que las otras cuatro cuentan por separado, y
+               los botones llevan a cada una: es la pantalla de entrada, y
+               volver al mostrador no debería costar buscar en el menú. */
+            <ElTablero
+              dia={dia}
+              ahora={Date.now() - (reloj?.offsetMs ?? 0)}
+              alIrA={setVista}
+            />
+          ) : vista === 'reports' ? (
+            /* El MISMO día de negocio que la caja y el tablero: es lo que hace
+               que los tres números se puedan comparar (README 5.5). */
+            <LosReportes dia={dia} />
           ) : vista === 'cash' ? (
             /* La caja necesita el MISMO dia de negocio, y por una razon mas
                dura que el tablero: con el `OR` de las huerfanas, un dia

@@ -1,0 +1,183 @@
+/* ============================================================================
+   REPORTES — lo que pasó, por rango de día de negocio.
+
+   Se mira de pie, un minuto, al cerrar. Así que manda una sola cosa: que el
+   número que se está buscando esté arriba y solo, y que todo lo demás explique
+   de dónde salió.
+
+   Dibuja contenido y nunca cromo: no sabe que hay una barra lateral.
+   ============================================================================ */
+
+.reportes {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+.reportes-encabezado {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.reportes-encabezado h1 {
+  margin: 0;
+  font-size: 22px;
+}
+.reportes-cuando {
+  color: var(--txt-tenue);
+  font-size: 14px;
+}
+
+/* --- Elegir el rango ------------------------------------------------------ */
+.reportes-rango {
+  display: grid;
+  gap: 10px;
+}
+.reportes-recortes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.reportes-aMano {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+.reportes-aMano > .campo {
+  min-width: 9rem;
+}
+
+/* --- Las cifras de arriba ------------------------------------------------- */
+/* Lo que se vendió va primero y más grande: es lo que se vino a ver. Lo demás
+   está para explicarlo. */
+.reportes-cifras {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 10px;
+}
+.reportes-tarjeta {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  padding: 12px 14px;
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-panel);
+  background: var(--sup-panel);
+}
+.reportes-tarjeta[data-aviso='si'] {
+  border-color: var(--avi);
+}
+.reportes-tarjeta-que {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--txt-tenue);
+}
+
+/* --- Las dos columnas ----------------------------------------------------- */
+.reportes-columnas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.reportes-columna {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+/* --- Las listas ----------------------------------------------------------- */
+.reportes-lista h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.reportes-lista ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+.reportes-lista li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--bor-sutil);
+  font-size: 14px;
+}
+.reportes-lista li:first-child {
+  border-top: none;
+}
+.reportes-que {
+  color: var(--txt-fuerte);
+  overflow-wrap: anywhere;
+}
+.reportes-detalle {
+  color: var(--txt-tenue);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.reportes-vacio,
+.reportes-nota {
+  margin: 0;
+  color: var(--txt-tenue);
+  font-size: 13px;
+}
+.reportes-nota {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+/* LA BARRA VA CONTRA EL PRIMERO, no contra el total: lo que se lee de un top es
+   cuánto le saca el primero al segundo. Contra el total, veinte productos
+   parejos dan veinte barras de 5% y no se distingue ninguna.
+   Va debajo del texto y sin altura propia: es una comparación, no un dato. */
+.reportes-top li {
+  padding-bottom: 12px;
+}
+.reportes-barra {
+  position: absolute;
+  left: 0;
+  bottom: 4px;
+  height: 3px;
+  border-radius: var(--r-pastilla);
+  background: var(--acc-apagado);
+}
+.reportes-top li[data-vacio='si'] .reportes-que {
+  color: var(--txt-tenue);
+}
+
+/* --- El reporte contra el arqueo ------------------------------------------ */
+/* El criterio de salida de F5, en pantalla: si los dos números coinciden, no
+   falta ninguna venta. Si no, la diferencia dice cuánto se quedó sin subir. */
+.reportes-arqueo {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--bor-encuentro);
+  border-radius: var(--r-control);
+  background: var(--sup-elevada);
+}
+.reportes-arqueo[data-cuadra='si'] {
+  border-color: var(--ok);
+}
+.reportes-arqueo[data-cuadra='no'] {
+  border-color: var(--avi);
+}
+.reportes-arqueo .reportes-detalle {
+  grid-column: 1;
+}
+.reportes-arqueo-dia {
+  grid-column: 2;
+  color: var(--txt-tenue);
+  font-size: 12px;
+}

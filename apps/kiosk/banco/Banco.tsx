@@ -26,6 +26,8 @@ import {
 import { Mostrador } from '../src/features/take-order';
 import { TableroDeOrdenes } from '../src/features/orders';
 import { Caja } from '../src/features/cash';
+import { Reportes } from '../src/features/reports';
+import { Tablero } from '../src/features/dashboard';
 import { Catalogo } from './Catalogo';
 import { LoginEjemplo } from './LoginEjemplo';
 import { VistaEjemplo } from './VistaEjemplo';
@@ -294,6 +296,60 @@ const PROMOS_DEL_MOTOR = [
   }
 ];
 
+/* UN REPORTE DE SIETE DIAS, con lo unico que vale la pena mirar: un dia sin
+   ventas en el medio —el renglon que no puede faltar— y un efectivo que NO
+   cuadra con el arqueo, que es el estado que la pantalla existe para mostrar. */
+const DIAS_DEL_REPORTE = [
+  { dia: '2026-08-27', ordenes: 22, anuladas: 0, total: 148300, descuentos: 4500 },
+  { dia: '2026-08-28', ordenes: 31, anuladas: 2, total: 201700, descuentos: 9800 },
+  { dia: '2026-08-29', ordenes: 18, anuladas: 0, total: 96400, descuentos: 0 },
+  /* El domingo cerrado: tiene que aparecer igual. */
+  { dia: '2026-08-31', ordenes: 14, anuladas: 1, total: 88900, descuentos: 1500 },
+  { dia: '2026-09-01', ordenes: 27, anuladas: 0, total: 176200, descuentos: 6200 },
+  { dia: '2026-09-02', ordenes: 9, anuladas: 0, total: 51800, descuentos: 0 }
+];
+
+const PAGOS_DEL_REPORTE = [
+  { metodo: 'cash' as const, total: 402600, anulado: 3800, cuantos: 84 },
+  { metodo: 'sinpe' as const, total: 231400, anulado: 0, cuantos: 29 },
+  { metodo: 'card' as const, total: 129300, anulado: 0, cuantos: 17 }
+];
+
+const PRODUCTOS_DEL_REPORTE = [
+  { id: CAFE, nombre: 'Café con leche', cantidad: 143, total: 214500 },
+  { id: 'bbbbbbbb-0000-7000-8000-000000000003', nombre: 'Casado con pollo', cantidad: 38, total: 171000 },
+  { id: 'bbbbbbbb-0000-7000-8000-000000000002', nombre: 'Jugo de piña natural', cantidad: 52, total: 62400 },
+  { id: 'bbbbbbbb-0000-7000-8000-000000000009', nombre: 'Un producto que ya no está', cantidad: 7, total: 8400 }
+];
+
+const VENDEDORES_DEL_REPORTE = [
+  { id: 'ffffffff-2222-7000-8000-000000000001', ordenes: 84, total: 512300 },
+  { id: 'ffffffff-2222-7000-8000-000000000002', ordenes: 37, total: 251000 }
+];
+
+const DESCUENTOS_DEL_REPORTE = [
+  { motivo: '2x1' as const, total: 14800, cuantos: 12 },
+  { motivo: 'cortesia' as const, total: 5200, cuantos: 3 },
+  { motivo: 'promo' as const, total: 2000, cuantos: 2 }
+];
+
+const EMPLEADOS_DE_MUESTRA = [
+  {
+    id: 'ffffffff-2222-7000-8000-000000000001',
+    nombre: 'María Fernanda Rojas',
+    rol: 'owner' as const,
+    activo: true,
+    eliminado: false
+  },
+  {
+    id: 'ffffffff-2222-7000-8000-000000000002',
+    nombre: 'Jafet Duarte',
+    rol: 'employee' as const,
+    activo: true,
+    eliminado: false
+  }
+];
+
 /* El tablero con los tres estados y una anulada: es lo que hay que poder mirar
    en las dos paletas, porque los tonos de la espera son casi todo el diseño. */
 const AHORA_DEL_BANCO = Date.parse('2026-09-02T18:00:00.000Z');
@@ -364,6 +420,12 @@ export function Banco() {
   const [shell, setShell] = useState<TipoShell>('sidebar');
   /* Los dos estados de Caja. Abrir y cerrar los alternan; ver mas abajo. */
   const [cajaAbierta, setCajaAbierta] = useState(true);
+  /* El rango de Reportes, para poder mover los botones y ver los dos estados:
+     un solo dia —con la comparacion contra el arqueo— y una serie de varios. */
+  const [rangoDelBanco, setRangoDelBanco] = useState({
+    desde: '2026-08-27',
+    hasta: '2026-09-02'
+  });
   const [vista, setVista] = useState<ViewId>('take-order');
   const [exceso, setExceso] = useState<string | null>(null);
   const [hayRed, setHayRed] = useState(true);
@@ -495,6 +557,38 @@ export function Banco() {
               alCobrar={() =>
                 Promise.resolve({ ok: false, motivo: 'El banco no cobra de verdad.' })
               }
+            />
+          ) : vista === 'dashboard' ? (
+            <Tablero
+              dia="2026-09-02"
+              hoy={DIAS_DEL_REPORTE.slice(-1)}
+              pagos={PAGOS_DEL_REPORTE}
+              productos={PRODUCTOS_DEL_REPORTE}
+              /* Las mismas del tablero de órdenes: dos esperando, una de ellas
+                 con 75 minutos, que es el estado que hay que poder mirar. */
+              ordenes={ORDENES_DE_MUESTRA}
+              turno={TURNO_DE_MUESTRA}
+              enElCajon={105900}
+              huerfanas={2}
+              ahora={AHORA_DEL_BANCO}
+              alIrA={(donde) => setVista(donde)}
+            />
+          ) : vista === 'reports' ? (
+            <Reportes
+              hoy="2026-09-02"
+              rango={rangoDelBanco}
+              recorte={rangoDelBanco.desde === rangoDelBanco.hasta ? 'hoy' : 'sieteDias'}
+              dias={DIAS_DEL_REPORTE}
+              pagos={PAGOS_DEL_REPORTE}
+              productos={PRODUCTOS_DEL_REPORTE}
+              vendedores={VENDEDORES_DEL_REPORTE}
+              descuentos={DESCUENTOS_DEL_REPORTE}
+              empleados={EMPLEADOS_DE_MUESTRA}
+              /* El cierre de ese día contó ¢1 500 menos que el reporte: es la
+                 diferencia que la pantalla existe para hacer visible. */
+              turnos={CIERRES_DE_MUESTRA.slice(0, 1)}
+              cargando={false}
+              alCambiarRango={(rango) => setRangoDelBanco(rango)}
             />
           ) : vista === 'cash' ? (
             /*

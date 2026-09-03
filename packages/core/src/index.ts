@@ -155,6 +155,42 @@ export type {
   Variante
 } from './schemas/catalogo.js';
 
+// --- Reportes: todo se cuenta por dia de negocio (5.5) ---------------------
+export {
+  COMO_SE_DICE_EL_RECORTE,
+  DIAS_MAXIMOS,
+  RECORTES,
+  comoSeLeeElDia,
+  comoSeLeeElRango,
+  correr,
+  cuantosDias,
+  diasDelRango,
+  esDia,
+  esRangoValido,
+  primeroDelMes,
+  rangoDe,
+  serieCompleta
+} from './reportes/rango.js';
+export type { Rango, Recorte } from './reportes/rango.js';
+
+export {
+  efectivoDeLosPagos,
+  filaDeDescuentoSchema,
+  filaDeDiaSchema,
+  filaDeEmpleadoVendedorSchema,
+  filaDePagoSchema,
+  filaDeProductoVendidoSchema,
+  resumirElReporte
+} from './schemas/reportes.js';
+export type {
+  DescuentoDelReporte,
+  DiaDelReporte,
+  EmpleadoDelReporte,
+  PagoDelReporte,
+  ProductoDelReporte,
+  ResumenDelReporte
+} from './schemas/reportes.js';
+
 // --- Promociones: la mitad que valida (5.16) -------------------------------
 export {
   columnasDePromocion,

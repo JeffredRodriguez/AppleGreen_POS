@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { businessDayOf } from '@agk/core';
 
 /**
  * ANULAR, CONTRA DEV. Capa 7 de TESTING.
@@ -85,7 +86,20 @@ const unaVenta = (id: string, empleado: string, metodo: 'cash' | 'sinpe') => ({
   discountTotal: 0,
   taxTotal: 0,
   total: 1000,
-  businessDay: '2026-09-02',
+  /*
+   * EL DIA DE NEGOCIO SE CALCULA, NO SE CLAVA.
+   *
+   * Estaba escrito a mano y el test pasaba solo el dia que alguien lo escribio.
+   * Al dia siguiente `open_shift` —que abre con `now()`— ya no adoptaba esta
+   * orden, porque la adopcion es por `business_day` (README 5.6): `cashSales`
+   * salia en cero y la prueba fallaba sin que nada estuviera roto.
+   *
+   * Es exactamente la clase de prueba que este proyecto no quiere: una que
+   * afirma algo y deja de ser cierta cuando pasa el calendario. Se usa
+   * `businessDayOf`, que es la MISMA funcion que el servidor tiene espejada en
+   * SQL, con su test de paridad detras.
+   */
+  businessDay: businessDayOf(new Date()),
   employeeId: empleado,
   createdAt: new Date().toISOString(),
   items: [
@@ -103,16 +117,43 @@ const unaVenta = (id: string, empleado: string, metodo: 'cash' | 'sinpe') => ({
   ticketDocument: { number: 'SONDA-001' }
 });
 
+/**
+ * EL RASTRO SE ORDENA POR `changed_at`, Y ESE INSTANTE LO MANDA EL CLIENTE.
+ *
+ * `create_order` y `change_order_status` hacen los dos
+ * `coalesce(payload->>'...', now())`. El cliente de verdad SIEMPRE manda el
+ * suyo —`changedAt` es obligatorio en `cambioDeEstadoPayloadSchema`— y sale del
+ * reloj CORREGIDO (README 5.5), asi que las filas de una orden vienen todas del
+ * mismo reloj y se ordenan bien.
+ *
+ * Este test no lo mandaba, y entonces mezclaba dos relojes: el 'pending' con la
+ * hora de ESTA PC y los otros dos con `now()` del servidor. Con la PC apenas
+ * adelantada, el rastro salia 'preparing', 'pending', 'ready' y la prueba
+ * fallaba sin que nada estuviera roto. Ahora manda los tres, separados, como
+ * hace la app.
+ */
+const enSegundos = (base: Date, segundos: number): string =>
+  new Date(base.getTime() + segundos * 1000).toISOString();
+
 describe.skipIf(process.env['E2E'] !== '1')('avanzar y anular contra dev', () => {
   it('la tabla de transiciones del servidor es la misma, y el reenvio no repite', async () => {
     const { token, empleado } = await entrar();
     const orden = randomUUID();
-    expect((await rpc('create_order', unaVenta(orden, empleado, 'sinpe'), token)).status).toBe(200);
+    const arranque = new Date();
+    expect(
+      (
+        await rpc(
+          'create_order',
+          { ...unaVenta(orden, empleado, 'sinpe'), createdAt: enSegundos(arranque, 0) },
+          token
+        )
+      ).status
+    ).toBe(200);
 
     const cambio = randomUUID();
     const primero = await rpc(
       'change_order_status',
-      { id: cambio, orderId: orden, status: 'preparing' },
+      { id: cambio, orderId: orden, status: 'preparing', changedAt: enSegundos(arranque, 1) },
       token
     );
     expect(primero.status).toBe(200);
@@ -122,7 +163,7 @@ describe.skipIf(process.env['E2E'] !== '1')('avanzar y anular contra dev', () =>
     // toca dos veces. Tiene que decir que ya estaba.
     const otraVez = await rpc(
       'change_order_status',
-      { id: cambio, orderId: orden, status: 'preparing' },
+      { id: cambio, orderId: orden, status: 'preparing', changedAt: enSegundos(arranque, 1) },
       token
     );
     expect(otraVez.status).toBe(200);
@@ -132,7 +173,12 @@ describe.skipIf(process.env['E2E'] !== '1')('avanzar y anular contra dev', () =>
       (
         await rpc(
           'change_order_status',
-          { id: randomUUID(), orderId: orden, status: 'ready' },
+          {
+            id: randomUUID(),
+            orderId: orden,
+            status: 'ready',
+            changedAt: enSegundos(arranque, 2)
+          },
           token
         )
       ).status
