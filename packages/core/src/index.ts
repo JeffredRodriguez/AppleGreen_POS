@@ -145,6 +145,10 @@ export type {
   Variante
 } from './schemas/catalogo.js';
 
+// --- Empleados: el rastro que las pantallas tienen que poder leer (5.8) ----
+export { filaDeEmpleadoSchema, nombreDelEmpleado } from './schemas/empleados.js';
+export type { Empleado } from './schemas/empleados.js';
+
 export {
   MOTIVOS_DE_ANULACION,
   cambioDeEstadoPayloadSchema,
@@ -169,17 +173,35 @@ export type {
   PagoNuevo
 } from './schemas/nuevaOrden.js';
 
+// --- La caja (README 5.6) --------------------------------------------------
+export {
+  DENOMINACIONES,
+  comoCierra,
+  desgloseDelConteo,
+  diferenciaDelArqueo,
+  loQueDeberiaHaber,
+  sumaDelDesglose,
+  totalDelConteo
+} from './caja/arqueo.js';
+export type { ComoCierra, Conteo } from './caja/arqueo.js';
+
 export {
   cashMovementPayloadSchema,
   closeShiftPayloadSchema,
   denominacionSchema,
+  filaDeCuentaSchema,
+  filaDeMovimientoSchema,
+  filaDeSumaSchema,
+  filaDeTurnoSchema,
   openShiftPayloadSchema
 } from './schemas/caja.js';
 export type {
   CashMovementPayload,
   CloseShiftPayload,
   Denominacion,
-  OpenShiftPayload
+  MovimientoDeCaja,
+  OpenShiftPayload,
+  TurnoDeCaja
 } from './schemas/caja.js';
 
 // --- Auth por PIN (README 5.8) ---------------------------------------------

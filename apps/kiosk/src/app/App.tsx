@@ -8,6 +8,7 @@ import { Identidad } from './Identidad.js';
 import { Login } from './Login.js';
 import { Reloj } from './Reloj.js';
 import { VistaPendiente } from './VistaPendiente.js';
+import { LaCaja } from '../features/cash/index.js';
 import { Ordenes } from '../features/orders/index.js';
 import { Productos } from '../features/products/index.js';
 import { TomarOrden } from '../features/take-order/index.js';
@@ -131,6 +132,11 @@ export function App() {
 
   const etiqueta = ITEMS_NAVEGACION.find((i) => i.id === vista)?.etiqueta ?? vista;
 
+  /* EL DIA DE NEGOCIO, una sola vez y en el unico lugar que conoce el offset
+     del reloj (README 5.5). A las 11 de la noche del martes la orden —y el
+     turno— siguen siendo del martes. */
+  const dia = businessDayOf(new Date(Date.now() - (reloj?.offsetMs ?? 0)));
+
   return (
     <>
       <Fondo />
@@ -179,7 +185,12 @@ export function App() {
                am (README 5.5): a las 11 de la noche del martes la orden sigue
                siendo del martes. Se calcula aca, donde ya se conoce el offset,
                y no adentro de la pantalla. */
-            <Ordenes dia={businessDayOf(new Date(Date.now() - (reloj?.offsetMs ?? 0)))} />
+            <Ordenes dia={dia} />
+          ) : vista === 'cash' ? (
+            /* La caja necesita el MISMO dia de negocio, y por una razon mas
+               dura que el tablero: con el `OR` de las huerfanas, un dia
+               equivocado suma al turno las ventas de otro dia (README 5.6). */
+            <LaCaja dia={dia} />
           ) : (
             <VistaPendiente id={vista} etiqueta={etiqueta} />
           )}

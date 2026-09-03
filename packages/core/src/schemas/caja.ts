@@ -28,6 +28,7 @@ import {
   idSchema,
   instanteSchema
 } from './vocabulary.js';
+import type { CashMovementKind } from './vocabulary.js';
 
 /**
  * UNA DENOMINACION CONTADA.
@@ -111,3 +112,141 @@ export type OpenShiftPayload = z.infer<typeof openShiftPayloadSchema>;
 export type CloseShiftPayload = z.infer<typeof closeShiftPayloadSchema>;
 export type CashMovementPayload = z.infer<typeof cashMovementPayloadSchema>;
 export type Denominacion = z.infer<typeof denominacionSchema>;
+
+/* ==========================================================================
+   Y LO QUE SE LEE DE LA REPLICA.
+
+   La otra mitad: arriba viaja lo que se ESCRIBE por RPC, aca baja lo que la
+   pantalla MIRA. Las dos formas son distintas y es a proposito — el turno que
+   se lee trae siete columnas que el cliente nunca manda, porque las calcula el
+   servidor al cerrar (ver la cabecera).
+   ========================================================================== */
+
+/**
+ * UN DESGLOSE QUE NO SE PUEDE LEER NO TUMBA LA PANTALLA.
+ *
+ * En la replica `opening_breakdown` es texto: el schema local de PowerSync solo
+ * tiene `text`, `integer` y `real`, asi que el jsonb baja serializado. Si viene
+ * roto se devuelve vacio y el turno se sigue viendo con sus montos, que es lo
+ * que hace falta para cerrar la caja. La misma indulgencia que `filaDeTicketSchema`.
+ */
+const desgloseGuardadoSchema = z
+  .string()
+  .nullable()
+  .transform((crudo): Denominacion[] => {
+    if (crudo === null || crudo === '') return [];
+    try {
+      const leido = z.array(denominacionSchema).safeParse(JSON.parse(crudo));
+      return leido.success ? leido.data : [];
+    } catch {
+      return [];
+    }
+  });
+
+export interface TurnoDeCaja {
+  id: string;
+  abiertoEn: string;
+  abiertoPor: string;
+  apertura: number;
+  desgloseDeApertura: Denominacion[];
+  /** Nulo mientras esta abierto. Las siete van juntas o no va ninguna: lo garantiza un CHECK. */
+  cerradoEn: string | null;
+  cerradoPor: string | null;
+  contado: number | null;
+  /** LO CALCULO EL SERVIDOR. El de la pantalla mientras el turno vive sale de `loQueDeberiaHaber`. */
+  esperado: number | null;
+  desgloseDeCierre: Denominacion[];
+  ventasEnEfectivo: number | null;
+  movimientos: number | null;
+  /** Columna generada en Postgres: contado − esperado. Se lee, no se escribe. */
+  diferencia: number | null;
+}
+
+export const filaDeTurnoSchema = z
+  .object({
+    id: idSchema,
+    opened_at: z.string(),
+    opened_by: z.string(),
+    opening_amount: z.number().int(),
+    opening_breakdown: desgloseGuardadoSchema,
+    closed_at: z.string().nullable(),
+    closed_by: z.string().nullable(),
+    counted_amount: z.number().int().nullable(),
+    expected_amount: z.number().int().nullable(),
+    closing_breakdown: desgloseGuardadoSchema,
+    cash_sales: z.number().int().nullable(),
+    movements_total: z.number().int().nullable(),
+    difference: z.number().int().nullable()
+  })
+  .transform(
+    (f): TurnoDeCaja => ({
+      id: f.id,
+      abiertoEn: f.opened_at,
+      abiertoPor: f.opened_by,
+      apertura: f.opening_amount,
+      desgloseDeApertura: f.opening_breakdown,
+      cerradoEn: f.closed_at,
+      cerradoPor: f.closed_by,
+      contado: f.counted_amount,
+      esperado: f.expected_amount,
+      desgloseDeCierre: f.closing_breakdown,
+      ventasEnEfectivo: f.cash_sales,
+      movimientos: f.movements_total,
+      diferencia: f.difference
+    })
+  );
+
+export interface MovimientoDeCaja {
+  id: string;
+  turnoId: string;
+  tipo: CashMovementKind;
+  /** Con signo, como en la base: 'add' positivo, 'drop' y 'payout' negativos. */
+  monto: number;
+  motivo: string;
+  /** La anulacion de una orden cobrada deja su rastro aca (README 5.12). */
+  ordenId: string | null;
+  creadoEn: string;
+}
+
+export const filaDeMovimientoSchema = z
+  .object({
+    id: idSchema,
+    shift_id: idSchema,
+    kind: cashMovementKindSchema,
+    amount: z.number().int(),
+    reason: z.string(),
+    order_id: z.string().nullable(),
+    created_at: z.string()
+  })
+  .transform(
+    (f): MovimientoDeCaja => ({
+      id: f.id,
+      turnoId: f.shift_id,
+      tipo: f.kind,
+      monto: f.amount,
+      motivo: f.reason,
+      ordenId: f.order_id,
+      creadoEn: f.created_at
+    })
+  );
+
+/**
+ * UNA SUMA, NO UNA LISTA.
+ *
+ * Las ventas en efectivo de un turno son un solo numero para la pantalla, y
+ * traer los pagos de las trescientas ordenes del dia para sumarlos en
+ * JavaScript seria mover trescientas filas por el IPC cada vez que alguien mira
+ * la caja. La suma la hace SQLite.
+ *
+ * `coalesce` del lado del SQL y no aca: un turno sin ventas devuelve una fila
+ * con cero, no cero filas — y una lista vacia obligaria a cada pantalla a
+ * decidir que significa.
+ */
+export const filaDeSumaSchema = z
+  .object({ total: z.number().int() })
+  .transform((f) => f.total);
+
+/** Cuantas ordenes del dia no tienen turno (README 5.6). */
+export const filaDeCuentaSchema = z
+  .object({ cuantas: z.number().int() })
+  .transform((f) => f.cuantas);

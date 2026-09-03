@@ -1,0 +1,251 @@
+/* ============================================================================
+   CAJA — el estado del cajón a la izquierda, lo que pasó a la derecha.
+
+   Es la pantalla del final del día: se usa cansado, con plata en la mano y
+   contando en voz alta. Así que manda una sola cosa: que el número grande sea
+   el número que se está buscando, y que los renglones del conteo se toquen sin
+   apuntar.
+
+   Dibuja contenido y nunca cromo: no sabe que hay una barra lateral.
+   ============================================================================ */
+
+.caja {
+  display: grid;
+  /* La columna de la derecha se lee, no se toca: ancho fijo. La de la izquierda
+     —donde se cuenta— se lleva lo que sobre. */
+  grid-template-columns: 1fr 25rem;
+  gap: 18px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .caja {
+    grid-template-columns: 1fr;
+  }
+}
+
+.caja-columna {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+
+.caja-titulo h1 {
+  margin: 0;
+  font-size: 22px;
+}
+.caja-titulo p {
+  margin: 4px 0 0;
+  color: var(--txt-tenue);
+  font-size: 13px;
+}
+
+.caja-abrir,
+.caja-estado {
+  display: grid;
+  gap: 14px;
+}
+
+/* --- El número que contesta la pregunta ----------------------------------- */
+/* "Cuánta plata tiene que haber en ese cajón ahora mismo." Todo lo demás de la
+   pantalla existe para explicarlo. */
+.caja-deberia {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  padding: 14px 16px;
+  border: 1px solid var(--bor-encuentro);
+  border-radius: var(--r-panel);
+  background: var(--sup-elevada);
+}
+.caja-deberia > span {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--txt-tenue);
+}
+
+/* Las tres partes del número de arriba. Un total sin sus partes obliga a
+   creerle; con ellas se puede buscar la diferencia sin llamar a nadie. */
+.caja-partes,
+.caja-arqueo {
+  display: grid;
+  gap: 6px;
+}
+.caja-renglon {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--txt);
+}
+
+.caja-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: end;
+}
+
+/* --- Anotar una entrada o una salida -------------------------------------- */
+.caja-mover {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bor-sutil);
+}
+.caja-mover-campos {
+  display: grid;
+  grid-template-columns: 10rem 1fr;
+  gap: 10px;
+}
+@media (max-width: 700px) {
+  .caja-mover-campos {
+    grid-template-columns: 1fr;
+  }
+}
+.caja-motivos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* --- Contar el cajón ------------------------------------------------------ */
+.conteo {
+  display: grid;
+  gap: 12px;
+}
+.conteo-renglones {
+  display: grid;
+  /* DOS COLUMNAS DE RENGLONES, y el ancho está MEDIDO en las dos densidades:
+     nueve denominaciones en una sola fila vertical dejan el total —lo único
+     que se está buscando— abajo del borde de la pantalla. En kiosko la columna
+     mide 475px y en mostrador 515; con 14rem entran dos en las dos, con 15rem
+     kiosko se queda en una. El mínimo va en rem y no en em a propósito: si
+     creciera con el texto, la densidad que agranda la letra se comería la
+     segunda columna, que es justo lo que esto evita. */
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 6px 18px;
+}
+.conteo-renglon {
+  display: grid;
+  grid-template-columns: 5rem 3.5rem 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  /* Lo que se lee mientras se cuenta crece con la densidad. El total de la
+     fila NO: es una comprobación que se mira de cerca, y agrandarlo es lo que
+     rompía la segunda columna en kiosko. */
+  font-size: var(--d-texto);
+}
+.conteo-valor {
+  color: var(--txt-tenue);
+  text-align: right;
+}
+/* El renglón contado se marca: al recontar, lo que se busca es dónde iba uno. */
+.conteo-renglon[data-hay='si'] .conteo-valor {
+  color: var(--txt-fuerte);
+}
+.conteo-cuantas {
+  height: var(--d-toque);
+  min-width: 0;
+  padding: 0 8px;
+  font: inherit;
+  text-align: center;
+  color: var(--txt-fuerte);
+  background: var(--sup-panel);
+  border: 1px solid var(--bor-encuentro);
+  border-radius: var(--r-control);
+}
+.conteo-cuantas:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 1px;
+}
+.conteo-fila-total {
+  font-size: 14px;
+  color: var(--txt-tenue);
+  font-variant-numeric: tabular-nums;
+}
+
+.conteo-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bor-sutil);
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+
+/* --- La diferencia -------------------------------------------------------- */
+/* Nunca "−300": el signo obliga a traducir a las once de la noche. La palabra
+   dice qué pasó y el número dice cuánto. */
+.caja-diferencia {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--bor-encuentro);
+  background: var(--sup-elevada);
+}
+.caja-diferencia > span {
+  font-size: 14px;
+  color: var(--txt);
+}
+.caja-diferencia[data-como='cuadra'] {
+  border-color: var(--ok);
+}
+.caja-diferencia[data-como='sobra'],
+.caja-diferencia[data-como='falta'] {
+  border-color: var(--avi);
+}
+
+/* --- Las listas de la derecha --------------------------------------------- */
+.caja-lista h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.caja-lista ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+.caja-lista li {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid var(--bor-sutil);
+  font-size: 13px;
+}
+.caja-lista li:first-child {
+  border-top: none;
+}
+.caja-mov-que {
+  color: var(--txt-fuerte);
+}
+.caja-mov-motivo {
+  color: var(--txt-tenue);
+  overflow-wrap: anywhere;
+}
+.caja-mov-hora {
+  color: var(--txt-tenue);
+  font-variant-numeric: tabular-nums;
+}
+/* La devolución de una anulación no se anotó a mano: la escribió el sistema al
+   anular una orden cobrada. Leerla junto a un retiro a la bóveda mezcla dos
+   cosas que el dueño revisa por motivos distintos. */
+.caja-lista li[data-anulacion='si'] .caja-mov-que {
+  color: var(--avi);
+}
+.caja-vacio {
+  margin: 0;
+  color: var(--txt-tenue);
+  font-size: 13px;
+}

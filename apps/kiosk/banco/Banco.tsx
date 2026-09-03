@@ -23,6 +23,7 @@ import {
 } from '../src/features/products';
 import { Mostrador } from '../src/features/take-order';
 import { TableroDeOrdenes } from '../src/features/orders';
+import { Caja } from '../src/features/cash';
 import { Catalogo } from './Catalogo';
 import { LoginEjemplo } from './LoginEjemplo';
 import { VistaEjemplo } from './VistaEjemplo';
@@ -139,6 +140,92 @@ const VARIANTES_DE_MUESTRA = [
   { id: 'eeeeeeee-0000-7000-8000-000000000005', grupoId: G_EXTRA, nombre: 'Sin azúcar', delta: 0, eliminado: false }
 ];
 
+/* LA CAJA CON UN TURNO QUE NO CUADRA, que es el unico estado que vale la pena
+   mirar: el que cuadra son cuatro renglones iguales. Lleva las tres clases de
+   movimiento —entrada, salida y la devolucion de una anulacion, que se marca
+   aparte— y un cierre viejo con diferencia para la lista de la derecha. */
+const TURNO_DE_MUESTRA = {
+  id: 'ffffffff-1111-7000-8000-000000000001',
+  abiertoEn: '2026-09-02T12:10:00.000Z',
+  abiertoPor: 'ffffffff-2222-7000-8000-000000000001',
+  apertura: 50000,
+  desgloseDeApertura: [
+    { valor: 10000, cantidad: 4 },
+    { valor: 5000, cantidad: 2 }
+  ],
+  cerradoEn: null,
+  cerradoPor: null,
+  contado: null,
+  esperado: null,
+  desgloseDeCierre: [],
+  ventasEnEfectivo: null,
+  movimientos: null,
+  diferencia: null
+};
+
+const MOVIMIENTOS_DE_MUESTRA = [
+  {
+    id: 'ffffffff-3333-7000-8000-000000000001',
+    turnoId: TURNO_DE_MUESTRA.id,
+    tipo: 'drop' as const,
+    monto: -100000,
+    motivo: 'Retiro a la bóveda',
+    ordenId: null,
+    creadoEn: '2026-09-02T17:40:00.000Z'
+  },
+  {
+    id: 'ffffffff-3333-7000-8000-000000000002',
+    turnoId: TURNO_DE_MUESTRA.id,
+    tipo: 'payout' as const,
+    monto: -1500,
+    motivo: 'Devolución por anular la orden: Se cayó o se dañó',
+    ordenId: 'ffffffff-0000-7000-8000-000000000005',
+    creadoEn: '2026-09-02T16:05:00.000Z'
+  },
+  {
+    id: 'ffffffff-3333-7000-8000-000000000003',
+    turnoId: TURNO_DE_MUESTRA.id,
+    tipo: 'add' as const,
+    monto: 20000,
+    motivo: 'Cambio para vuelto',
+    ordenId: null,
+    creadoEn: '2026-09-02T14:20:00.000Z'
+  }
+];
+
+const CIERRES_DE_MUESTRA = [
+  {
+    ...TURNO_DE_MUESTRA,
+    id: 'ffffffff-1111-7000-8000-000000000002',
+    abiertoEn: '2026-09-01T12:00:00.000Z',
+    cerradoEn: '2026-09-01T23:30:00.000Z',
+    cerradoPor: 'ffffffff-2222-7000-8000-000000000001',
+    contado: 186900,
+    esperado: 187400,
+    desgloseDeCierre: [{ valor: 10000, cantidad: 18 }],
+    ventasEnEfectivo: 137400,
+    movimientos: 0,
+    diferencia: -500
+  },
+  {
+    ...TURNO_DE_MUESTRA,
+    id: 'ffffffff-1111-7000-8000-000000000003',
+    abiertoEn: '2026-08-31T12:00:00.000Z',
+    cerradoEn: '2026-08-31T23:10:00.000Z',
+    cerradoPor: 'ffffffff-2222-7000-8000-000000000002',
+    contado: 142000,
+    esperado: 142000,
+    desgloseDeCierre: [{ valor: 10000, cantidad: 14 }],
+    ventasEnEfectivo: 92000,
+    movimientos: 0,
+    diferencia: 0
+  }
+];
+
+/** El banco no tiene replica: los nombres del rastro salen de acá. */
+const QUIEN_DE_MUESTRA = (id: string): string =>
+  id === 'ffffffff-2222-7000-8000-000000000002' ? 'Jafet Duarte' : 'María Fernanda Rojas';
+
 /* El tablero con los tres estados y una anulada: es lo que hay que poder mirar
    en las dos paletas, porque los tonos de la espera son casi todo el diseño. */
 const AHORA_DEL_BANCO = Date.parse('2026-09-02T18:00:00.000Z');
@@ -205,6 +292,8 @@ export function Banco() {
   const [editando, setEditando] = useState<'nada' | 'producto' | 'categoria'>('nada');
   const [modo, setModo] = useState<'catalogo' | 'shell' | 'login'>('catalogo');
   const [shell, setShell] = useState<TipoShell>('sidebar');
+  /* Los dos estados de Caja. Abrir y cerrar los alternan; ver mas abajo. */
+  const [cajaAbierta, setCajaAbierta] = useState(true);
   const [vista, setVista] = useState<ViewId>('take-order');
   const [exceso, setExceso] = useState<string | null>(null);
   const [hayRed, setHayRed] = useState(true);
@@ -335,6 +424,30 @@ export function Banco() {
               alCobrar={() =>
                 Promise.resolve({ ok: false, motivo: 'El banco no cobra de verdad.' })
               }
+            />
+          ) : vista === 'cash' ? (
+            /*
+             * ABRIR Y CERRAR SI HACEN ALGO ACA, y es la unica forma de mirar
+             * los dos estados de esta pantalla: la caja cerrada es lo que
+             * alguien ve todas las mañanas, y sin esto solo se podria mirar la
+             * abierta. No escribe nada — cambia cual de los dos se dibuja.
+             */
+            <Caja
+              turno={cajaAbierta ? TURNO_DE_MUESTRA : null}
+              ventasEnEfectivo={137400}
+              movimientos={cajaAbierta ? MOVIMIENTOS_DE_MUESTRA : []}
+              cerrados={CIERRES_DE_MUESTRA}
+              huerfanas={2}
+              quien={QUIEN_DE_MUESTRA}
+              alAbrir={() => {
+                setCajaAbierta(true);
+                return Promise.resolve({ ok: true as const });
+              }}
+              alMover={() => Promise.resolve({ ok: false, motivo: 'El banco no mueve plata.' })}
+              alCerrar={() => {
+                setCajaAbierta(false);
+                return Promise.resolve({ ok: true as const });
+              }}
             />
           ) : vista === 'orders' ? (
             <TableroDeOrdenes

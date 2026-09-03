@@ -489,6 +489,37 @@ importan:
 La adopción es una escritura como cualquier otra: lleva clave de idempotencia (§5.17) y entra
 en una transacción local junto con la apertura del turno.
 
+#### Cómo aterrizó la pantalla (F5)
+
+Tres cosas que el plan no tenía escritas y que salieron de construirla.
+
+**La adopción NO se hace en local, y no se puede.** `agrupar` rechaza cualquier `PATCH` sobre
+`orders` que no sea el estado —"una venta cobrada no se reescribe"— así que un `UPDATE orders
+SET shift_id` local ni siquiera podría subir. La adopción es del servidor, punto. Lo que hace el
+cliente es **contar como si ya hubiera pasado**: las ventas en efectivo del turno se buscan con
+
+```sql
+WHERE p.method = 'cash' AND (o.shift_id = ? OR (o.shift_id IS NULL AND o.business_day = ?))
+```
+
+Ese `OR` parece de más y es lo contrario. `open_shift` adjudica las huérfanas del día del lado
+del servidor, y esa asignación puede tardar en bajar a la réplica —o no bajar nunca, si la PC
+está sin internet—. Sin él, una venta cobrada antes de abrir la caja no aparece en lo que la
+pantalla dice que debería haber, la persona cuenta el cajón, le sobra plata que no puede
+explicar, y anota una diferencia falsa. Con él, el número local es **el mismo** que va a
+calcular `close_shift`, porque las huérfanas del día son exactamente las que el servidor adopta.
+
+**El monto no se teclea: sale del desglose.** No hay un campo "con cuánto abrís" al lado del
+contador de billetes. Los dos payloads tienen un `refine` que exige que el desglose sume el
+monto, y derivándolo esa condición no se puede violar. Pero la razón de fondo es otra: un total
+suelto **no se puede auditar**. Cuando el arqueo no da, lo único que permite encontrar dónde
+estuvo el error es el renglón — "anoté seis de mil y había cinco".
+
+**La diferencia no aparece hasta que se cuenta algo.** Cero contado sobre ¢187 400 esperados no
+es "faltan ¢187 400": es que todavía no empezó. Una alarma que se enciende sola al abrir la
+pantalla y se apaga sola al terminar de contar deja de mirarse a la tercera vez, y la que hay
+que mirar es la única que importa en todo el día.
+
 ### 5.7 Impresión: puerto y adaptadores
 
 La impresora no existe todavía. El puerto se construye ahora igual:
@@ -1555,6 +1586,19 @@ ve (§5.8). Hasta acá los empleados vienen sembrados desde F1.
 > **Salida:** el arqueo de caja cuadra con el reporte de ventas del mismo día de negocio, y un
 > 2x1 configurado por el dueño se aplica solo en Tomar Orden, sin red.
 
+**Caja ya está.** Abrir contando el cajón, anotar entradas y salidas, y cerrar contra lo que
+debería haber — con las tres decisiones que salieron de construirla anotadas en §5.6. El
+esqueleto del servidor existía desde F2 (`open_shift`, `add_cash_movement`, `close_shift` y el
+cierre diferido); lo que faltaba era la mitad de arriba, y con ella una consulta que el puente
+no tenía: **la de empleados**. Un rastro que ninguna pantalla puede leer —`opened_by`,
+`closed_by`, `cancelled_by`— no es un rastro, es una columna (§5.8). El guardia del puente no
+desapareció: se volvió más preciso, y lo que ahora no se puede leer es `pin_hash`.
+
+Y apareció una costura sin vigilar: la lista de nombres de consulta existe **dos veces** —el
+renderer no puede importar código del proceso principal— y hasta acá nadie comparaba las dos.
+Un nombre en el renderer que el main no conoce compila perfecto y deja la pantalla en blanco al
+abrirla. Lo cuida `scripts/check-consultas.mjs`, sexto guardia de CI.
+
 ### F6 — Endurecimiento y despliegue
 
 Updater, firma de código, empaquetado NSIS, pruebas de corte de luz.
@@ -1617,7 +1661,8 @@ pnpm verificar
 ```
 
 Que hoy es `typecheck && lint && test && depcruise && depcruise:verify` mas los cuatro
-guardias de estilo (`check-tokens`, `check-ejes`, `check-shells`, `check-diseno`).
+guardias de estilo (`check-tokens`, `check-ejes`, `check-shells`, `check-diseno`) y el de
+la costura del puente (`check-consultas`).
 
 La paridad Postgres ↔ réplica local **no se sumó como paso aparte**: vive en
 `packages/db/src/parity.test.ts` y ya corre dentro de `pnpm test`. Un paso más en esta línea
@@ -1665,6 +1710,7 @@ pnpm check-tokens           # ningún color crudo fuera de la capa de primitivos
 pnpm check-ejes             # que los cuatro ejes de tema sigan vivos
 pnpm check-shells           # que una vista no dibuje cromo
 pnpm check-diseno           # los 7 puntos mecanicos de la revision de DESIGN_RULES
+pnpm check-consultas        # que las dos listas de consultas —main y renderer— digan lo mismo
 pnpm banco                  # banco de pruebas del kit y de los dos shells
 
 # Todavía no existen. Llegan con su fase; están acá para que el contrato de

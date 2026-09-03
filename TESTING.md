@@ -270,7 +270,8 @@ Todo `.ts` de feature que no sea React. Ejemplos concretos:
 | `orders/tablero.ts` | El orden del tablero —por estado y después la más vieja arriba, porque al revés la que lleva veinte minutos se hunde sola a medida que entran otras—, el tono de la espera, y que el siguiente paso salga de la tabla de transiciones de `@agk/core` y no de una copia |
 | `printing/cola.ts` | De a uno y en orden; que lo reintentable se reintente y lo que no va a funcionar nunca no; que se rinda sin quedarse trabada, y que una excepción del adaptador no deje de imprimir todo lo que venga detrás |
 | `take-order/carrito.ts` | Agregar, quitar, cambiar cantidad, variantes, **misma línea vs. línea nueva**, y los descuentos: que un porcentaje de línea use la línea como base y no el subtotal —con una sola línea los dos números coinciden, así que la prueba fácil no lo encuentra— y que sacar una línea se lleve sus descuentos, o el total puede quedar negativo |
-| `cash/expected.ts` | `expected = apertura + ventas_en_efectivo + Σ movimientos`, **para mostrar** mientras el turno está abierto; el que se guarda lo calcula `close_shift` |
+| `caja/arqueo.ts` (en `@agk/core`) | `expected = apertura + ventas_en_efectivo + Σ movimientos`, **para mostrar** mientras el turno está abierto; el que se guarda lo calcula `close_shift`. Y el conteo del cajón: que el monto salga del desglose y no de un campo aparte |
+| `cash/turno.ts` | Lo que decide la pantalla: contar sin romperse mientras alguien corrige un renglón, y que la diferencia **no diga nada** hasta que se cuente algo — cero contado sobre ¢187 400 no es "faltan ¢187 400", es que todavía no empezó |
 | `reports/dateRange.ts` | Rangos preestablecidos (hoy, ayer, semana, mes) sobre día de negocio |
 | `reports/grouping.ts` | Agrupación por producto, categoría, empleado |
 | `products/catalogo.ts` | Qué se ve y en qué orden; **el precio que alguien teclea** —"1.500" son mil quinientos colones, no uno y medio: el punto es separador de miles—, el delta de una variante, que SÍ puede ser negativo (`precioDesdeTexto` convertiría −200 en 200 sin decir nada), y los productos huérfanos, que existen y no salen en ninguna lista |
@@ -278,7 +279,10 @@ Todo `.ts` de feature que no sea React. Ejemplos concretos:
 | `imagenes/almacen.ts` | Qué fotos sobran en el bucket, qué llave puede convertirse en un nombre de archivo, y qué es un webp de verdad. Las tres pueden hacer daño: una borra, otra escribe en el disco, la tercera es lo único que separa un webp de cualquier cosa con su etiqueta |
 | `reports/series.ts` | Series temporales con días vacíos rellenados |
 
-El de caja merece detalle, porque es donde el dinero se vuelve visible:
+El de caja merece detalle, porque es donde el dinero se vuelve visible. **Aterrizó en
+`@agk/core/caja/arqueo.ts` y no en la rebanada**: la suma es dominio puro —la misma que hace
+`close_shift` en SQL— y la rebanada solo la muestra. Lo que quedó en `cash/turno.ts` es lo que
+sí es de la pantalla: el conteo mientras alguien lo corrige, y cuándo se dice la diferencia.
 
 ```
 ✓ expected = apertura + efectivo + movimientos
@@ -293,6 +297,13 @@ El de caja merece detalle, porque es donde el dinero se vuelve visible:
 ```
 
 Los dos últimos son los que se olvidan siempre, y los dos descuadran el arqueo.
+
+**El monto contado no se teclea: sale del desglose.** Los dos payloads de la caja tienen un
+`refine` que exige que las dos cosas cuadren, y derivando el monto de lo contado esa condición
+no se puede violar — no existe la pantalla donde alguien escribe 50 000 y contó 48 000. La razón
+de fondo no es el schema: un total suelto **no se puede auditar**. Cuando el arqueo no da, lo
+único que permite encontrar dónde estuvo el error es el renglón: "anoté seis de mil y había
+cinco".
 
 **Las dos anuladas dicen cosas distintas a propósito.** La plata de una orden cobrada y después
 anulada *entró* al cajón; lo que la saca es el `payout` que genera la anulación (§5.12).
@@ -725,6 +736,24 @@ paginar `@page { size: 80mm auto }`, que es justo lo que se puede romper. Y usa 
 opciones de `printToPDF`** que el adaptador —viven en una constante compartida— porque una
 prueba que imprime distinto no prueba nada sobre lo que sale en el mostrador.
 
+**El tercero también, y por la misma vía.** `datos/cajaDeF5.test.ts` abre turno, vende, anota un
+retiro y cierra —todo sobre una réplica PowerSync real que nunca se conecta— y después vacía la
+cola del motor de sync por `agrupar` para ver salir `open_shift`, `add_cash_movement` y
+`close_shift`.
+
+Lo que cubre y ninguna otra capa podía cubrir: **`escrituras.ts` y `agrupar.ts` no se importan
+entre sí y no comparten ningún tipo**. Uno escribe filas y el otro las lee de la cola; que
+encajen es una coincidencia sostenida a mano, y la única forma de comprobarla es hacerla pasar
+por una base de verdad. Es exactamente la clase de agujero que F4 encontró con `order_type` y
+`customer_name`: tramos sueltos en un cable que se veía entero. Un cierre que `agrupar` rechaza
+no se ve como un error — se ve como una caja que quedó abierta.
+
+Y de paso deja escrito el número que tiene que cuadrar: **la venta cobrada antes de abrir la
+caja cuenta igual**. Nunca recibió `shift_id` —la adopción pasa en el servidor (§5.6)— así que
+la consulta local la busca por "sin turno y del mismo día de negocio", que es el mismo conjunto
+que `open_shift` adopta. Sin eso, el arqueo sale más bajo por el monto de esa venta y la
+diferencia queda escrita para siempre.
+
 ---
 
 ## 10. Capa 8 — Resiliencia
@@ -816,7 +845,7 @@ Ninguna fase cierra sin sus tests. No es una fase de testing al final: es parte 
 | **F2** | Capa 6 completa, incluidos el cierre diferido y el token vencido, **y el día simulado de `diaSimulado.test.ts` cerrando en cero** |
 | **F3** | Lógica de catálogo, **y `catalogoReal.test.ts` contra dev**: el camino entero —subir, frenar lo inválido, borrar suave, foto de ida y vuelta, y los grupos de variantes con su CHECK de rango— sin carrito, que todavía no existe |
 | **F4** | `carrito` (con el 2x1 calculado), `tablero`, `cola` de impresión, `aTexto`, avanzar y anular; **`anulacionReal.test.ts`** contra dev; **y `ordenDeF4.test.ts`**: la orden con 2x1 y pago dividido, tomada offline, anulada offline, con su PDF generado por Electron de verdad |
-| **F5** | `expected`, adopción de huérfanas, `promotions/apply`, `dateRange`, `grouping`, `series`; E2E n.º 3 y 4 |
+| **F5** | `expected`, adopción de huérfanas, `promotions/apply`, `dateRange`, `grouping`, `series`; E2E n.º 3 y 4. **Ya están** el arqueo (`caja/arqueo.ts`), la lógica de la pantalla (`cash/turno.ts`) y el E2E n.º 3 sin Playwright, en `datos/cajaDeF5.test.ts` |
 | **F6** | Libreto de resiliencia completo, en la PC real del negocio |
 
 ---

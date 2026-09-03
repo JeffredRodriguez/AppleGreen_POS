@@ -929,3 +929,266 @@ describe('el ticket de la orden', () => {
     expect(r.ticket?.payments).toHaveLength(ordenSimple.payments.length);
   });
 });
+
+/* ==========================================================================
+   LA CAJA (README 5.6).
+
+   Lo que se prueba no es que SQLite acepte el INSERT: es QUE numero se
+   escribe. Un arqueo que sale con la cuenta equivocada no se ve como un error
+   —se ve como plata que falta—, y quien cierra la caja a las once de la noche
+   no tiene con que discutirlo.
+   ========================================================================== */
+
+const TURNO = '01930000-6666-7000-8000-000000000001';
+const MOV = '01930000-6666-7000-8000-000000000002';
+
+/** 50 000 contados de verdad: 4 de 10 000 y 2 de 5 000. */
+const CINCUENTA_MIL = [
+  { valor: 10000, cantidad: 4 },
+  { valor: 5000, cantidad: 2 }
+];
+
+const HAY_TURNO = { 'FROM cash_shifts WHERE closed_at IS NULL': [{ id: TURNO }] };
+
+describe('abrir la caja', () => {
+  it('escribe el turno con el monto sumado del desglose', async () => {
+    const { db, hecho } = baseFalsa();
+
+    const r = await aplicar(
+      db,
+      { nombre: 'abrirTurno', id: TURNO, desglose: CINCUENTA_MIL },
+      '2026-09-01T12:00:00.000Z',
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: true, id: TURNO });
+    const abrir = hecho.find((h) => h.sql.startsWith('INSERT INTO cash_shifts'));
+    expect(abrir?.params[0]).toBe(TURNO);
+    expect(abrir?.params[1]).toBe('2026-09-01T12:00:00.000Z');
+    expect(abrir?.params[3]).toBe(50000);
+    expect(abrir?.params[4]).toBe(JSON.stringify(CINCUENTA_MIL));
+  });
+
+  /**
+   * La hora la pone el proceso principal, con el reloj CORREGIDO (README 5.5).
+   * Con la hora de la PC, un turno abierto a las 4:50 am de una maquina
+   * atrasada cae en el dia de negocio de ayer, y adopta las huerfanas de ayer.
+   */
+  it('la apertura lleva la hora que le pasan, no la del reloj de la PC', async () => {
+    const { db, hecho } = baseFalsa();
+    await aplicar(
+      db,
+      { nombre: 'abrirTurno', id: TURNO, desglose: [] },
+      '2026-01-01T00:00:00.000Z',
+      CONTEXTO
+    );
+
+    const abrir = hecho.find((h) => h.sql.startsWith('INSERT INTO cash_shifts'));
+    expect(abrir?.params[1]).toBe('2026-01-01T00:00:00.000Z');
+  });
+
+  /**
+   * UN SOLO TURNO ABIERTO (README 5.6). El indice unico parcial lo garantiza
+   * del lado del servidor, pero ese rechazo llega al buzon horas despues; y
+   * peor: la fila de mas ya estaria en la replica.
+   */
+  it('con una caja abierta no abre otra ni escribe nada', async () => {
+    const { db, hecho } = baseFalsa(HAY_TURNO);
+
+    const r = await aplicar(
+      db,
+      { nombre: 'abrirTurno', id: MOV, desglose: CINCUENTA_MIL },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: false, motivo: 'Ya hay una caja abierta.' });
+    expect(inserts(hecho)).toEqual([]);
+  });
+
+  it('sin saber quien abre no se escribe: el turno lleva firma', async () => {
+    const { db, hecho } = baseFalsa();
+    const r = await aplicar(db, { nombre: 'abrirTurno', id: TURNO, desglose: [] });
+
+    expect(r).toEqual({ ok: false, motivo: 'No se pudo saber quién abre la caja.' });
+    expect(inserts(hecho)).toEqual([]);
+  });
+});
+
+describe('mover plata', () => {
+  it('una entrada se anota en positivo', async () => {
+    const { db, hecho } = baseFalsa(HAY_TURNO);
+
+    const r = await aplicar(
+      db,
+      { nombre: 'movimientoDeCaja', id: MOV, tipo: 'add', monto: 20000, motivo: 'Vuelto' },
+      '2026-09-01T15:00:00.000Z'
+    );
+
+    expect(r).toEqual({ ok: true, id: MOV });
+    const mov = hecho.find((h) => h.sql.startsWith('INSERT INTO cash_movements'));
+    expect(mov?.params).toEqual([
+      MOV,
+      TURNO,
+      'add',
+      20000,
+      'Vuelto',
+      '2026-09-01T15:00:00.000Z'
+    ]);
+  });
+
+  /**
+   * EL SIGNO LO PONE EL TIPO, no la persona. El CHECK de la base y el `refine`
+   * del payload exigen que 'drop' sea negativo; pedirle el menos a quien anota
+   * un retiro es pedirle que traduzca una regla de la base de datos.
+   */
+  it('una salida se anota en negativo aunque el monto venga positivo', async () => {
+    const { db, hecho } = baseFalsa(HAY_TURNO);
+
+    await aplicar(
+      db,
+      { nombre: 'movimientoDeCaja', id: MOV, tipo: 'drop', monto: 100000, motivo: 'A la bóveda' },
+      '2026-09-01T15:00:00.000Z'
+    );
+
+    const mov = hecho.find((h) => h.sql.startsWith('INSERT INTO cash_movements'));
+    expect(mov?.params[3]).toBe(-100000);
+  });
+
+  it('sin caja abierta no hay donde anotarlo', async () => {
+    const { db, hecho } = baseFalsa();
+
+    const r = await aplicar(db, {
+      nombre: 'movimientoDeCaja',
+      id: MOV,
+      tipo: 'add',
+      monto: 1000,
+      motivo: 'x'
+    });
+
+    expect(r).toEqual({ ok: false, motivo: 'No hay caja abierta donde anotarlo.' });
+    expect(inserts(hecho)).toEqual([]);
+  });
+
+  it('un movimiento de cero no movio nada y no se acepta', () => {
+    const leido = escrituraSchema.safeParse({
+      nombre: 'movimientoDeCaja',
+      id: MOV,
+      tipo: 'add',
+      monto: 0,
+      motivo: 'x'
+    });
+    expect(leido.success).toBe(false);
+  });
+
+  it('sin motivo no hay auditoria posible, y no se acepta', () => {
+    const leido = escrituraSchema.safeParse({
+      nombre: 'movimientoDeCaja',
+      id: MOV,
+      tipo: 'add',
+      monto: 1000,
+      motivo: '   '
+    });
+    expect(leido.success).toBe(false);
+  });
+
+  /** `payout` lo escribe la anulacion, con su orden atada (README 5.12). */
+  it('payout no se puede elegir a mano', () => {
+    const leido = escrituraSchema.safeParse({
+      nombre: 'movimientoDeCaja',
+      id: MOV,
+      tipo: 'payout',
+      monto: 1000,
+      motivo: 'x'
+    });
+    expect(leido.success).toBe(false);
+  });
+});
+
+describe('cerrar la caja', () => {
+  const ABIERTO = {
+    'SELECT opening_amount, closed_at': [{ opening_amount: 50000, closed_at: null }]
+  };
+
+  it('lo esperado es apertura mas efectivo mas movimientos', async () => {
+    const { db, hecho } = baseFalsa({
+      ...ABIERTO,
+      'FROM order_payments p': [{ total: 137400 }],
+      'FROM cash_movements WHERE shift_id': [{ total: -100000 }]
+    });
+
+    await aplicar(
+      db,
+      { nombre: 'cerrarTurno', id: TURNO, desglose: CINCUENTA_MIL },
+      '2026-09-01T23:00:00.000Z',
+      CONTEXTO
+    );
+
+    const cierre = hecho.find((h) => h.sql.startsWith('UPDATE cash_shifts'));
+    // contado, esperado, ventas, movimientos, diferencia
+    expect(cierre?.params[2]).toBe(50000);
+    expect(cierre?.params[4]).toBe(87400);
+    expect(cierre?.params[5]).toBe(137400);
+    expect(cierre?.params[6]).toBe(-100000);
+    expect(cierre?.params[7]).toBe(50000 - 87400);
+  });
+
+  /**
+   * EL `OR` QUE PARECE DE MAS. `open_shift` adopta las huerfanas del dia del
+   * lado del SERVIDOR, y esa asignacion puede no haber bajado. Sin el, cerrar
+   * la caja sin internet dejaria afuera toda venta cobrada antes de abrirla, y
+   * la diferencia saldria negativa por el monto de esas ventas.
+   */
+  it('el efectivo del turno incluye las huerfanas del mismo dia de negocio', async () => {
+    const { db, hecho } = baseFalsa(ABIERTO);
+    await aplicar(
+      db,
+      { nombre: 'cerrarTurno', id: TURNO, desglose: [] },
+      undefined,
+      CONTEXTO
+    );
+
+    const consulta = hecho.find((h) => h.sql.includes('FROM order_payments p'));
+    expect(consulta?.sql).toContain('o.shift_id IS NULL AND o.business_day = ?');
+    expect(consulta?.params).toEqual([TURNO, CONTEXTO.businessDay]);
+  });
+
+  /** Las anuladas cuentan: lo que saca su plata es el payout (README 5.12). */
+  it('el efectivo del turno no filtra por estado', async () => {
+    const { db, hecho } = baseFalsa(ABIERTO);
+    await aplicar(db, { nombre: 'cerrarTurno', id: TURNO, desglose: [] }, undefined, CONTEXTO);
+
+    const consulta = hecho.find((h) => h.sql.includes('FROM order_payments p'));
+    expect(consulta?.sql).not.toContain('status');
+  });
+
+  /** Lista corta n.o 15: un turno cerrado no cambia de numero nunca mas. */
+  it('un turno ya cerrado no se vuelve a cerrar', async () => {
+    const { db, hecho } = baseFalsa({
+      'SELECT opening_amount, closed_at': [
+        { opening_amount: 50000, closed_at: '2026-09-01T23:00:00.000Z' }
+      ]
+    });
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cerrarTurno', id: TURNO, desglose: CINCUENTA_MIL },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: false, motivo: 'Esa caja ya estaba cerrada.' });
+    expect(hecho.filter((h) => h.sql.startsWith('UPDATE'))).toEqual([]);
+  });
+
+  it('un turno que no existe no se cierra', async () => {
+    const { db } = baseFalsa();
+    const r = await aplicar(
+      db,
+      { nombre: 'cerrarTurno', id: TURNO, desglose: [] },
+      undefined,
+      CONTEXTO
+    );
+    expect(r).toEqual({ ok: false, motivo: 'Esa caja no existe.' });
+  });
+});

@@ -32,16 +32,32 @@ function puente(): PuenteDeDatos | undefined {
  * Los nombres que el proceso principal acepta. Se escriben otra vez aca —y no
  * se importan de `electron/datos/consultas.ts`— porque el renderer no puede
  * ver el codigo del main: son dos procesos distintos y el preload es la unica
- * costura. La lista corta es lo que hace que el desajuste se note al compilar
- * y no al abrir la pantalla.
+ * costura.
+ *
+ * ES UN ARREGLO Y NO SOLO UN TIPO, y esa es la parte que importa. El tipo hace
+ * que una pantalla no pueda pedir un nombre que no este en ESTA lista, pero no
+ * dice nada del otro lado: un nombre escrito aca y no en `CONSULTAS` compila
+ * perfecto y falla al abrir la pantalla, con un 'consulta-desconocida' que
+ * nadie ve hasta que alguien entra. Con el arreglo, un test compara los dos
+ * conjuntos —la misma costura que `VIEWS` y `AREAS`— y el desajuste rompe el
+ * build.
  */
-export type NombreDeConsulta =
-  | 'categorias'
-  | 'productos'
-  | 'gruposDeVariantes'
-  | 'variantes'
-  | 'ordenesDelDia'
-  | 'ticketDeLaOrden';
+export const NOMBRES_DE_CONSULTA = [
+  'categorias',
+  'productos',
+  'gruposDeVariantes',
+  'variantes',
+  'ordenesDelDia',
+  'ticketDeLaOrden',
+  'turnoAbierto',
+  'turnosCerrados',
+  'movimientosDelTurno',
+  'efectivoDelTurno',
+  'huerfanasDelDia',
+  'empleados'
+] as const;
+
+export type NombreDeConsulta = (typeof NOMBRES_DE_CONSULTA)[number];
 
 /** El mismo arreglo siempre: uno nuevo por render reiniciaria el efecto. */
 const SIN_PARAMETROS: readonly unknown[] = [];

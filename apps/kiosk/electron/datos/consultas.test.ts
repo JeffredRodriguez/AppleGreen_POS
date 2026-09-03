@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONSULTAS, esConsultaConocida, leerFilas } from './consultas.js';
+import { CONSULTAS, esConsultaConocida, leerFilas, leerParametros } from './consultas.js';
 
 const ID = '01930000-5555-7000-8000-000000000001';
 const OTRO = '01930000-5555-7000-8000-000000000002';
@@ -22,7 +22,7 @@ describe('la lista cerrada', () => {
    * leerlos. Con nombres, lee lo que esta escrito y nada mas.
    */
   it('no reconoce un nombre que no esta en la lista', () => {
-    expect(esConsultaConocida('empleados')).toBe(false);
+    expect(esConsultaConocida('pinDeCadaEmpleado')).toBe(false);
     expect(esConsultaConocida('SELECT * FROM employees')).toBe(false);
   });
 
@@ -59,10 +59,37 @@ describe('la lista cerrada', () => {
     }
   });
 
-  it('ninguna consulta toca la tabla de empleados', () => {
+  /**
+   * EL GUARDIA SE VOLVIO MAS PRECISO, NO DESAPARECIO.
+   *
+   * Hasta F4 decia "ninguna consulta toca la tabla de empleados", porque no
+   * habia ninguna. F5 necesita una: el README 5.8 dice que **el control no es
+   * el permiso, es el rastro** —`opened_by`, `closed_by`, `cancelled_by`— y un
+   * rastro que ninguna pantalla puede leer no es un rastro, es una columna.
+   *
+   * Lo que se protege es lo que de verdad importa: `pin_hash` vive en esa misma
+   * tabla y baja a la PC a proposito, para que haya login sin red. Eso no cruza
+   * el IPC nunca.
+   */
+  it('ninguna consulta lee el hash del PIN', () => {
     for (const consulta of Object.values(CONSULTAS)) {
-      expect(consulta.sql).not.toMatch(/employees|pin_hash/i);
+      expect(consulta.sql).not.toMatch(/pin_hash/i);
     }
+  });
+
+  /**
+   * Y la unica que toca `employees` nombra sus columnas: `select *` traeria el
+   * hash sin que nadie lo escriba. La regla general ya lo prohibe; esto lo fija
+   * sobre la tabla donde equivocarse cuesta caro.
+   */
+  it('la consulta de empleados nombra sus columnas', () => {
+    const conEmpleados = Object.entries(CONSULTAS).filter(([, c]) =>
+      /employees/i.test(c.sql)
+    );
+    expect(conEmpleados.map(([nombre]) => nombre)).toEqual(['empleados']);
+    expect(CONSULTAS.empleados.sql).toBe(
+      'SELECT id, name, role, is_active, deleted_at FROM employees ORDER BY name'
+    );
   });
 });
 
@@ -130,5 +157,103 @@ describe('las variantes', () => {
   it('min y max van entrecomillados', () => {
     expect(CONSULTAS.gruposDeVariantes.sql).toContain('"min"');
     expect(CONSULTAS.gruposDeVariantes.sql).toContain('"max"');
+  });
+});
+
+describe('la caja', () => {
+  /**
+   * LAS DOS CONSULTAS DE TURNO PIDEN LAS MISMAS COLUMNAS.
+   *
+   * `filaDeTurnoSchema` las exige todas. Una que falte en una de las dos deja
+   * esa pantalla sin turno —con un error de validacion en la consola y nada
+   * dibujado—, que es la peor forma de fallar: la caja parece cerrada.
+   */
+  it('el turno abierto y los cerrados traen las mismas columnas', () => {
+    const columnas = (sql: string): string =>
+      (/SELECT (.*?) FROM cash_shifts/.exec(sql)?.[1] ?? '').trim();
+
+    expect(columnas(CONSULTAS.turnoAbierto.sql)).toBe(columnas(CONSULTAS.turnosCerrados.sql));
+    expect(columnas(CONSULTAS.turnoAbierto.sql)).toContain('difference');
+  });
+
+  /**
+   * EL `OR` QUE PARECE DE MAS (README 5.6). `open_shift` adopta las huerfanas
+   * del dia del lado del SERVIDOR, y esa asignacion puede no haber bajado
+   * todavia —o no bajar nunca, si la PC esta sin internet—. Sin el, una venta
+   * cobrada antes de abrir la caja no aparece en lo que la pantalla dice que
+   * deberia haber, y quien cuenta el cajon anota una diferencia falsa.
+   */
+  it('el efectivo del turno cuenta tambien las huerfanas del dia', () => {
+    expect(CONSULTAS.efectivoDelTurno.sql).toContain(
+      'o.shift_id IS NULL AND o.business_day = ?'
+    );
+  });
+
+  /** Las anuladas cuentan: lo que saca su plata es el payout (README 5.12). */
+  it('el efectivo del turno no filtra por estado', () => {
+    expect(CONSULTAS.efectivoDelTurno.sql).not.toMatch(/status/i);
+  });
+
+  it('el efectivo del turno pide un id y un dia de negocio, en ese orden', () => {
+    const buenos = leerParametros(CONSULTAS.efectivoDelTurno, [
+      '01930000-6666-7000-8000-000000000001',
+      '2026-09-01'
+    ]);
+    expect(buenos).toEqual(['01930000-6666-7000-8000-000000000001', '2026-09-01']);
+
+    // Al reves no: un dia de negocio no es un uuid.
+    expect(leerParametros(CONSULTAS.efectivoDelTurno, ['2026-09-01', 'x'])).toBeNull();
+  });
+
+  it('un turno se lee como dominio, con su desglose ya interpretado', () => {
+    const [turno] = leerFilas(CONSULTAS.turnoAbierto, [
+      {
+        id: '01930000-6666-7000-8000-000000000001',
+        opened_at: '2026-09-01T12:00:00.000Z',
+        opened_by: '01930000-7777-7000-8000-000000000001',
+        opening_amount: 50000,
+        opening_breakdown: '[{"valor":10000,"cantidad":5}]',
+        closed_at: null,
+        closed_by: null,
+        counted_amount: null,
+        expected_amount: null,
+        closing_breakdown: null,
+        cash_sales: null,
+        movements_total: null,
+        difference: null
+      }
+    ]) as { apertura: number; desgloseDeApertura: unknown[]; desgloseDeCierre: unknown[] }[];
+
+    expect(turno?.apertura).toBe(50000);
+    expect(turno?.desgloseDeApertura).toEqual([{ valor: 10000, cantidad: 5 }]);
+    expect(turno?.desgloseDeCierre).toEqual([]);
+  });
+
+  /**
+   * Un desglose ilegible no puede dejar la caja sin cerrar: los montos —que es
+   * lo que hace falta para el arqueo— estan en sus propias columnas. Misma
+   * indulgencia que un ticket roto en la lista de ordenes.
+   */
+  it('un desglose roto no tumba el turno', () => {
+    const [turno] = leerFilas(CONSULTAS.turnoAbierto, [
+      {
+        id: '01930000-6666-7000-8000-000000000001',
+        opened_at: '2026-09-01T12:00:00.000Z',
+        opened_by: '01930000-7777-7000-8000-000000000001',
+        opening_amount: 50000,
+        opening_breakdown: '{esto no es json',
+        closed_at: null,
+        closed_by: null,
+        counted_amount: null,
+        expected_amount: null,
+        closing_breakdown: null,
+        cash_sales: null,
+        movements_total: null,
+        difference: null
+      }
+    ]) as { apertura: number; desgloseDeApertura: unknown[] }[];
+
+    expect(turno?.apertura).toBe(50000);
+    expect(turno?.desgloseDeApertura).toEqual([]);
   });
 });

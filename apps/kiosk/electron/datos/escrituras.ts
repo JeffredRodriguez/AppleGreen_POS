@@ -31,22 +31,29 @@ import { z } from 'zod';
 import {
   armarTicket,
   canTransition,
+  cashMovementPayloadSchema,
   categoriaSchema,
   columnasDeCategoria,
   columnasDeGrupo,
   columnasDeProducto,
   columnasDeVariante,
+  closeShiftPayloadSchema,
   createOrderPayloadSchema,
+  denominacionSchema,
   grupoDeVariantesSchema,
+  loQueDeberiaHaber,
+  openShiftPayloadSchema,
   nuevaOrdenSchema,
   numeroVisible,
   productoSchema,
+  sumaDelDesglose,
   uuidV7,
   varianteSchema
 } from '@agk/core';
 import type {
   Categoria,
   CreateOrderPayload,
+  Denominacion,
   GrupoDeVariantes,
   NuevaOrden,
   PaperWidth,
@@ -54,7 +61,7 @@ import type {
   TicketDocument,
   Variante
 } from '@agk/core';
-import { idSchema } from '@agk/core';
+import { cashMovementKindSchema, colonesPositivosSchema, idSchema } from '@agk/core';
 
 /**
  * Lo minimo que hace falta de la base, escrito como interfaz propia.
@@ -99,6 +106,45 @@ export const escrituraSchema = z.discriminatedUnion('nombre', [
     /** `pending` no es un destino: una orden nace ahi (README 5.20). */
     estado: z.enum(['preparing', 'ready', 'cancelled']),
     motivo: z.string().trim().min(1).max(200).optional()
+  }),
+
+  /* --- La caja (README 5.6) ------------------------------------------------
+   *
+   * NI LA HORA NI EL MONTO VIAJAN COMO LOS PIDE EL CONTRATO, y las dos cosas
+   * son a proposito:
+   *
+   *   `openedAt` no esta       lo pone el proceso principal con el reloj
+   *                            CORREGIDO. Una PC con la hora corrida abriria
+   *                            el turno en el dia de negocio equivocado, y las
+   *                            huerfanas que adopta salen de ese dia.
+   *
+   *   el desglose manda        el monto NO se teclea aparte: sale de sumar lo
+   *                            contado. Los dos payloads tienen un `refine`
+   *                            que exige que cuadren, y derivandolo no existe
+   *                            la pantalla donde alguien escribe 50 000 y
+   *                            cuenta 48 000.
+   *
+   *   el monto es POSITIVO     el signo lo pone el tipo, aca abajo. La persona
+   *                            elige "entra" o "sale" y escribe cuanto; pedirle
+   *                            un menos delante es pedirle que traduzca.
+   */
+  z.object({
+    nombre: z.literal('abrirTurno'),
+    id: idSchema,
+    desglose: z.array(denominacionSchema)
+  }),
+  z.object({
+    nombre: z.literal('cerrarTurno'),
+    id: idSchema,
+    desglose: z.array(denominacionSchema)
+  }),
+  z.object({
+    nombre: z.literal('movimientoDeCaja'),
+    id: idSchema,
+    /** `payout` no se elige a mano: lo escribe la anulacion (README 5.12). */
+    tipo: cashMovementKindSchema.exclude(['payout']),
+    monto: colonesPositivosSchema.positive(),
+    motivo: z.string().trim().min(1).max(200)
   })
 ]);
 
@@ -295,6 +341,18 @@ export async function aplicar(
       return guardarVariante(db, escritura.variante);
     case 'eliminarVariante':
       return apagarVariante(db, 'variants', escritura.id, ahora);
+    case 'abrirTurno':
+      if (contexto === undefined) {
+        return { ok: false, motivo: 'No se pudo saber quién abre la caja.' };
+      }
+      return abrirTurno(db, escritura, contexto, ahora);
+    case 'cerrarTurno':
+      if (contexto === undefined) {
+        return { ok: false, motivo: 'No se pudo saber quién cierra la caja.' };
+      }
+      return cerrarTurno(db, escritura, contexto, ahora);
+    case 'movimientoDeCaja':
+      return movimientoDeCaja(db, escritura, ahora);
   }
 }
 
@@ -885,3 +943,214 @@ const ESTADOS: Record<string, string> = {
 };
 
 const enPalabras = (estado: string): string => ESTADOS[estado] ?? estado;
+
+/* ==========================================================================
+   LA CAJA.
+
+   Tres escrituras locales que el motor de sync convierte en tres RPC —
+   `open_shift`, `add_cash_movement`, `close_shift`— porque `cash_shifts` y
+   `cash_movements` son tablas de dinero y no tienen policy de INSERT
+   (README 5.11). Aca no se llama a ninguna: se escribe la replica y `agrupar`
+   se encarga.
+   ========================================================================== */
+
+/**
+ * ABRIR. Y el chequeo de "ya hay una abierta" es local a proposito.
+ *
+ * Del lado del servidor lo garantiza el indice unico parcial
+ * `cash_shifts_un_solo_turno_abierto`, pero ese rechazo llega como un elemento
+ * del buzon horas despues. Aca se dice ahora, y sobre todo: la segunda apertura
+ * NO se escribe, asi que no queda una fila de mas en la replica que la pantalla
+ * tenga que resolver.
+ *
+ * LO QUE NO SE HACE: adoptar las huerfanas. La adopcion es del servidor
+ * (README 5.6), y un `UPDATE orders SET shift_id` local ni siquiera podria
+ * subir — `agrupar` rechaza cualquier PATCH sobre `orders` que no sea el
+ * estado, porque una venta cobrada no se reescribe. La pantalla las cuenta con
+ * la misma regla que usa el servidor: sin turno y del mismo dia.
+ */
+async function abrirTurno(
+  db: BaseEscribible,
+  que: { id: string; desglose: Denominacion[] },
+  contexto: ContextoDeOrden,
+  ahora: string
+): Promise<ResultadoEscritura> {
+  const apertura = openShiftPayloadSchema.safeParse({
+    id: que.id,
+    openedAt: ahora,
+    openingAmount: sumaDelDesglose(que.desglose),
+    openingBreakdown: que.desglose
+  });
+  if (!apertura.success) {
+    return { ok: false, motivo: apertura.error.issues.map((i) => i.message).join('; ') };
+  }
+
+  return db.writeTransaction(async (tx) => {
+    if ((await turnoAbierto(tx)) !== null) {
+      return { ok: false as const, motivo: 'Ya hay una caja abierta.' };
+    }
+    await tx.execute(
+      'INSERT INTO cash_shifts (id, opened_at, opened_by, opening_amount, opening_breakdown) ' +
+        'VALUES (?, ?, ?, ?, ?)',
+      [
+        apertura.data.id,
+        apertura.data.openedAt,
+        // `opened_by` es para MOSTRAR quien abrio mientras esto no sube. El que
+        // queda escrito lo pone `open_shift` con `auth_employee_id()`: el rastro
+        // no puede salir de lo que manda una pantalla (README 5.8).
+        contexto.employeeId,
+        apertura.data.openingAmount,
+        JSON.stringify(apertura.data.openingBreakdown)
+      ]
+    );
+    return { ok: true as const, id: apertura.data.id };
+  });
+}
+
+/**
+ * MOVER PLATA. El signo lo pone el tipo, una sola vez y aca.
+ *
+ * La pantalla ofrece "entra" y "sale" con un monto positivo; el CHECK de la
+ * base y el `refine` del payload exigen que 'add' sea positivo y 'drop'
+ * negativo. Traducir en la pantalla seria repetir esa regla en cada lugar donde
+ * se pueda anotar un movimiento.
+ */
+async function movimientoDeCaja(
+  db: BaseEscribible,
+  que: { id: string; tipo: 'add' | 'drop'; monto: number; motivo: string },
+  ahora: string
+): Promise<ResultadoEscritura> {
+  return db.writeTransaction(async (tx) => {
+    const turno = await turnoAbierto(tx);
+    if (turno === null) {
+      return { ok: false as const, motivo: 'No hay caja abierta donde anotarlo.' };
+    }
+
+    const movimiento = cashMovementPayloadSchema.safeParse({
+      id: que.id,
+      shiftId: turno,
+      kind: que.tipo,
+      amount: que.tipo === 'add' ? que.monto : -que.monto,
+      reason: que.motivo,
+      createdAt: ahora
+    });
+    if (!movimiento.success) {
+      return {
+        ok: false as const,
+        motivo: movimiento.error.issues.map((i) => i.message).join('; ')
+      };
+    }
+
+    await tx.execute(
+      'INSERT INTO cash_movements (id, shift_id, kind, amount, reason, created_at) ' +
+        'VALUES (?, ?, ?, ?, ?, ?)',
+      [
+        movimiento.data.id,
+        movimiento.data.shiftId,
+        movimiento.data.kind,
+        movimiento.data.amount,
+        movimiento.data.reason,
+        movimiento.data.createdAt
+      ]
+    );
+    return { ok: true as const, id: movimiento.data.id };
+  });
+}
+
+/**
+ * CERRAR.
+ *
+ * Las siete columnas del cierre se escriben JUNTAS aunque solo cuatro suban:
+ * `expected_amount`, `cash_sales` y `movements_total` son los numeros LOCALES,
+ * puestos para que la pantalla pueda mostrar el arqueo mientras el cierre
+ * espera su turno en la cola. `agrupar` los descarta a proposito y el servidor
+ * escribe los suyos, calculados con las ordenes que EXISTEN alla; cuando eso
+ * baje, estas tres se reemplazan.
+ *
+ * Que puedan diferir no es un defecto tapado: es la razon de ser de
+ * `cierreDiferido.ts`, que no deja subir el cierre hasta que todas las ventas
+ * del turno esten arriba. Cuando sube, los dos numeros son el mismo.
+ */
+async function cerrarTurno(
+  db: BaseEscribible,
+  que: { id: string; desglose: Denominacion[] },
+  contexto: ContextoDeOrden,
+  ahora: string
+): Promise<ResultadoEscritura> {
+  const cierre = closeShiftPayloadSchema.safeParse({
+    id: que.id,
+    closedAt: ahora,
+    countedAmount: sumaDelDesglose(que.desglose),
+    closingBreakdown: que.desglose
+  });
+  if (!cierre.success) {
+    return { ok: false, motivo: cierre.error.issues.map((i) => i.message).join('; ') };
+  }
+
+  return db.writeTransaction(async (tx) => {
+    const filas = await tx.getAll<{ opening_amount: number; closed_at: string | null }>(
+      'SELECT opening_amount, closed_at FROM cash_shifts WHERE id = ?',
+      [que.id]
+    );
+    const turno = filas[0];
+    if (turno === undefined) return { ok: false as const, motivo: 'Esa caja no existe.' };
+    if (turno.closed_at !== null) {
+      // Lista corta n.o 15: un turno cerrado no cambia de numero nunca mas.
+      return { ok: false as const, motivo: 'Esa caja ya estaba cerrada.' };
+    }
+
+    const ventas = await efectivoDelTurno(tx, que.id, contexto.businessDay);
+    const movimientos = await movimientosDelTurno(tx, que.id);
+    const esperado = loQueDeberiaHaber(turno.opening_amount, ventas, movimientos);
+
+    await tx.execute(
+      'UPDATE cash_shifts SET closed_at = ?, closed_by = ?, counted_amount = ?, ' +
+        'closing_breakdown = ?, expected_amount = ?, cash_sales = ?, movements_total = ?, ' +
+        'difference = ? WHERE id = ?',
+      [
+        cierre.data.closedAt,
+        contexto.employeeId,
+        cierre.data.countedAmount,
+        JSON.stringify(cierre.data.closingBreakdown),
+        esperado,
+        ventas,
+        movimientos,
+        cierre.data.countedAmount - esperado,
+        que.id
+      ]
+    );
+    return { ok: true as const, id: que.id };
+  });
+}
+
+/**
+ * LAS VENTAS EN EFECTIVO DEL TURNO, con el mismo `OR` que la consulta de la
+ * pantalla y por la misma razon: `open_shift` adopta las huerfanas del dia del
+ * lado del SERVIDOR, y esa asignacion puede no haber bajado todavia. Sin el
+ * `OR`, cerrar la caja sin internet dejaria afuera toda venta cobrada antes de
+ * abrirla.
+ *
+ * Las anuladas cuentan: su plata entro al cajon y lo que la saca es el
+ * movimiento `payout` de la anulacion (README 5.12).
+ */
+async function efectivoDelTurno(
+  tx: Transaccion,
+  turnoId: string,
+  businessDay: string
+): Promise<number> {
+  const filas = await tx.getAll<{ total: number | null }>(
+    "SELECT sum(p.amount) AS total FROM order_payments p JOIN orders o ON o.id = p.order_id " +
+      "WHERE p.method = 'cash' AND (o.shift_id = ? OR (o.shift_id IS NULL AND o.business_day = ?))",
+    [turnoId, businessDay]
+  );
+  return filas[0]?.total ?? 0;
+}
+
+/** `sum(amount)` con signo: no hay ningun `case` por tipo (README 7). */
+async function movimientosDelTurno(tx: Transaccion, turnoId: string): Promise<number> {
+  const filas = await tx.getAll<{ total: number | null }>(
+    'SELECT sum(amount) AS total FROM cash_movements WHERE shift_id = ?',
+    [turnoId]
+  );
+  return filas[0]?.total ?? 0;
+}

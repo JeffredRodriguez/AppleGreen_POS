@@ -38,10 +38,15 @@
 import {
   businessDaySchema,
   filaDeCategoriaSchema,
+  filaDeCuentaSchema,
+  filaDeEmpleadoSchema,
   filaDeGrupoSchema,
+  filaDeMovimientoSchema,
   filaDeOrdenSchema,
   filaDeProductoSchema,
+  filaDeSumaSchema,
   filaDeTicketSchema,
+  filaDeTurnoSchema,
   filaDeVarianteSchema,
   idSchema
 } from '@agk/core';
@@ -106,6 +111,18 @@ export function leerParametros(consulta: Consulta, crudos: unknown): unknown[] |
  * explicita es la que hace que agregar una columna sensible sea una decision y
  * no un descuido.
  */
+/**
+ * LAS TRECE COLUMNAS DE UN TURNO, escritas una vez.
+ *
+ * Se repiten en dos consultas y la lista tiene que ser la MISMA: `filaDeTurnoSchema`
+ * las exige todas, y una que falte en una de las dos deja esa pantalla sin turno
+ * con un error de validacion en la consola y nada en la pantalla.
+ */
+const COLUMNAS_DEL_TURNO =
+  'id, opened_at, opened_by, opening_amount, opening_breakdown, closed_at, closed_by, ' +
+  'counted_amount, expected_amount, closing_breakdown, cash_sales, movements_total, ' +
+  'difference ';
+
 export const CONSULTAS = {
   categorias: {
     sql:
@@ -174,6 +191,108 @@ export const CONSULTAS = {
     sql: 'SELECT id, ticket_document FROM orders WHERE id = ?',
     fila: filaDeTicketSchema,
     parametros: conForma(idSchema)
+  },
+
+  /* ------------------------------------------------------------------------
+     LA CAJA (README 5.6).
+     ------------------------------------------------------------------------ */
+
+  /*
+   * EL TURNO ABIERTO, QUE ES UNO O NINGUNO.
+   *
+   * No hace falta `LIMIT 1` para que sea correcto —el indice unico parcial
+   * `cash_shifts_un_solo_turno_abierto` lo garantiza del lado del servidor—
+   * pero se pone igual: la replica local no tiene ese indice, y si alguna vez
+   * bajaran dos filas abiertas, la pantalla tiene que mostrar UNA caja y no
+   * dos. Que las dos existan es un problema del buzon, no de esta pantalla.
+   */
+  turnoAbierto: {
+    sql:
+      'SELECT ' +
+      COLUMNAS_DEL_TURNO +
+      'FROM cash_shifts WHERE closed_at IS NULL ORDER BY opened_at DESC LIMIT 1',
+    fila: filaDeTurnoSchema
+  },
+
+  /** Los ultimos cierres, para poder mirar el de ayer sin abrir Reportes. */
+  turnosCerrados: {
+    sql:
+      'SELECT ' +
+      COLUMNAS_DEL_TURNO +
+      'FROM cash_shifts WHERE closed_at IS NOT NULL ORDER BY closed_at DESC LIMIT 30',
+    fila: filaDeTurnoSchema
+  },
+
+  /*
+   * Lo mas nuevo primero, igual que el tablero: lo que se revisa es lo ultimo
+   * que se anoto, no lo primero de la mañana.
+   */
+  movimientosDelTurno: {
+    sql:
+      'SELECT id, shift_id, kind, amount, reason, order_id, created_at FROM cash_movements ' +
+      'WHERE shift_id = ? ORDER BY created_at DESC',
+    fila: filaDeMovimientoSchema,
+    parametros: conForma(idSchema)
+  },
+
+  /*
+   * LAS VENTAS EN EFECTIVO DEL TURNO, Y EL `OR` QUE PARECE DE MAS.
+   *
+   * El servidor las cuenta con `o.shift_id = v_id`, a secas. Aca hace falta
+   * ademas las HUERFANAS del dia, y la razon es que la adopcion pasa del otro
+   * lado: `open_shift` adjudica las ordenes sin turno del mismo dia de negocio
+   * (README 5.6), y esa asignacion tarda en volver a bajar a la replica —o no
+   * baja nunca, si la PC esta sin internet—.
+   *
+   * Sin el `OR`, una venta cobrada antes de abrir la caja no aparece en el
+   * numero que la pantalla muestra, la persona cuenta el cajon, le sobra plata
+   * que no puede explicar, y termina anotando una diferencia falsa.
+   *
+   * Con el `OR`, este numero es exactamente el que va a calcular `close_shift`:
+   * las huerfanas del dia son las mismas que el servidor adopto al abrir.
+   *
+   * NO SE FILTRA POR ESTADO: las anuladas cuentan. Su plata entro al cajon y lo
+   * que la saca es el movimiento `payout` de la anulacion (README 5.12).
+   */
+  efectivoDelTurno: {
+    sql:
+      "SELECT coalesce(sum(p.amount), 0) AS total FROM order_payments p " +
+      'JOIN orders o ON o.id = p.order_id ' +
+      "WHERE p.method = 'cash' " +
+      'AND (o.shift_id = ? OR (o.shift_id IS NULL AND o.business_day = ?))',
+    fila: filaDeSumaSchema,
+    parametros: conForma(idSchema, businessDaySchema)
+  },
+
+  /*
+   * CUANTAS ORDENES DEL DIA NO TIENEN TURNO.
+   *
+   * Es el aviso persistente del README 5.6: se puede cobrar con la caja
+   * cerrada —bloquear la venta por un tramite interno es como un POS pierde
+   * una venta con la fila esperando— y la app lo dice hasta que alguien abra.
+   */
+  /*
+   * LOS EMPLEADOS, SIN SUS HASHES.
+   *
+   * Es la unica consulta que toca esta tabla y nombra sus columnas una por una
+   * porque al lado de `name` vive `pin_hash` (appSchema.ts lo dice: baja a la
+   * PC a proposito, para que haya login sin red). Un `select *` acá pondria los
+   * hashes en el proceso que carga codigo de la red.
+   *
+   * Existe desde F5 y por una razon del README 5.8: **el control no es el
+   * permiso, es el rastro** —`opened_by`, `closed_by`, `cancelled_by`—. Un
+   * rastro que ninguna pantalla puede leer no es un rastro, es una columna.
+   */
+  empleados: {
+    sql: 'SELECT id, name, role, is_active, deleted_at FROM employees ORDER BY name',
+    fila: filaDeEmpleadoSchema
+  },
+
+  huerfanasDelDia: {
+    sql:
+      'SELECT count(*) AS cuantas FROM orders WHERE shift_id IS NULL AND business_day = ?',
+    fila: filaDeCuentaSchema,
+    parametros: conForma(businessDaySchema)
   }
 } as const satisfies Record<string, Consulta>;
 
