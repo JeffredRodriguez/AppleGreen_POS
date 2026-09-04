@@ -404,6 +404,26 @@
   color: var(--txt-fuerte);
 }
 
+/* ----------------------------------------------------------------------------
+   LOS TRES ATAJOS DE PAGO.
+
+   Tres columnas iguales y no una fila que se acomoda: los botones del pie se
+   tocan de memoria mientras se mira al cliente, y para eso la posición de cada
+   uno tiene que ser la misma siempre. Con `flex-wrap` un texto más largo o una
+   barra más angosta mueven SINPE a la segunda línea, y el dedo ya aprendió otro
+   sitio.
+
+   Quedan por debajo del botón de Cobrar a propósito —peso `normal` contra
+   `principal`—: son el camino corto, no la acción principal de la pantalla.
+   Dos botones con el mismo peso serían dos acciones principales, que es no
+   tener ninguna.
+   ------------------------------------------------------------------------- */
+.orden-metodos {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
 /* ============================================================================
    ELEGIR TAMAÑO Y AGREGADOS.
 

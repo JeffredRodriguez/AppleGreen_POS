@@ -56,12 +56,24 @@ import type { PagoConVuelto, PagoDelCobro, ResultadoDelCobro } from './carrito.j
  * cerca".
  */
 
-type Metodo = PagoDelCobro['method'];
+export type Metodo = PagoDelCobro['method'];
 
-const METODOS: { valor: Metodo; texto: string }[] = [
+/**
+ * LAS TRES FORMAS DE PAGO, EN UNA SOLA LISTA.
+ *
+ * Se exporta porque la barra de la orden dibuja los mismos tres botones como
+ * atajo (`Mostrador.tsx`). Dos listas paralelas serían dos ordenes distintos y
+ * dos sitios donde agregar la cuarta forma de pago el día que exista — y la de
+ * la barra es la que se toca todo el día, así que sería la que se olvida.
+ *
+ * El orden es el del mostrador, no el del enum: efectivo primero porque es la
+ * mayoría de las ventas, y SINPE al final porque es el único que obliga a
+ * esperar al teléfono del cliente.
+ */
+export const METODOS: { valor: Metodo; texto: string }[] = [
   { valor: 'cash', texto: 'Efectivo' },
-  { valor: 'sinpe', texto: 'SINPE' },
-  { valor: 'card', texto: 'Tarjeta' }
+  { valor: 'card', texto: 'Tarjeta' },
+  { valor: 'sinpe', texto: 'SINPE' }
 ];
 
 const comoSeLlama = (m: Metodo): string => METODOS.find((x) => x.valor === m)?.texto ?? m;
@@ -71,13 +83,22 @@ export interface CobroProps {
   /** El nombre con el que se llamara la orden, si lo dieron. */
   cliente?: string;
   alVolver: () => void;
+  /**
+   * Con qué pestaña abre.
+   *
+   * La barra de la orden tiene los tres métodos como atajo, así que quien toca
+   * "SINPE" allá ya dijo cómo se paga: llegar acá en "Efectivo" le haría decirlo
+   * dos veces. Sigue siendo cambiable — el atajo elige el caso normal, no lo
+   * encierra—, y sin la prop abre en efectivo como siempre.
+   */
+  metodoInicial?: Metodo;
   /** El vuelto viaja para que el acuse del mostrador lo pueda repetir. */
   alConfirmar: (pagos: PagoDelCobro[], vueltoTotal: Colones) => Promise<ResultadoDelCobro>;
 }
 
-export function Cobro({ total, cliente, alVolver, alConfirmar }: CobroProps) {
+export function Cobro({ total, cliente, metodoInicial, alVolver, alConfirmar }: CobroProps) {
   const [anotados, setAnotados] = useState<PagoConVuelto[]>([]);
-  const [metodo, setMetodo] = useState<Metodo>('cash');
+  const [metodo, setMetodo] = useState<Metodo>(metodoInicial ?? 'cash');
   const [conCuanto, setConCuanto] = useState('');
   const [referencia, setReferencia] = useState('');
   const [error, setError] = useState('');

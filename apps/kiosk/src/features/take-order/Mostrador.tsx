@@ -45,7 +45,8 @@ import type {
   VarianteElegida
 } from './carrito.js';
 import { Cobrada } from './Cobrada.js';
-import { Cobro } from './Cobro.js';
+import { Cobro, METODOS } from './Cobro.js';
+import type { Metodo } from './Cobro.js';
 import { Descuento } from './Descuento.js';
 import { EleccionDeVariantes } from './EleccionDeVariantes.js';
 
@@ -130,8 +131,13 @@ export function Mostrador({
    * El id de la orden se genera AL ENTRAR al cobro y no al confirmar: si el
    * primer intento falla y alguien vuelve a darle, tiene que ser el mismo id.
    * `null` significa que todavia se esta armando la orden.
+   *
+   * Viaja con el método que se eligió al entrar, porque la barra tiene los tres
+   * como atajo. El id y el método se fijan en el mismo gesto y se pierden en el
+   * mismo gesto — dos estados sueltos podrían quedar descoordinados, y el que
+   * se descoordinaría es el id de idempotencia.
    */
-  const [cobrando, setCobrando] = useState<string | null>(null);
+  const [cobrando, setCobrando] = useState<{ id: string; metodo: Metodo } | null>(null);
   /**
    * LO QUE SE ACABA DE COBRAR, o `null`.
    *
@@ -216,9 +222,10 @@ export function Mostrador({
         /* El nombre acompaña al cobro: quien cobra ve a quién le está
            cobrando, y es el mismo texto que va a salir en el papel. */
         {...(cliente === undefined ? {} : { cliente })}
+        metodoInicial={cobrando.metodo}
         alVolver={() => setCobrando(null)}
         alConfirmar={async (pagos, vueltoTotal) => {
-          const r = await alCobrar(carrito, cobrando, pagos);
+          const r = await alCobrar(carrito, cobrando.id, pagos);
           if (r.ok) {
             // El nombre se lee ANTES de vaciar: la pantalla de cobrada es lo
             // único que queda, y es con lo que se llama la orden.
@@ -526,12 +533,43 @@ export function Mostrador({
               </div>
             </dl>
 
+            {/*
+             * LOS TRES ATAJOS DE PAGO.
+             *
+             * Antes había un solo botón: "Cobrar" abría el cobro siempre en
+             * efectivo, y quien cobraba por SINPE tenía que decirlo de nuevo
+             * adentro. Son dos toques para el gesto que más se repite en el día.
+             *
+             * Acá se dice una sola vez. El botón sigue existiendo y sigue
+             * llevando el total —es el que se toca cuando todavía no se sabe
+             * cómo van a pagar, y el que abre el pago dividido—; los tres de
+             * arriba son el camino corto del caso normal.
+             *
+             * NO CIERRAN EL COBRO. La pantalla de Cobro es la que sabe de
+             * vuelto, de billetes y de `Σ pagos == total` exacto, y esa
+             * aritmética no se duplica en una barra: acá solo se elige con qué
+             * pestaña abre.
+             */}
+            <div className="orden-metodos" role="group" aria-label="Cobrar con">
+              {METODOS.map((m) => (
+                <Boton
+                  key={m.valor}
+                  variante="normal"
+                  ancho="completo"
+                  disabled={!sePuedeCobrar(carrito)}
+                  onClick={() => setCobrando({ id: uuidV7(), metodo: m.valor })}
+                >
+                  {m.texto}
+                </Boton>
+              ))}
+            </div>
+
             <Boton
               variante="acento"
               peso="principal"
               ancho="completo"
               disabled={!sePuedeCobrar(carrito)}
-              onClick={() => setCobrando(uuidV7())}
+              onClick={() => setCobrando({ id: uuidV7(), metodo: 'cash' })}
             >
               Cobrar
             </Boton>
