@@ -634,10 +634,23 @@ export interface CobroEnCurso {
  *
  *   - EN EFECTIVO el monto lo elige quien paga. Entra el billete, se aplica
  *     `loQueSeAplica` —nunca más de lo que se debe— y la diferencia es vuelto.
- *   - EN SINPE Y TARJETA el monto NO lo elige esta pantalla: el SINPE lo manda
- *     el cliente y la tarjeta la pasa el datáfono, los dos por el monto exacto.
- *     Por eso el pago en curso es el faltante entero apenas se elige la
- *     pestaña, sin teclear nada, y por eso ahí no puede haber vuelto.
+ *   - EN SINPE Y TARJETA no hay vuelto posible: el datáfono cobra el monto que
+ *     se le teclea y el cliente manda lo que se le pide, así que lo entregado y
+ *     lo aplicado son siempre el mismo número.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * EL MONTO DE TARJETA Y SINPE TAMBIEN SE PUEDE ELEGIR, Y ANTES NO.
+ *
+ * El pago en curso de esos dos era el faltante ENTERO, sin excepción. Con eso
+ * el pago dividido funcionaba en un solo sentido —efectivo primero, el resto
+ * después— y "pasame ₡5 000 en tarjeta y el resto en efectivo", que es como lo
+ * dice el cliente la mitad de las veces, no se podía cobrar.
+ *
+ * `recibido` en cero sigue significando "todo lo que falta", que es el caso
+ * normal y no cuesta ni un toque. Un monto escrito manda, y nunca por encima
+ * del faltante: `Σ pagos == total` es exacto (README 5.15) y de acá no puede
+ * salir un pago que se pase.
+ * ────────────────────────────────────────────────────────────────────────────
  *
  * `total === 0` —una cortesía del 100%— no arma ningún pago: se salda con un
  * pago de cero que pone la pantalla, y `Σ pagos == total` sigue siendo exacto.
@@ -658,14 +671,22 @@ export function armarElCobro(
         ? recibido > 0
           ? { pago: { method: 'cash', amount: loQueSeAplica(recibido, faltaAntes) }, recibido }
           : null
-        : {
-            pago: {
-              method: metodo,
-              amount: faltaAntes,
-              ...(referencia.trim() === '' ? {} : { referenceNumber: referencia.trim() })
-            },
-            recibido: faltaAntes
-          };
+        : (() => {
+            /* Sin monto escrito, cubre todo lo que falta: es el caso normal y
+               no cuesta ni un toque. Con monto, manda el monto — recortado al
+               faltante, porque de acá no puede salir un pago que se pase. */
+            const monto = recibido > 0 ? Math.min(recibido, faltaAntes) : faltaAntes;
+            return {
+              pago: {
+                method: metodo,
+                amount: monto,
+                ...(referencia.trim() === '' ? {} : { referenceNumber: referencia.trim() })
+              },
+              /* Lo entregado ES lo aplicado: el datáfono cobra lo que se le
+                 teclea. Un `recibido` mayor inventaría un vuelto que nadie da. */
+              recibido: monto
+            };
+          })();
 
   const pagos = enCurso === null ? [...anotados] : [...anotados, enCurso];
   const falta = total - pagos.reduce((s, a) => s + a.pago.amount, 0);
@@ -676,7 +697,10 @@ export function armarElCobro(
     pagos,
     falta,
     vueltoTotal: pagos.reduce((s, a) => s + vuelto(a.recibido, a.pago.amount), 0),
-    parcial: enCurso !== null && metodo === 'cash' && falta > 0
+    /* PARCIAL EN CUALQUIER METODO, no solo en efectivo. Es lo que enciende el
+       botón de anotar, y desde que tarjeta y SINPE aceptan monto, un pago corto
+       puede nacer en cualquiera de los tres. */
+    parcial: enCurso !== null && falta > 0
   };
 }
 

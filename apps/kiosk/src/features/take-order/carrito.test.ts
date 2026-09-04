@@ -526,6 +526,48 @@ describe('armarElCobro', () => {
     expect(r.pagos).toEqual([]);
   });
 
+  /**
+   * EL CASO QUE NO SE PODIA COBRAR EN NINGUN ORDEN: "pasame ₡5 000 en tarjeta
+   * y el resto en efectivo".
+   *
+   * El pago en curso de tarjeta y SINPE era el faltante ENTERO sin excepcion,
+   * asi que el dividido solo funcionaba empezando por efectivo. La mitad de las
+   * veces el cliente lo dice al reves.
+   */
+  it('tarjeta y sinpe aceptan un monto parcial', () => {
+    for (const metodo of ['sinpe', 'card'] as const) {
+      const r = armarElCobro(14350, SIN_ANOTAR, metodo, 5000);
+      expect(r.pagos.map((p) => p.pago.amount)).toEqual([5000]);
+      expect(r.falta).toBe(9350);
+      expect(r.parcial).toBe(true);
+      /* Y SIN VUELTO: el datafono cobra lo que se le teclea. Un `recibido`
+         mayor que lo aplicado inventaria un vuelto que nadie da. */
+      expect(r.vueltoTotal).toBe(0);
+    }
+  });
+
+  /** El dividido completo, empezando por tarjeta. */
+  it('lo anotado en tarjeta se descuenta del efectivo que sigue', () => {
+    const enTarjeta: PagoConVuelto = { pago: { method: 'card', amount: 5000 }, recibido: 5000 };
+    const r = armarElCobro(14350, [enTarjeta], 'cash', 10000);
+    expect(r.faltaAntes).toBe(9350);
+    expect(r.falta).toBe(0);
+    expect(r.vueltoTotal).toBe(650);
+    expect(r.pagos.map((p) => p.pago.amount)).toEqual([5000, 9350]);
+  });
+
+  /**
+   * NI EN TARJETA SE PUEDE COBRAR DE MAS. Un monto mayor al faltante se recorta:
+   * `Σ pagos == total` es exacto, y un pago que se pasa descuadraria el arqueo
+   * sin dejar rastro de por que.
+   */
+  it('un monto mayor al faltante se recorta al faltante', () => {
+    const r = armarElCobro(1700, SIN_ANOTAR, 'card', 5000);
+    expect(r.pagos.map((p) => p.pago.amount)).toEqual([1700]);
+    expect(r.falta).toBe(0);
+    expect(r.vueltoTotal).toBe(0);
+  });
+
   /** Nunca se aplica de mas: `Σ pagos == total` es exacto (README 5.15). */
   it('ningun billete hace que se cobre de mas', () => {
     for (const billete of [1000, 2000, 5000, 10000, 20000]) {

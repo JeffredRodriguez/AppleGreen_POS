@@ -620,16 +620,22 @@
   gap: 10px;
 }
 
-.cobro-listo {
-  font-size: 14px;
+/* El paso del pago dividido. Separado del cuerpo por una línea: lo que hay
+   arriba es el pago que se está armando, y esto decide qué se hace con él. */
+.cobro-dividir {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bor-encuentro);
+}
+.cobro-dividir p {
+  font-size: 13px;
   color: var(--txt-tenue);
 }
 
-/* EL EFECTIVO QUE NO ALCANZA. No es un error —un pago dividido es normal— así
-   que se dice qué falta hacer, no qué salió mal. */
-.cobro-parcial {
-  font-size: 13px;
-  color: var(--avi);
+.cobro-listo {
+  font-size: 14px;
+  color: var(--txt-tenue);
 }
 
 .cobro-pagos {

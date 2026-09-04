@@ -22,10 +22,15 @@ import type { PagoConVuelto, PagoDelCobro, ResultadoDelCobro } from './carrito.j
  * persona necesita para abrir el cajon. `order_payments.amount` guarda lo
  * aplicado, que es lo que de verdad queda en la caja y lo que suma el arqueo.
  *
- * SINPE Y TARJETA NO TIENEN CAMPO DE MONTO, y no es simplificar de mas: el
- * SINPE lo hace el cliente desde su telefono y la tarjeta la pasa el empleado
- * en el datafono, los dos por el monto exacto. No existe el "pago de mas" ahi,
- * asi que teclearlo solo agrega una forma de equivocarse.
+ * EN SINPE Y TARJETA NO HAY VUELTO POSIBLE: el datafono cobra el monto que se
+ * le teclea y el cliente manda lo que se le pide, asi que lo entregado y lo
+ * aplicado son siempre el mismo numero. El campo de esas dos pestañas pregunta
+ * otra cosa —cuanto va por ahi— y viene vacio, que significa "todo lo que
+ * falta": el cobro entero por tarjeta sigue sin costar un solo toque.
+ *
+ * El comprobante SE QUITO. Era un campo opcional que nadie llenaba en el
+ * mostrador, y `referenceNumber` sigue existiendo en el dominio y en el ticket
+ * para cuando haga falta de verdad.
  * ────────────────────────────────────────────────────────────────────────────
  *
  * ────────────────────────────────────────────────────────────────────────────
@@ -44,9 +49,10 @@ import type { PagoConVuelto, PagoDelCobro, ResultadoDelCobro } from './carrito.j
  * enciende "Confirmar el cobro"; tocar SINPE lo enciende sin escribir nada,
  * porque el monto de un SINPE no lo elige esta pantalla.
  *
- * Lo unico que queda anotado aparte es el EFECTIVO PARCIAL —"mil en efectivo y
- * el resto por SINPE"—, y se anota solo al cambiar de pestaña, que es
- * exactamente el gesto con el que se arma un pago dividido.
+ * Lo unico que se anota aparte es un pago PARCIAL —"₡5 000 en tarjeta y el
+ * resto en efectivo"—, y para eso hay un boton que aparece solo cuando lo
+ * escrito no alcanza. Cambiar de pestaña lo anota igual, para que el atajo no
+ * pierda lo tecleado; el boton es el camino que se descubre sin saberlo.
  * ────────────────────────────────────────────────────────────────────────────
  *
  * `Σ pagos == total` es una igualdad EXACTA (README 5.15) y este es el unico
@@ -99,8 +105,16 @@ export interface CobroProps {
 export function Cobro({ total, cliente, metodoInicial, alVolver, alConfirmar }: CobroProps) {
   const [anotados, setAnotados] = useState<PagoConVuelto[]>([]);
   const [metodo, setMetodo] = useState<Metodo>(metodoInicial ?? 'cash');
+  /**
+   * EL CAMPO, UNO SOLO PARA LOS TRES METODOS.
+   *
+   * En efectivo es "con cuánto paga" —puede pasarse, y la diferencia es vuelto—
+   * y en tarjeta o SINPE es "cuánto va por acá" —no puede pasarse—. Es la misma
+   * casilla porque nunca se ven dos a la vez y cambiar de pestaña la limpia:
+   * dos estados paralelos serían dos formas de que quede un número viejo
+   * decidiendo un cobro.
+   */
   const [conCuanto, setConCuanto] = useState('');
-  const [referencia, setReferencia] = useState('');
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
 
@@ -114,18 +128,35 @@ export function Cobro({ total, cliente, metodoInicial, alVolver, alConfirmar }: 
     total,
     anotados,
     metodo,
-    Number.isFinite(escrito) ? escrito : 0,
-    referencia
+    Number.isFinite(escrito) ? escrito : 0
   );
   const conCuantoPaga = Number.isFinite(escrito) ? escrito : 0;
+  /** Lo que de verdad se cobra por este método ahora mismo. */
+  const montoDelPago = enCurso?.pago.amount ?? faltaAntes;
+
+  /**
+   * ANOTAR EL PAGO EN CURSO Y DEJAR LA CASILLA LIMPIA PARA EL SIGUIENTE.
+   *
+   * Es el único paso del pago dividido, y ahora tiene un botón con su nombre.
+   * Antes existía solo como efecto de cambiar de pestaña: quien no lo sabía no
+   * podía dividir un cobro, y quien lo sabía lo hacía sin verlo escrito en
+   * ningún lado.
+   */
+  const anotarEnCurso = (): void => {
+    if (enCurso === null) return;
+    setAnotados((antes) => [...antes, enCurso]);
+    setConCuanto('');
+    setError('');
+  };
 
   const cambiarMetodo = (nuevo: Metodo): void => {
     // Tocar la pestaña que ya está puesta no es cambiar de método: sin esto,
     // volver a tocar "Efectivo" anotaba el parcial y borraba lo escrito.
     if (nuevo === metodo) return;
     /*
-     * Cambiar de pestaña con un efectivo PARCIAL escrito lo deja anotado: es
-     * el gesto con el que se arma "mil en efectivo y el resto por SINPE".
+     * Cambiar de pestaña con un pago PARCIAL escrito lo deja anotado. Sigue
+     * haciéndolo aunque ahora exista el botón: el botón es el camino que se
+     * descubre, y esto es que el atajo no pierda lo tecleado.
      *
      * Uno que ya cubria todo se descarta, y esa asimetria es la que arregla el
      * peor error que tenia esta pantalla: escribir ₡5 000, ver que en realidad
@@ -134,7 +165,6 @@ export function Cobro({ total, cliente, metodoInicial, alVolver, alConfirmar }: 
      */
     if (parcial && enCurso !== null) setAnotados((antes) => [...antes, enCurso]);
     setConCuanto('');
-    setReferencia('');
     setError('');
     setMetodo(nuevo);
   };
@@ -231,31 +261,64 @@ export function Cobro({ total, cliente, metodoInicial, alVolver, alConfirmar }: 
                 ))}
               </div>
 
-              {parcial ? (
-                <p className="cobro-parcial">
-                  Con {formatearColones(conCuantoPaga)} quedan {formatearColones(falta)}. Elegí
-                  SINPE o Tarjeta para cubrirlos.
-                </p>
-              ) : null}
             </div>
           ) : (
             <div className="cobro-exacto">
-              {/* Sin campo de monto: el cliente manda el SINPE y el empleado
-                  pasa la tarjeta, los dos por el monto exacto. */}
+              {/*
+               * EL MENSAJE HABLA DEL MONTO EN CURSO, no del faltante.
+               *
+               * Con un dividido a medio armar son números distintos, y el que
+               * hay que teclear en el datáfono es el del pago que se está
+               * armando. Decir el faltante ahí haría cobrar de más.
+               */}
               <p className="cobro-listo">
                 {metodo === 'sinpe'
-                  ? `El cliente manda ${formatearColones(faltaAntes)} por SINPE.`
-                  : `Pasá ${formatearColones(faltaAntes)} en el datáfono.`}{' '}
+                  ? `El cliente manda ${formatearColones(montoDelPago)} por SINPE.`
+                  : `Pasá ${formatearColones(montoDelPago)} en el datáfono.`}{' '}
                 Confirmá el cobro cuando entre.
               </p>
+              {/*
+               * VACIO SIGNIFICA "TODO LO QUE FALTA", que es el caso normal y no
+               * cuesta ni un toque — es el mismo trato que el campo de efectivo,
+               * que tampoco viene con el monto justo escrito.
+               *
+               * Escribirlo es lo que arma el dividido empezando por tarjeta:
+               * "pasame ₡5 000 y el resto en efectivo". Antes eso no se podía
+               * cobrar en ningún orden.
+               */}
               <Campo
-                etiqueta="Comprobante (si lo hay)"
-                value={referencia}
+                etiqueta="¿Cobrás solo una parte?"
+                value={conCuanto}
                 inputMode="numeric"
-                onChange={(evento) => setReferencia(evento.target.value)}
+                placeholder={`Todo: ${formatearColones(faltaAntes)}`}
+                onChange={(evento) => setConCuanto(evento.target.value.replace(/[^\d]/g, ''))}
               />
             </div>
           )}
+
+          {/*
+           * EL PASO DEL PAGO DIVIDIDO, con el nombre de lo que hace.
+           *
+           * Aparece solo cuando hace falta —hay un pago escrito y NO alcanza—,
+           * así que en el cobro normal, que es la enorme mayoría, no existe. Es
+           * la misma regla del "Recibir ₡2 000" que se quitó: un botón que no
+           * decide nada sobra. Este sí decide: parte el cobro en dos.
+           *
+           * Dice los dos números —lo que se anota y lo que va a quedar
+           * faltando— porque lo que se está por hacer es, exactamente, repartir
+           * la cuenta entre dos formas de pago.
+           */}
+          {parcial ? (
+            <div className="cobro-dividir">
+              <p>
+                Con {formatearColones(conCuantoPaga)} por {comoSeLlama(metodo).toLowerCase()} quedan{' '}
+                {formatearColones(falta)} sin cubrir.
+              </p>
+              <Boton variante="normal" ancho="completo" onClick={anotarEnCurso}>
+                Anotar {formatearColones(montoDelPago)} y pagar el resto con otro método
+              </Boton>
+            </div>
+          ) : null}
 
           {/* EL VUELTO. Uno solo para toda la pantalla: el vuelto nace del
               efectivo y nada más, así que dos recuadros serían el mismo número
