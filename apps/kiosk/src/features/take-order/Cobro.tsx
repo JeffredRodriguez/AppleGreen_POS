@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import type { ReactElement } from 'react';
 import { Boton, Campo, Cifra, Estado, Panel } from '@agk/ui-glass';
 import { formatearColones, sugerenciasDeEfectivo, vuelto } from '@agk/core';
 import type { Colones } from '@agk/core';
 import { armarElCobro } from './carrito.js';
+import { IconoEfectivo, IconoSinpe, IconoTarjeta } from './iconosDePago.js';
 import type { PagoConVuelto, PagoDelCobro, ResultadoDelCobro } from './carrito.js';
 
 /**
@@ -76,10 +78,10 @@ export type Metodo = PagoDelCobro['method'];
  * mayoría de las ventas, y SINPE al final porque es el único que obliga a
  * esperar al teléfono del cliente.
  */
-export const METODOS: { valor: Metodo; texto: string }[] = [
-  { valor: 'cash', texto: 'Efectivo' },
-  { valor: 'card', texto: 'Tarjeta' },
-  { valor: 'sinpe', texto: 'SINPE' }
+export const METODOS: { valor: Metodo; texto: string; icono: () => ReactElement }[] = [
+  { valor: 'cash', texto: 'Efectivo', icono: IconoEfectivo },
+  { valor: 'card', texto: 'Tarjeta', icono: IconoTarjeta },
+  { valor: 'sinpe', texto: 'SINPE', icono: IconoSinpe }
 ];
 
 const comoSeLlama = (m: Metodo): string => METODOS.find((x) => x.valor === m)?.texto ?? m;
@@ -283,6 +285,12 @@ export function Cobro({ total, cliente, metodoInicial, alVolver, alConfirmar }: 
                   variante={m.valor === metodo ? 'normal' : 'fantasma'}
                   onClick={() => cambiarMetodo(m.valor)}
                 >
+                  {/* `aria-hidden`: el icono repite lo que dice el texto de al
+                      lado, y un lector de pantalla que lo anuncie diría el
+                      método dos veces. */}
+                  <span className="metodo-icono" aria-hidden="true">
+                    <m.icono />
+                  </span>
                   {puesto === 0 ? m.texto : `${m.texto} · ${formatearColones(puesto)}`}
                 </Boton>
               );

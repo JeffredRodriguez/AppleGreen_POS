@@ -559,6 +559,13 @@ export function Mostrador({
                   disabled={!sePuedeCobrar(carrito)}
                   onClick={() => setCobrando({ id: uuidV7(), metodo: m.valor })}
                 >
+                  {/* Icono ARRIBA del texto y no al lado: son tres botones en
+                      una fila estrecha, y en línea el texto se partiría. El
+                      `aria-hidden` es porque el icono repite lo que ya dice el
+                      texto. */}
+                  <span className="metodo-icono" aria-hidden="true">
+                    <m.icono />
+                  </span>
                   {m.texto}
                 </Boton>
               ))}

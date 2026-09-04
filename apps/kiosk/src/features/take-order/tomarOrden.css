@@ -423,6 +423,25 @@
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
 }
+/* En la barra el icono va ENCIMA del texto: tres botones en una columna
+   estrecha, y en línea "Efectivo" se parte. En el cobro, donde la fila es
+   ancha, van uno al lado del otro — lo decide cada sitio, no el icono. */
+.orden-metodos .boton {
+  flex-direction: column;
+  gap: 3px;
+  padding-block: 8px;
+  font-size: 12px;
+}
+
+/* El tamaño lo pone quien lo usa y no el SVG: el mismo dibujo sirve para la
+   pestaña y para el atajo. `currentColor` ya lo trae del botón. */
+.metodo-icono {
+  display: inline-flex;
+}
+.metodo-icono > svg {
+  width: 18px;
+  height: 18px;
+}
 
 /* ============================================================================
    ELEGIR TAMAÑO Y AGREGADOS.

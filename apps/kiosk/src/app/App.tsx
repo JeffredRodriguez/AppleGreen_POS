@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Boton } from '@agk/ui-glass';
 import { businessDayOf } from '@agk/core';
 import { Ajustes } from './Ajustes.js';
+import { Caja } from './Caja.js';
 import { Conexion } from './Conexion.js';
 import { Fondo } from './Fondo.js';
 import { Identidad } from './Identidad.js';
@@ -159,10 +160,14 @@ export function App() {
           alNavegar={setVista}
           marca={<span>Apple Green</span>}
           acciones={
-            /* Tres cosas distintas y no dos pegadas: la red es de la maquina,
-               el nombre es de la persona, y salir es una accion. */
+            /* Cuatro cosas distintas y no pegadas: la red es de la maquina,
+               la caja es del turno, el nombre es de la persona, y salir es una
+               accion. La caja va junto a la red porque las dos son estado que
+               sigue siendo verdad en las siete pantallas — no de la vista que
+               este abierta. */
             <>
               <Conexion hay={hayRed} />
+              <Caja />
               <Identidad sesion={sesion} />
               <Boton variante="fantasma" onClick={salir}>
                 Salir
