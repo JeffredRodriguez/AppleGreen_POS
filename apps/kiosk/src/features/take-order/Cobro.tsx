@@ -149,6 +149,30 @@ export function Cobro({ total, cliente, metodoInicial, alVolver, alConfirmar }: 
     setError('');
   };
 
+  /**
+   * AJUSTAR UN PAGO YA ANOTADO: se saca de la lista y vuelve a la casilla.
+   *
+   * Con tres métodos repartidos, corregir uno era quitarlo y rehacerlo de
+   * memoria —"¿cuánto había puesto en tarjeta?"— con el faltante moviéndose en
+   * el medio. Devolverlo a edición es el mismo gesto sin la parte de acordarse.
+   *
+   * Lo que vuelve a la casilla es lo ENTREGADO y no lo aplicado: en efectivo
+   * son números distintos —₡10 000 entregados sobre ₡8 050 de cuenta— y el que
+   * se tecleó es el billete. Poner el aplicado borraría el vuelto sin decirlo.
+   */
+  const ajustar = (indice: number): void => {
+    const pago = anotados[indice];
+    if (pago === undefined) return;
+    setAnotados((antes) => antes.filter((_, j) => j !== indice));
+    setMetodo(pago.pago.method);
+    setConCuanto(String(pago.recibido));
+    setError('');
+  };
+
+  /** Lo ya repartido por método, para que las pestañas lo muestren. */
+  const anotadoDe = (m: Metodo): Colones =>
+    anotados.reduce((s, a) => (a.pago.method === m ? s + a.pago.amount : s), 0);
+
   const cambiarMetodo = (nuevo: Metodo): void => {
     // Tocar la pestaña que ya está puesta no es cambiar de método: sin esto,
     // volver a tocar "Efectivo" anotaba el parcial y borraba lo escrito.
@@ -194,6 +218,49 @@ export function Cobro({ total, cliente, metodoInicial, alVolver, alConfirmar }: 
         <Cifra tamano="total">{formatearColones(Math.max(0, falta))}</Cifra>
       </div>
 
+      {/*
+       * EL REPARTO, PEGADO AL FALTANTE Y ANTES DE LAS PESTAÑAS.
+       *
+       * Estaba al final de la pantalla, debajo del vuelto. Con dos pagos daba
+       * igual; con tres no: es el estado del cobro —quién puso cuánto— y es lo
+       * que explica por qué el faltante dice lo que dice. Leerlo después de
+       * teclear el siguiente pago es leerlo tarde.
+       *
+       * Cada línea se AJUSTA, no solo se quita. Corregir "en tarjeta eran
+       * ₡4 000, no ₡5 000" era borrarlo y rehacerlo de memoria, con el faltante
+       * moviéndose en el medio; ahora vuelve a la casilla con su monto puesto.
+       */}
+      {anotados.length === 0 ? null : (
+        <ul className="cobro-pagos">
+          {anotados.map((a, i) => (
+            <li key={`${a.pago.method}-${String(i)}`}>
+              <span className="cobro-pagos-que">
+                {comoSeLlama(a.pago.method)}
+                {a.pago.referenceNumber === undefined ? '' : ` · ${a.pago.referenceNumber}`}
+                {vuelto(a.recibido, a.pago.amount) === 0
+                  ? ''
+                  : ` · recibió ${formatearColones(a.recibido)}`}
+              </span>
+              <Cifra>{formatearColones(a.pago.amount)}</Cifra>
+              <Boton
+                variante="fantasma"
+                onClick={() => ajustar(i)}
+                aria-label={`Ajustar el pago en ${comoSeLlama(a.pago.method)}`}
+              >
+                Ajustar
+              </Boton>
+              <Boton
+                variante="fantasma"
+                onClick={() => setAnotados((antes) => antes.filter((_, j) => j !== i))}
+                aria-label={`Quitar el pago en ${comoSeLlama(a.pago.method)}`}
+              >
+                ×
+              </Boton>
+            </li>
+          ))}
+        </ul>
+      )}
+
       <Panel>
         <div className="cobro-cuerpo">
           {/* Con total cero no hay nada que elegir: no se cobra por ningún
@@ -204,15 +271,22 @@ export function Cobro({ total, cliente, metodoInicial, alVolver, alConfirmar }: 
             aria-label="Forma de pago"
             hidden={total === 0}
           >
-            {METODOS.map((m) => (
-              <Boton
-                key={m.valor}
-                variante={m.valor === metodo ? 'normal' : 'fantasma'}
-                onClick={() => cambiarMetodo(m.valor)}
-              >
-                {m.texto}
-              </Boton>
-            ))}
+            {METODOS.map((m) => {
+              /* Lo que ya lleva puesto este método. Va en la pestaña porque es
+                 donde se decide a cuál ir: con tres repartidos, saber cuáles
+                 están usados sin tener que bajar a leer la lista es la
+                 diferencia entre elegir y buscar. */
+              const puesto = anotadoDe(m.valor);
+              return (
+                <Boton
+                  key={m.valor}
+                  variante={m.valor === metodo ? 'normal' : 'fantasma'}
+                  onClick={() => cambiarMetodo(m.valor)}
+                >
+                  {puesto === 0 ? m.texto : `${m.texto} · ${formatearColones(puesto)}`}
+                </Boton>
+              );
+            })}
           </div>
 
           {total === 0 ? (
@@ -314,8 +388,12 @@ export function Cobro({ total, cliente, metodoInicial, alVolver, alConfirmar }: 
                 Con {formatearColones(conCuantoPaga)} por {comoSeLlama(metodo).toLowerCase()} quedan{' '}
                 {formatearColones(falta)} sin cubrir.
               </p>
+              {/* "Y SEGUIR", no "y pagar el resto con otro método": el reparto
+                  puede tener tres partes, y prometer que la siguiente es la
+                  última es mentirle a quien está cobrando. */}
               <Boton variante="normal" ancho="completo" onClick={anotarEnCurso}>
-                Anotar {formatearColones(montoDelPago)} y pagar el resto con otro método
+                Anotar {formatearColones(montoDelPago)} en {comoSeLlama(metodo).toLowerCase()} y
+                seguir
               </Boton>
             </div>
           ) : null}
@@ -333,33 +411,6 @@ export function Cobro({ total, cliente, metodoInicial, alVolver, alConfirmar }: 
             </div>
           )}
 
-          {/* LOS PAGOS YA ANOTADOS. Hoy solo llega acá el efectivo parcial de un
-              pago dividido —es lo único que `cambiarMetodo` anota— pero la
-              lista se dibuja por método porque es lo que la hace cierta si
-              mañana se divide de otra forma. */}
-          {anotados.length === 0 ? null : (
-            <ul className="cobro-pagos">
-              {anotados.map((a, i) => (
-                <li key={`${a.pago.method}-${String(i)}`}>
-                  <span>
-                    {comoSeLlama(a.pago.method)}
-                    {a.pago.referenceNumber === undefined ? '' : ` · ${a.pago.referenceNumber}`}
-                    {vuelto(a.recibido, a.pago.amount) === 0
-                      ? ''
-                      : ` · recibido ${formatearColones(a.recibido)}`}
-                  </span>
-                  <Cifra>{formatearColones(a.pago.amount)}</Cifra>
-                  <Boton
-                    variante="fantasma"
-                    onClick={() => setAnotados((antes) => antes.filter((_, j) => j !== i))}
-                    aria-label="Quitar este pago"
-                  >
-                    ×
-                  </Boton>
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
       </Panel>
 

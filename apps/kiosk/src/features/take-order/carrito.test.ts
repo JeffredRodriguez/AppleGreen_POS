@@ -568,6 +568,47 @@ describe('armarElCobro', () => {
     expect(r.vueltoTotal).toBe(0);
   });
 
+  /**
+   * LOS TRES METODOS EN UNA SOLA CUENTA.
+   *
+   * `anotados` es una lista y siempre aguanto N pagos; lo que faltaba era poder
+   * ARMARLA, y eso lo arreglo el monto parcial en tarjeta y SINPE. Este test
+   * fija que el reparto de tres cierra exacto, que es la unica forma de que la
+   * orden se pueda escribir (`Σ pagos == total`, README 5.15).
+   */
+  it('efectivo, tarjeta y sinpe reparten una misma cuenta', () => {
+    const enEfectivo: PagoConVuelto = { pago: { method: 'cash', amount: 5000 }, recibido: 5000 };
+    const enTarjeta: PagoConVuelto = { pago: { method: 'card', amount: 3000 }, recibido: 3000 };
+
+    // El tercero cubre lo que queda sin teclear nada: 13 050 − 5 000 − 3 000.
+    const r = armarElCobro(13050, [enEfectivo, enTarjeta], 'sinpe', 0);
+
+    expect(r.faltaAntes).toBe(5050);
+    expect(r.falta).toBe(0);
+    expect(r.parcial).toBe(false);
+    expect(r.pagos.map((p) => [p.pago.method, p.pago.amount])).toEqual([
+      ['cash', 5000],
+      ['card', 3000],
+      ['sinpe', 5050]
+    ]);
+    expect(r.pagos.reduce((s, p) => s + p.pago.amount, 0)).toBe(13050);
+  });
+
+  /**
+   * Y CON VUELTO EN EL TERCERO. El vuelto sale del efectivo aunque el efectivo
+   * llegue al final: sumarlo mal aca es un cajon que no cuadra de noche.
+   */
+  it('el reparto de tres con el efectivo al final deja su vuelto', () => {
+    const enTarjeta: PagoConVuelto = { pago: { method: 'card', amount: 3000 }, recibido: 3000 };
+    const porSinpe: PagoConVuelto = { pago: { method: 'sinpe', amount: 2000 }, recibido: 2000 };
+    const r = armarElCobro(13050, [enTarjeta, porSinpe], 'cash', 10000);
+
+    expect(r.faltaAntes).toBe(8050);
+    expect(r.falta).toBe(0);
+    expect(r.vueltoTotal).toBe(1950);
+    expect(r.pagos.map((p) => p.pago.amount)).toEqual([3000, 2000, 8050]);
+  });
+
   /** Nunca se aplica de mas: `Σ pagos == total` es exacto (README 5.15). */
   it('ningun billete hace que se cobre de mas', () => {
     for (const billete of [1000, 2000, 5000, 10000, 20000]) {
