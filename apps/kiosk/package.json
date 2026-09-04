@@ -4,9 +4,9 @@
   "private": true,
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "node ../../scripts/usar-abi.mjs electron && electron-vite dev",
     "build": "electron-vite build",
-    "preview": "electron-vite preview"
+    "preview": "node ../../scripts/usar-abi.mjs electron && electron-vite preview"
   },
   "dependencies": {
     "@agk/core": "workspace:*",

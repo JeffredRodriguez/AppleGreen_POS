@@ -950,9 +950,25 @@ Si algún día hay que recortar, esto es lo que **no** se recorta:
 15. Un turno cerrado no cambia de número nunca más.
 16. El instalador lleva adentro la base de datos, y con el ABI de su Electron.
 17. La CSP del HTML empaquetado permite lo mismo que la cabecera del main.
+18. Cada entrada que arranca algo pide el binario nativo del ABI contra el que corre.
 
-Diecisiete cosas. Las quince primeras cubren todos los fallos que dejarían al dueño con números
+Dieciocho cosas. Las quince primeras cubren todos los fallos que dejarían al dueño con números
 equivocados o con una orden perdida — que son los únicos dos fallos que este negocio no puede
-tolerar. Las dos últimas se sumaron en F6 por el mismo motivo: las otras quince estaban en
+tolerar. Las tres últimas se sumaron en F6 por el mismo motivo: las otras quince estaban en
 verde mientras el instalador salía sin la base de datos adentro y con el catálogo sin fotos.
 Un test que solo mira el código no ve lo que el empaquetador dejó afuera.
+
+#### Y la decimoctava, que se sumó arreglando la decimosexta
+
+`better-sqlite3` tiene **un** archivo compilado para **dos** ABI incompatibles: la de Node y la
+de Electron. La primera solución dejaba el de Node al terminar de empaquetar, "para que corran
+los tests" — y `pnpm dev` también corre en Electron. O sea que arreglar el instalador rompió el
+desarrollo, y el síntoma fue el peor posible: la app arranca, `abrirYConectar` atrapa el error,
+deja `replica = null`, y la pantalla muestra el catálogo vacío. **No dice que la base no abrió.
+Dice que el negocio no tiene productos.**
+
+La lección de prueba no es "acordarse del ABI". Es que **un estado global compartido entre dos
+consumidores incompatibles no se deja en un sitio: se pide al arrancar**. El test lo verifica
+mirando lo que cada script invoca —`electron-vite dev`, `vitest`— y no una lista escrita a mano,
+que es lo que lo mantiene vivo cuando alguien agregue un script nuevo. Rompiéndolo a propósito
+falla; y encontró de paso un segundo caso que nadie había mirado (`pnpm db:check-parity`).

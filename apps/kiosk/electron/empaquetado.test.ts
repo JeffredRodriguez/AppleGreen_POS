@@ -31,10 +31,17 @@ const aqui = fileURLToPath(new URL('.', import.meta.url));
 const laApp = join(aqui, '..');
 const laRaiz = join(aqui, '..', '..', '..');
 
-const paquete = (donde: string): { dependencies?: Record<string, string>; devDependencies?: Record<string, string> } =>
+const paquete = (
+  donde: string
+): {
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  scripts?: Record<string, string>;
+} =>
   JSON.parse(readFileSync(join(donde, 'package.json'), 'utf8')) as {
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
+    scripts?: Record<string, string>;
   };
 
 const yml = load(readFileSync(join(laApp, 'electron-builder.yml'), 'utf8')) as {
@@ -116,5 +123,84 @@ describe('el yml del empaquetador', () => {
    */
   it('el build sale a una carpeta que OneDrive no sincroniza', () => {
     expect(yml.directories.output).toContain('${env.LOCALAPPDATA}');
+  });
+});
+
+/**
+ * CADA ARRANQUE PIDE EL ABI CONTRA EL QUE CORRE.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * ESTE BLOQUE TAMBIEN EXISTE POR UN FALLO REAL, y por uno que se creo solo
+ * arreglando el anterior.
+ *
+ * `better-sqlite3` tiene UN archivo compilado para DOS ABI incompatibles: la de
+ * Node (137) y la de Electron (146). `empaquetar.mjs` lo cambiaba a Electron
+ * para armar el instalador y lo devolvia a Node en un `finally`, "para que
+ * corran los tests". Correcto para los tests y equivocado para todo lo demas:
+ * `pnpm dev` TAMBIEN corre en Electron.
+ *
+ * Asi que despues de armar un instalador, la app en desarrollo arrancaba, abria
+ * la ventana, y `new PowerSyncDatabase` reventaba. Y no se ve: `abrirYConectar`
+ * atrapa el error, deja `replica = null` y la app sigue viva — sin catalogo, sin
+ * hashes de PIN y sin donde escribir una orden. La pantalla no dice "la base no
+ * abrio". Dice que el negocio no tiene productos.
+ *
+ * No hay un estado en el que dejar el binario que sea correcto para todos, asi
+ * que ya no se intenta: cada entrada declara el suyo y lo pone al arrancar.
+ * Esto comprueba que ninguna se olvide.
+ * ────────────────────────────────────────────────────────────────────────────
+ */
+describe('el binario nativo lo pide quien lo va a cargar', () => {
+  /** Los scripts de todos los package.json del workspace, con su origen. */
+  const todosLosScripts = (): [string, string][] =>
+    [laRaiz, laApp].flatMap((donde) =>
+      Object.entries(paquete(donde).scripts ?? {}).map(
+        ([nombre, orden]) => [`${donde === laApp ? 'apps/kiosk' : 'raiz'}:${nombre}`, orden] as [string, string]
+      )
+    );
+
+  /**
+   * QUIEN ARRANCA ELECTRON PIDE EL ABI DE ELECTRON.
+   *
+   * La regla mira lo que el script INVOCA, no una lista escrita a mano: un
+   * `dev:loquesea` nuevo que llame a electron-vite queda cubierto el dia que
+   * alguien lo escriba, sin que nadie se acuerde de venir a este archivo.
+   *
+   * `electron-vite build` no entra: solo empaqueta el codigo, no carga la base.
+   */
+  it('dev y preview, antes de arrancar', () => {
+    for (const [quien, orden] of todosLosScripts()) {
+      if (!/electron-vite (dev|preview)|(?<!scripts\/)electron-builder/.test(orden)) continue;
+      expect(
+        /usar-abi\.mjs electron/.test(orden),
+        `'${quien}' arranca Electron y no pide el binario de Electron antes: ` +
+          'la app va a abrir sin base local y el catalogo va a salir vacio'
+      ).toBe(true);
+    }
+  });
+
+  /** Y quien corre en Node pide el de Node, por el mismo motivo al reves. */
+  it('los tests, antes de correr', () => {
+    for (const [quien, orden] of todosLosScripts()) {
+      if (!/\bvitest\b/.test(orden)) continue;
+      expect(
+        /usar-abi\.mjs node/.test(orden),
+        `'${quien}' corre en Node y no pide el binario de Node antes`
+      ).toBe(true);
+    }
+  });
+
+  /**
+   * El empaquetado no aparece en la regla de arriba porque no llama a
+   * `electron-builder` desde un script: lo llama desde `empaquetar.mjs`, que
+   * pide el ABI por codigo. Se afirma aparte para que borrar esa linea tampoco
+   * pase en silencio.
+   */
+  it('y el empaquetado, por codigo', () => {
+    const fuente = readFileSync(join(laRaiz, 'scripts', 'empaquetar.mjs'), 'utf8');
+    expect(fuente).toContain("usarAbiDe('electron')");
+    /* Y NO lo devuelve a Node al terminar: ese `finally` es exactamente lo que
+       rompio el desarrollo, y volver a escribirlo lo rompe otra vez. */
+    expect(fuente).not.toContain("usarAbiDe('node')");
   });
 });

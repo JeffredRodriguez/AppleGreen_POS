@@ -1906,6 +1906,11 @@ pnpm check-diseno           # los 7 puntos mecanicos de la revision de DESIGN_RU
 pnpm check-consultas        # que las dos listas de consultas —main y renderer— digan lo mismo
 pnpm banco                  # banco de pruebas del kit y de los dos shells
 
+node scripts/usar-abi.mjs node|electron   # deja el binario nativo de SQLite listo
+                            # para quien va a arrancar. Lo corren solos `dev`,
+                            # `preview:app`, `test` y el empaquetado; a mano solo
+                            # hace falta si se arranca Electron sin pasar por ellos
+
 # Todavía no existen. Llegan con su fase; están acá para que el contrato de
 # comandos se acuerde una sola vez y no se reinvente en F1.
 pnpm db:new <nombre>        # F1 — nueva migración de Supabase
@@ -1987,7 +1992,7 @@ toda una clase de errores de punto flotante.
 | Rendimiento del glass en la PC real | Sin medir. Ya hay app de escritorio con la que medirlo | Todos, F0 |
 | Respaldo con una sola PC | Ver abajo | A, F6 |
 | Impresora: modelo y ancho de papel | Sin comprar | Cliente |
-| **ABI nativo del binario de SQLite** | **Cerrado en F6:** Electron fijado en 42, y `scripts/empaquetar.mjs` pone el binario que toca. Ver abajo | A |
+| **ABI nativo del binario de SQLite** | **Cerrado en F6:** Electron fijado en 42, y cada entrada pide su ABI antes de arrancar (`scripts/usar-abi.mjs`). Ver abajo | A |
 
 **Sobre el ABI nativo, que es lo que decidió la versión de Electron.**
 
@@ -2011,10 +2016,37 @@ The module '...better_sqlite3.node' was compiled against a different Node.js ver
 using NODE_MODULE_VERSION 137. This version of Node.js requires NODE_MODULE_VERSION 146.
 ```
 
-**Lo hace `scripts/empaquetar.mjs`**: baja el prebuild de Electron, empaqueta, y en un
-`finally` restaura el de Node. El `finally` es la parte importante — si el build se cae a la
-mitad y el binario queda en la versión de Electron, `pnpm test` empieza a fallar con un error
-que no menciona nada de esto. Los tres comandos de F6 pasan por ahí.
+**La primera solución arregló el empaquetado y rompió el desarrollo.** `scripts/empaquetar.mjs`
+bajaba el prebuild de Electron, empaquetaba, y en un `finally` restauraba el de Node "para que
+corran los tests". Correcto para los tests y equivocado para todo lo demás: **`pnpm dev`
+también corre en Electron**. Así que después de armar un instalador, la app en desarrollo
+arrancaba, abría la ventana, y `new PowerSyncDatabase` reventaba.
+
+Y no se ve. `abrirYConectar` atrapa el error, escribe una línea en la consola del main y
+devuelve `false`; la app sigue viva con `replica = null`, o sea sin catálogo, sin hashes de PIN
+y sin dónde escribir una orden. La pantalla no dice "la base no abrió": dice que el negocio no
+tiene productos. **Un menú vacío parece un dato**, y ese es el fallo entero.
+
+**No hay un estado correcto en el que dejar el binario** — depende de quién lo abra después—,
+así que ya no se intenta adivinar. Cada entrada declara contra qué ABI corre y lo pone al
+arrancar, vía `scripts/usar-abi.mjs`:
+
+| Entrada | Pide |
+|---|---|
+| `pnpm dev`, `pnpm preview:app` | Electron |
+| `pnpm test`, `pnpm db:check-parity` | Node |
+| `pnpm package:app` / `dist` / `release` | Electron, desde `empaquetar.mjs` |
+
+Los dos binarios quedan cacheados en `node_modules/.cache/agk-abi/`, así que el cambio es una
+copia de 1.9 MB — **0,18 s** — y no una descarga. Solo la primera vez de cada uno baja de la red.
+Si un proceso tiene el `.node` cargado, la copia falla con EPERM y el script lo dice con esas
+palabras, en vez de dejar el error de Windows suelto.
+
+Lo comprueban dos tests en `empaquetado.test.ts`, y la regla mira **lo que el script invoca**,
+no una lista escrita a mano: un `dev:loquesea` nuevo que llame a `electron-vite dev` queda
+cubierto el día que alguien lo escriba. Rompiendo a propósito el `dev` de `apps/kiosk` el test
+falla, y de paso encontró un segundo caso que nadie había mirado: `pnpm db:check-parity`
+también corre vitest y tampoco pedía el ABI de Node.
 
 **Y por eso Electron quedó en 42 y no en 44.** Los prebuilds de `better-sqlite3` llegan hasta
 Electron 42 (ABI 146); con Electron 44 (ABI 149) no hay binario que bajar. Las otras dos

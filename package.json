@@ -9,7 +9,7 @@
   "scripts": {
     "typecheck": "tsc --build --force && tsc --noEmit -p apps/kiosk/tsconfig.electron.json",
     "lint": "eslint . --max-warnings 0",
-    "test": "vitest run",
+    "test": "node scripts/usar-abi.mjs node && vitest run",
     "depcruise": "depcruise apps packages --config .dependency-cruiser.cjs",
     "depcruise:verify": "node scripts/verify-depcruise.mjs",
     "verificar": "pnpm typecheck && pnpm lint && pnpm test && pnpm depcruise && pnpm depcruise:verify && pnpm check-tokens && pnpm check-ejes && pnpm check-shells && pnpm check-diseno && pnpm check-consultas",
@@ -26,7 +26,7 @@
     "db:new": "supabase migration new",
     "db:push": "supabase db push",
     "db:types": "supabase gen types typescript --linked > packages/db/src/database.types.ts",
-    "db:check-parity": "vitest run packages/db/src/parity.test.ts",
+    "db:check-parity": "node scripts/usar-abi.mjs node && vitest run packages/db/src/parity.test.ts",
     "package:app": "node scripts/empaquetar.mjs --dir",
     "dist": "node scripts/empaquetar.mjs",
     "release": "node scripts/empaquetar.mjs --publish always"
