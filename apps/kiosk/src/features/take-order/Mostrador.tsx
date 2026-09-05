@@ -46,8 +46,7 @@ import type {
 } from './carrito.js';
 import { Cobrada } from './Cobrada.js';
 import { IconoLapiz } from './iconos.js';
-import { Cobro, METODOS } from './Cobro.js';
-import type { Metodo } from './Cobro.js';
+import { PagoDeLaOrden } from './PagoDeLaOrden.js';
 import { Descuento } from './Descuento.js';
 import { EleccionDeVariantes } from './EleccionDeVariantes.js';
 
@@ -144,16 +143,17 @@ export function Mostrador({
    */
   const [nombrando, setNombrando] = useState(false);
   /**
-   * El id de la orden se genera AL ENTRAR al cobro y no al confirmar: si el
-   * primer intento falla y alguien vuelve a darle, tiene que ser el mismo id.
-   * `null` significa que todavia se esta armando la orden.
+   * EL ID DE LA ORDEN, QUE ES LA CLAVE DE IDEMPOTENCIA (README 5.17).
    *
-   * Viaja con el método que se eligió al entrar, porque la barra tiene los tres
-   * como atajo. El id y el método se fijan en el mismo gesto y se pierden en el
-   * mismo gesto — dos estados sueltos podrían quedar descoordinados, y el que
-   * se descoordinaría es el id de idempotencia.
+   * Nace en el PRIMER intento de cobro y no se mueve hasta que uno sale bien:
+   * si el primero falla —se cayó la red a media escritura— y alguien vuelve a
+   * darle, tiene que ser el mismo id. Generarlo en cada toque produciría dos
+   * ventas de una, y la segunda entraría sin que nadie la pida.
+   *
+   * Antes nacía al ENTRAR a la pantalla de cobro. Esa pantalla ya no existe,
+   * así que el momento pasó a ser el toque de "Cobrar".
    */
-  const [cobrando, setCobrando] = useState<{ id: string; metodo: Metodo } | null>(null);
+  const [idDelCobro, setIdDelCobro] = useState<string | null>(null);
   /**
    * LO QUE SE ACABA DE COBRAR, o `null`.
    *
@@ -235,31 +235,6 @@ export function Mostrador({
         cliente={cobrada.cliente}
         vuelto={cobrada.vuelto}
         alSeguir={() => setCobrada(null)}
-      />
-    );
-  }
-
-  if (cobrando !== null) {
-    const cliente = clienteDeLaOrden(carrito);
-    return (
-      <Cobro
-        total={cuenta.total}
-        /* El nombre acompaña al cobro: quien cobra ve a quién le está
-           cobrando, y es el mismo texto que va a salir en el papel. */
-        {...(cliente === undefined ? {} : { cliente })}
-        metodoInicial={cobrando.metodo}
-        alVolver={() => setCobrando(null)}
-        alConfirmar={async (pagos, vueltoTotal) => {
-          const r = await alCobrar(carrito, cobrando.id, pagos);
-          if (r.ok) {
-            // El nombre se lee ANTES de vaciar: la pantalla de cobrada es lo
-            // único que queda, y es con lo que se llama la orden.
-            setCobrada({ numero: r.numero, cliente, vuelto: vueltoTotal });
-            setCarrito(carritoVacio());
-            setCobrando(null);
-          }
-          return r;
-        }}
       />
     );
   }
@@ -613,52 +588,38 @@ export function Mostrador({
             </dl>
 
             {/*
-             * LOS TRES ATAJOS DE PAGO.
+             * COBRAR, ACA MISMO.
              *
-             * Antes había un solo botón: "Cobrar" abría el cobro siempre en
-             * efectivo, y quien cobraba por SINPE tenía que decirlo de nuevo
-             * adentro. Son dos toques para el gesto que más se repite en el día.
+             * Antes esto eran tres atajos que llevaban a otra pantalla. El
+             * cobro entero cabe debajo del total —los métodos, la casilla del
+             * efectivo con su vuelto, y el reparto cuando hace falta— y ahorra
+             * la ida y la vuelta en el gesto que más se repite en el día.
              *
-             * Acá se dice una sola vez. El botón sigue existiendo y sigue
-             * llevando el total —es el que se toca cuando todavía no se sabe
-             * cómo van a pagar, y el que abre el pago dividido—; los tres de
-             * arriba son el camino corto del caso normal.
-             *
-             * NO CIERRAN EL COBRO. La pantalla de Cobro es la que sabe de
-             * vuelto, de billetes y de `Σ pagos == total` exacto, y esa
-             * aritmética no se duplica en una barra: acá solo se elige con qué
-             * pestaña abre.
+             * El panel no sabe de la réplica ni del id de la orden: arma los
+             * pagos y los entrega. Lo que se hace con ellos es de acá.
              */}
-            <div className="orden-metodos" role="group" aria-label="Cobrar con">
-              {METODOS.map((m) => (
-                <Boton
-                  key={m.valor}
-                  variante="normal"
-                  ancho="completo"
-                  disabled={!sePuedeCobrar(carrito)}
-                  onClick={() => setCobrando({ id: uuidV7(), metodo: m.valor })}
-                >
-                  {/* Icono ARRIBA del texto y no al lado: son tres botones en
-                      una fila estrecha, y en línea el texto se partiría. El
-                      `aria-hidden` es porque el icono repite lo que ya dice el
-                      texto. */}
-                  <span className="metodo-icono" aria-hidden="true">
-                    <m.icono />
-                  </span>
-                  {m.texto}
-                </Boton>
-              ))}
-            </div>
+            <PagoDeLaOrden
+              total={cuenta.total}
+              habilitado={sePuedeCobrar(carrito)}
+              alCobrar={async (pagos, vueltoTotal) => {
+                /* El id se fija en el primer intento y sobrevive a un fallo:
+                   reintentar el MISMO cobro no puede producir dos ventas. */
+                const id = idDelCobro ?? uuidV7();
+                if (idDelCobro === null) setIdDelCobro(id);
 
-            <Boton
-              variante="acento"
-              peso="principal"
-              ancho="completo"
-              disabled={!sePuedeCobrar(carrito)}
-              onClick={() => setCobrando({ id: uuidV7(), metodo: 'cash' })}
-            >
-              Cobrar
-            </Boton>
+                // El nombre se lee ANTES de vaciar: la pantalla de cobrada es
+                // lo único que queda, y es con lo que se llama la orden.
+                const cliente = clienteDeLaOrden(carrito);
+                const r = await alCobrar(carrito, id, pagos);
+                if (r.ok) {
+                  setCobrada({ numero: r.numero, cliente, vuelto: vueltoTotal });
+                  setCarrito(carritoVacio());
+                  setIdDelCobro(null);
+                  setNombrando(false);
+                }
+                return r;
+              }}
+            />
           </div>
         </Panel>
       </section>

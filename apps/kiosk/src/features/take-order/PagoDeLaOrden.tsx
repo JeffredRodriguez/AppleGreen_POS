@@ -1,0 +1,453 @@
+import { useEffect, useState } from 'react';
+import type { ReactElement } from 'react';
+import { Boton, Campo, Cifra, Estado, Panel } from '@agk/ui-glass';
+import { formatearColones } from '@agk/core';
+import type { Colones, PaymentMethod } from '@agk/core';
+import { repartirElCobro } from './carrito.js';
+import type { PagoDelCobro, ParteDelCobro, ResultadoDelCobro } from './carrito.js';
+import { IconoEfectivo, IconoMixto, IconoSinpe, IconoTarjeta } from './iconos.js';
+
+/**
+ * COBRAR, ADENTRO DE LA ORDEN.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * ANTES ERA UNA PANTALLA APARTE, Y ESE ERA EL PROBLEMA.
+ *
+ * Tocar un método llevaba a otra pantalla —la orden desaparecía, había un
+ * "Volver a la orden", un "Confirmar el cobro" y una casilla más— para el
+ * gesto que más se repite en todo el día. El 90% de las ventas son un método
+ * y un monto, y pagaban el precio del 10% que se reparte.
+ *
+ * Ahora el cobro pasa donde ya estaba mirando quien cobra: debajo del total,
+ * con las líneas a la vista. Tocar "Tarjeta" no abre nada —no hay nada que
+ * preguntar— y "Cobrar" queda encendido. Tocar "Efectivo" abre UNA casilla,
+ * con el vuelto al lado.
+ *
+ * SE FUERON LOS BOTONES DE BILLETES. Eran cinco atajos para no teclear cuatro
+ * dígitos, y ocupaban una fila entera en el panel más apretado de la app.
+ * Ahora vacío significa "paga justo", que es la mitad de las veces y no cuesta
+ * ni un toque, y quien paga con un billete escribe el billete.
+ *
+ * SE FUE TAMBIÉN EL COMPROBANTE. Era un campo opcional que nadie llenaba en el
+ * mostrador. `referenceNumber` sigue existiendo en el dominio y en el ticket
+ * para cuando haga falta de verdad.
+ * ────────────────────────────────────────────────────────────────────────────
+ *
+ * `Σ pagos == total` es una igualdad EXACTA (README 5.15) y este es el único
+ * momento en que se puede corregir: la orden ya escrita no se arregla después,
+ * y el arqueo de la noche mostraría una diferencia que nadie puede explicar.
+ * Por eso "Cobrar" se enciende en cero exacto y no "cuando está cerca".
+ *
+ * La aritmética entera vive en `repartirElCobro` (carrito.ts) y se prueba sin
+ * React: un error ahí no se ve como un error, se ve como un cobro equivocado.
+ */
+
+export type Metodo = PaymentMethod;
+
+/**
+ * LAS TRES FORMAS DE PAGO, EN UNA SOLA LISTA.
+ *
+ * El orden es el del mostrador, no el del enum: efectivo primero porque es la
+ * mayoría de las ventas, y SINPE al final porque es el único que obliga a
+ * esperar al teléfono del cliente.
+ *
+ * "Mixto" NO está acá y no es un descuido: no es una forma de pago, es un
+ * reparto entre varias. Meterlo en esta lista lo dejaría viajando hasta
+ * `order_payments.method`, que solo conoce tres valores.
+ */
+export const METODOS: { valor: Metodo; texto: string; icono: () => ReactElement }[] = [
+  { valor: 'cash', texto: 'Efectivo', icono: IconoEfectivo },
+  { valor: 'card', texto: 'Tarjeta', icono: IconoTarjeta },
+  { valor: 'sinpe', texto: 'SINPE', icono: IconoSinpe }
+];
+
+export const comoSeLlama = (m: Metodo): string =>
+  METODOS.find((x) => x.valor === m)?.texto ?? m;
+
+const iconoDe = (m: Metodo): (() => ReactElement) =>
+  METODOS.find((x) => x.valor === m)?.icono ?? IconoEfectivo;
+
+export interface PagoDeLaOrdenProps {
+  total: Colones;
+  /** Si hay algo que cobrar. Con el carrito vacío no se cobra nada. */
+  habilitado: boolean;
+  /**
+   * Escribe la orden. El id de idempotencia lo pone quien recibe esto: tiene
+   * que ser el mismo en cada reintento del mismo cobro (README 5.17).
+   */
+  alCobrar: (pagos: PagoDelCobro[], vueltoTotal: Colones) => Promise<ResultadoDelCobro>;
+}
+
+export function PagoDeLaOrden({ total, habilitado, alCobrar }: PagoDeLaOrdenProps) {
+  /**
+   * LOS METODOS ELEGIDOS, EN EL ORDEN EN QUE SE DIBUJAN.
+   *
+   * Uno solo es el cobro normal; dos o tres es el reparto. Una sola lista para
+   * los dos casos y no un `metodo | reparto[]`: el cálculo es el mismo —
+   * `repartirElCobro` no distingue— y dos formas de decir lo mismo son dos
+   * formas de que se desincronicen.
+   */
+  const [metodos, setMetodos] = useState<Metodo[]>(['cash']);
+  /**
+   * Si el reparto lo eligió el modal. Con un solo método elegido a mano no se
+   * distinguiría de un cobro normal, y la diferencia importa: en mixto cada
+   * método muestra su casilla con su nombre, y hay por dónde volver a elegir.
+   */
+  const [mixto, setMixto] = useState(false);
+  const [eligiendo, setEligiendo] = useState(false);
+  /** Lo tecleado por método. Vacío significa "lo que falte". */
+  const [montos, setMontos] = useState<Partial<Record<Metodo, string>>>({});
+  const [error, setError] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+
+  const partes: ParteDelCobro[] = metodos.map((m) => ({
+    metodo: m,
+    entregado: Number((montos[m] ?? '').replace(/[^\d]/g, '')) || 0
+  }));
+  const { partes: repartidas, pagos, falta, vueltoTotal } = repartirElCobro(total, partes);
+
+  /**
+   * LA CASILLA SOLO APARECE DONDE HAY ALGO QUE PREGUNTAR.
+   *
+   * En tarjeta y SINPE el monto no lo elige esta pantalla: el datáfono cobra lo
+   * que se le teclea y el cliente manda lo que se le pide. Un campo ahí sería
+   * una pregunta con una sola respuesta posible.
+   *
+   * En efectivo sí: el billete lo elige quien paga, y de la diferencia sale el
+   * vuelto. Y en mixto siempre, porque repartir ES decir cuánto va por cada
+   * lado.
+   */
+  const conCasillas = mixto || metodos[0] === 'cash';
+
+  const elegirSolo = (m: Metodo): void => {
+    setMetodos([m]);
+    setMixto(false);
+    setMontos({});
+    setError('');
+  };
+
+  const escribir = (m: Metodo, texto: string): void => {
+    // Una letra en un monto no es un monto. Se filtra al escribir en vez de
+    // avisar después: acá no hay "después".
+    setMontos((antes) => ({ ...antes, [m]: texto.replace(/[^\d]/g, '') }));
+  };
+
+  const confirmarMixto = (elegidos: Metodo[]): void => {
+    setEligiendo(false);
+    if (elegidos.length === 0) return;
+    /*
+     * UN SOLO METODO ELEGIDO EN EL MODAL NO ES UN REPARTO. Salir de ahí con
+     * "solo efectivo" tiene que dejar exactamente el cobro normal, no un mixto
+     * de una parte con su casilla rotulada y su botón de volver a elegir.
+     */
+    if (elegidos.length === 1 && elegidos[0] !== undefined) {
+      elegirSolo(elegidos[0]);
+      return;
+    }
+    setMetodos(elegidos);
+    setMixto(true);
+    setMontos({});
+    setError('');
+  };
+
+  return (
+    <div className="pago">
+      {total === 0 ? (
+        /*
+         * UNA CORTESIA DEL 100% SE COBRA IGUAL, con un pago de cero.
+         *
+         * `Σ pagos == total` sigue siendo exacto —0 == 0— y la orden queda
+         * escrita como cualquier otra: con su número, su ticket y su línea en
+         * los reportes. Sin el pago de cero el schema la rechaza ("una orden se
+         * cobra al crearse") y la cortesía no se puede dar.
+         */
+        <p className="pago-cortesia">
+          Esta orden es una cortesía: no hay nada que cobrar. Queda registrada igual.
+        </p>
+      ) : (
+        <>
+          <div className="pago-formas" role="group" aria-label="Cobrar con">
+            {METODOS.map((m) => (
+              <Boton
+                key={m.valor}
+                variante={!mixto && metodos[0] === m.valor ? 'normal' : 'fantasma'}
+                ancho="completo"
+                disabled={!habilitado}
+                onClick={() => elegirSolo(m.valor)}
+              >
+                {/* Icono ARRIBA del texto y no al lado: son cuatro botones en
+                    una fila estrecha, y en línea el texto se partiría. El
+                    `aria-hidden` es porque el icono repite lo que dice el
+                    texto de abajo. */}
+                <span className="metodo-icono" aria-hidden="true">
+                  <m.icono />
+                </span>
+                {m.texto}
+              </Boton>
+            ))}
+            {/* MIXTO ES EL CUARTO BOTON Y NO UN ENLACE CHIQUITO ABAJO: repartir
+                una cuenta pasa todos los días —"mil en efectivo y el resto con
+                tarjeta"— y esconderlo es lo que obligaba a saber el truco de
+                cambiar de pestaña a media carga. */}
+            <Boton
+              variante={mixto ? 'normal' : 'fantasma'}
+              ancho="completo"
+              disabled={!habilitado}
+              onClick={() => setEligiendo(true)}
+            >
+              <span className="metodo-icono" aria-hidden="true">
+                <IconoMixto />
+              </span>
+              Mixto
+            </Boton>
+          </div>
+
+          {conCasillas ? (
+            <div className="pago-casillas">
+              {repartidas.map((p, i) => {
+                const Icono = iconoDe(p.metodo);
+                return (
+                  <div className="pago-casilla" key={p.metodo}>
+                    {/* En un cobro de un solo método el nombre ya está en el
+                        botón encendido de arriba: repetirlo acá sería decir
+                        "Efectivo" dos veces en dos centímetros. */}
+                    {mixto ? (
+                      <span className="pago-casilla-que">
+                        <span className="metodo-icono" aria-hidden="true">
+                          <Icono />
+                        </span>
+                        {comoSeLlama(p.metodo)}
+                      </span>
+                    ) : null}
+
+                    <Campo
+                      /* Sin minuscular el nombre: "Monto en sinpe" está mal
+                         escrito —SINPE es una sigla— y el lector de pantalla
+                         necesita que cada casilla se llame distinto, así que
+                         "Monto" a secas tres veces tampoco sirve. */
+                      etiqueta={
+                        mixto ? `Monto en ${comoSeLlama(p.metodo)}` : '¿Con cuánto paga?'
+                      }
+                      value={montos[p.metodo] ?? ''}
+                      inputMode="numeric"
+                      autoFocus={i === 0}
+                      /*
+                       * EL HUECO DICE QUE PASA SI NO SE ESCRIBE NADA, y eso
+                       * cambia según el reparto: el método que se lleva el
+                       * resto dice cuánto es, y los demás dicen que están en
+                       * cero. Un placeholder genérico ("Monto") escondería que
+                       * dejar dos casillas vacías deja una en cero.
+                       */
+                      placeholder={
+                        !p.porElResto
+                          ? 'Sin monto: ₡0'
+                          : mixto
+                            ? /* En un reparto, el que no trae monto se lleva lo
+                                 que sobre de los otros — y eso se mueve mientras
+                                 se teclea al lado. */
+                              `El resto: ${formatearColones(p.aplicado)}`
+                            : /* Con un solo método no hay "resto": lo que se
+                                 cobra si nadie escribe nada es la cuenta justa,
+                                 y decirlo así ahorra teclear la mitad de las
+                                 veces. */
+                              `Justo: ${formatearColones(p.aplicado)}`
+                      }
+                      onChange={(evento) => escribir(p.metodo, evento.target.value)}
+                    />
+
+                    {/* EL VUELTO, AL LADO DEL BILLETE QUE LO PRODUJO. Nace del
+                        efectivo y de nada más, así que en tarjeta o SINPE no se
+                        dibuja un cero que no puede cambiar. En efectivo se
+                        queda aunque sea cero: un recuadro que aparece y
+                        desaparece mueve todo lo de abajo justo mientras se
+                        teclea. */}
+                    {p.metodo === 'cash' ? (
+                      <div className="pago-vuelto" data-hay={p.vuelto > 0 ? 'si' : 'no'}>
+                        <span>Vuelto</span>
+                        {/* Vuelto cero se dice en tenue: el recuadro se
+                            queda quieto y el número no grita cuando no hay
+                            nada que devolver. */}
+                        <Cifra tamano={p.vuelto > 0 ? 'total' : 'tenue'}>
+                          {formatearColones(p.vuelto)}
+                        </Cifra>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+
+              {mixto ? (
+                <Boton variante="fantasma" ancho="completo" onClick={() => setEligiendo(true)}>
+                  Cambiar los métodos
+                </Boton>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* LO QUE FALTA, SOLO CUANDO FALTA. En el cobro normal siempre cuadra
+              —el método se lleva todo— así que un renglón permanente en cero
+              sería ruido en el sitio más apretado de la pantalla. Cuando no
+              cuadra es lo único que importa, y por eso aparece pegado al
+              botón que no se va a poder tocar. */}
+          {falta > 0 ? (
+            <div className="pago-falta">
+              <span>Falta</span>
+              <Cifra tamano="total">{formatearColones(falta)}</Cifra>
+            </div>
+          ) : null}
+        </>
+      )}
+
+      {error === '' ? null : (
+        <Estado forma="barra" tono="error">
+          <span>{error}</span>
+        </Estado>
+      )}
+
+      <Boton
+        variante="acento"
+        peso="principal"
+        ancho="completo"
+        disabled={!habilitado || falta !== 0 || ocupado}
+        onClick={() => {
+          setOcupado(true);
+          setError('');
+          void alCobrar(
+            // El pago de cero de la cortesía: ver el bloque de arriba.
+            total === 0 ? [{ method: 'cash', amount: 0 }] : pagos,
+            vueltoTotal
+          ).then((r) => {
+            setOcupado(false);
+            if (!r.ok) setError(r.motivo);
+          });
+        }}
+      >
+        {ocupado ? 'Cobrando…' : 'Cobrar'}
+      </Boton>
+
+      {eligiendo ? (
+        <ElegirLosMetodos
+          puestos={mixto ? metodos : []}
+          alCerrar={() => setEligiendo(false)}
+          alConfirmar={confirmarMixto}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * CON QUE SE PAGA, cuando se paga con más de una cosa.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * ES UN MODAL Y NO LLEVA CRISTAL.
+ *
+ * El cristal es del cromo (DESIGN_RULES, y lo cuida `check-diseno`): lo dibuja
+ * el shell y nadie más. Un modal de una vista se separa del fondo con un velo
+ * y un `<Panel nivel="elevada">`, que es exactamente para lo que existe el
+ * nivel elevado. De paso el presupuesto de blur se queda en uno.
+ *
+ * TAMPOCO CUBRE LA VENTANA: cubre la columna de la orden. `position: fixed`
+ * en una vista lo rechaza `check-shells` —posicionarse contra la ventana es
+ * cromo— y buscándole la vuelta resultó ser mejor: la pregunta es de esta
+ * orden, no de la aplicación, y el catálogo de al lado se sigue viendo.
+ *
+ * Y ES UN MODAL Y NO UNA FILA MAS EN EL PANEL porque la pregunta es de otro
+ * momento: primero se decide CON QUE se paga y recién después CUANTO por cada
+ * lado. Mezclar las dos en la misma columna angosta fue lo que hizo que el
+ * reparto viejo se descubriera de casualidad.
+ * ────────────────────────────────────────────────────────────────────────────
+ *
+ * Se eligen los métodos, no los montos: los montos se teclean después, en el
+ * panel, donde el total está a la vista.
+ */
+function ElegirLosMetodos({
+  puestos,
+  alCerrar,
+  alConfirmar
+}: {
+  puestos: readonly Metodo[];
+  alCerrar: () => void;
+  alConfirmar: (elegidos: Metodo[]) => void;
+}) {
+  const [elegidos, setElegidos] = useState<Metodo[]>([...puestos]);
+
+  // Escape cierra. Es lo que espera cualquiera que abrió algo por error, y sin
+  // esto la única salida es apuntarle al botón de cancelar.
+  useEffect(() => {
+    const alTeclear = (evento: KeyboardEvent): void => {
+      if (evento.key === 'Escape') alCerrar();
+    };
+    window.addEventListener('keydown', alTeclear);
+    return () => window.removeEventListener('keydown', alTeclear);
+  }, [alCerrar]);
+
+  const alternar = (m: Metodo): void => {
+    setElegidos((antes) =>
+      antes.includes(m)
+        ? antes.filter((x) => x !== m)
+        : /* SE GUARDA EL ORDEN DEL MOSTRADOR y no el orden en que se tocaron:
+             las casillas de después salen siempre en el mismo orden, y una
+             lista que se reordena sola es una lista que hay que volver a leer
+             cada vez. */
+          METODOS.filter((x) => x.valor === m || antes.includes(x.valor)).map((x) => x.valor)
+    );
+  };
+
+  return (
+    <div className="pago-modal" role="dialog" aria-modal="true" aria-label="Con qué se paga">
+      {/* El velo cierra al tocarlo: en una pantalla táctil es el gesto de
+          "salir de acá" que no obliga a buscar un botón. */}
+      <button type="button" className="pago-modal-velo" aria-label="Cerrar" onClick={alCerrar} />
+
+      <Panel nivel="elevada">
+        <div className="pago-modal-cuerpo">
+          <h3>¿Con qué paga?</h3>
+          <p className="pago-modal-ayuda">
+            Marcá todas las formas que va a usar. Los montos se ponen después.
+          </p>
+
+          <div className="pago-modal-opciones">
+            {METODOS.map((m) => {
+              const puesto = elegidos.includes(m.valor);
+              return (
+                <Boton
+                  key={m.valor}
+                  variante={puesto ? 'normal' : 'fantasma'}
+                  ancho="completo"
+                  aria-pressed={puesto}
+                  onClick={() => alternar(m.valor)}
+                >
+                  <span className="metodo-icono" aria-hidden="true">
+                    <m.icono />
+                  </span>
+                  {m.texto}
+                </Boton>
+              );
+            })}
+          </div>
+
+          <div className="pago-modal-acciones">
+            <Boton variante="fantasma" onClick={alCerrar}>
+              Cancelar
+            </Boton>
+            {/* Sin nada marcado no hay nada que confirmar. Apagado y no
+                escondido: el botón tiene que estar donde va a estar. */}
+            <Boton
+              variante="acento"
+              peso="principal"
+              disabled={elegidos.length === 0}
+              onClick={() => alConfirmar(elegidos)}
+            >
+              {elegidos.length === 0
+                ? 'Elegí al menos una'
+                : elegidos.length === 1
+                  ? 'Usar esta forma'
+                  : `Repartir entre ${String(elegidos.length)}`}
+            </Boton>
+          </div>
+        </div>
+      </Panel>
+    </div>
+  );
+}

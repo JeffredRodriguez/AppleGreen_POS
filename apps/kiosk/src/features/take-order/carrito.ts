@@ -606,101 +606,130 @@ export interface PagoConVuelto {
   recibido: Colones;
 }
 
-/** Todo lo que la pantalla de cobro necesita saber, en un solo cálculo. */
-export interface CobroEnCurso {
-  /** Lo que falta ANTES del pago que se está armando: lo que cobra el panel. */
-  faltaAntes: Colones;
-  /** El pago que se está armando en este momento, si hay uno. */
-  enCurso: PagoConVuelto | null;
-  /** Los anotados más el que se arma. Es lo que se escribe al confirmar. */
-  pagos: PagoConVuelto[];
-  /** Cero EXACTO enciende el botón de confirmar (README 5.15). */
+/**
+ * UN METODO ELEGIDO PARA PAGAR, con lo que se tecleo en su casilla.
+ *
+ * `entregado` en cero significa **"lo que falte"**, y es el caso normal: el que
+ * paga justo en efectivo no teclea nada, y el que paga todo con tarjeta
+ * tampoco. Solo se escribe un numero cuando la cuenta se reparte, o cuando el
+ * billete es mayor que la cuenta.
+ */
+export interface ParteDelCobro {
+  metodo: PaymentMethod;
+  entregado: Colones;
+}
+
+/** Como quedo cada metodo despues del reparto. Es lo que dibuja cada renglon. */
+export interface PartePagada {
+  metodo: PaymentMethod;
+  /** Lo que se le aplica a la orden. Es lo que va a `order_payments.amount`. */
+  aplicado: Colones;
+  /** Lo que entrego el cliente. Distinto del aplicado solo en efectivo. */
+  entregado: Colones;
+  vuelto: Colones;
+  /** Tomo lo que quedaba faltando porque no traia monto escrito. */
+  porElResto: boolean;
+}
+
+export interface CobroRepartido {
+  partes: PartePagada[];
+  /** Lo que se escribe. Sin los ceros: un pago de ₡0 es ruido en la orden. */
+  pagos: PagoDelCobro[];
+  /** Cero EXACTO enciende el boton de cobrar (README 5.15). */
   falta: Colones;
   vueltoTotal: Colones;
-  /** El efectivo escrito no alcanza: hace falta un segundo método. */
-  parcial: boolean;
 }
 
 /**
- * EL COBRO MIENTRAS SE ARMA, SIN TENER QUE ANOTARLO.
- *
- * La pantalla tenía un botón de más —"Recibir ₡2 000"— entre escribir el
- * billete y confirmar el cobro, y no decidía nada: con el monto escrito ya no
- * queda ninguna pregunta que hacer. Acá **lo escrito ya cuenta**, y de eso sale
- * si el cobro cuadra.
- *
- * Las dos formas de pago se comportan distinto y esa diferencia es el dominio,
- * no una simplificación:
- *
- *   - EN EFECTIVO el monto lo elige quien paga. Entra el billete, se aplica
- *     `loQueSeAplica` —nunca más de lo que se debe— y la diferencia es vuelto.
- *   - EN SINPE Y TARJETA no hay vuelto posible: el datáfono cobra el monto que
- *     se le teclea y el cliente manda lo que se le pide, así que lo entregado y
- *     lo aplicado son siempre el mismo número.
+ * LA CUENTA REPARTIDA ENTRE LOS METODOS ELEGIDOS.
  *
  * ────────────────────────────────────────────────────────────────────────────
- * EL MONTO DE TARJETA Y SINPE TAMBIEN SE PUEDE ELEGIR, Y ANTES NO.
+ * TRES REGLAS, Y EL ORDEN ENTRE ELLAS ES EL DOMINIO.
  *
- * El pago en curso de esos dos era el faltante ENTERO, sin excepción. Con eso
- * el pago dividido funcionaba en un solo sentido —efectivo primero, el resto
- * después— y "pasame ₡5 000 en tarjeta y el resto en efectivo", que es como lo
- * dice el cliente la mitad de las veces, no se podía cobrar.
+ *   1. Los montos escritos en TARJETA y SINPE se aplican primero. Son exactos:
+ *      el datafono cobra lo que se le teclea y el cliente manda lo que se le
+ *      pide, asi que lo entregado y lo aplicado son siempre el mismo numero y
+ *      no hay vuelto posible.
  *
- * `recibido` en cero sigue significando "todo lo que falta", que es el caso
- * normal y no cuesta ni un toque. Un monto escrito manda, y nunca por encima
- * del faltante: `Σ pagos == total` es exacto (README 5.15) y de acá no puede
- * salir un pago que se pase.
+ *   2. Despues el EFECTIVO escrito, y va al final justo porque es el unico que
+ *      puede traer un billete de mas. "₡1 000 en tarjeta y me paga con ₡5 000"
+ *      sobre una cuenta de ₡3 000: la tarjeta se lleva ₡1 000, al efectivo le
+ *      quedan ₡2 000 por cubrir, y el vuelto son ₡3 000. Aplicando el efectivo
+ *      primero se habria comido la cuenta entera y la tarjeta quedaria en cero.
+ *
+ *   3. Un metodo SIN monto escrito toma lo que siga faltando. Por eso el cobro
+ *      normal no cuesta ni un toque —efectivo solo, sin teclear nada, cuadra—
+ *      y por eso "₡1 000 en efectivo y el resto en tarjeta" se escribe una vez
+ *      sola. Si hay dos sin monto, el primero se lleva el resto y el otro
+ *      queda en cero: se ve en su renglon, que dice ₡0.
  * ────────────────────────────────────────────────────────────────────────────
  *
- * `total === 0` —una cortesía del 100%— no arma ningún pago: se salda con un
- * pago de cero que pone la pantalla, y `Σ pagos == total` sigue siendo exacto.
+ * NUNCA SE APLICA DE MAS. Cada parte se recorta a lo que falta, asi que de aca
+ * no puede salir un `Σ pagos > total` — la igualdad es exacta (README 5.15) y
+ * es la unica que el arqueo de la noche puede sostener.
+ *
+ * `total === 0` —una cortesia del 100%— reparte cero entre todos y devuelve
+ * `pagos` vacio. El pago de cero que necesita el schema lo pone la pantalla:
+ * es una decision de que se escribe, no de como se reparte.
  */
-export function armarElCobro(
+export function repartirElCobro(
   total: Colones,
-  anotados: readonly PagoConVuelto[],
-  metodo: PaymentMethod,
-  recibido: Colones,
-  referencia = ''
-): CobroEnCurso {
-  const faltaAntes = Math.max(0, total - anotados.reduce((s, a) => s + a.pago.amount, 0));
+  elegidos: readonly ParteDelCobro[]
+): CobroRepartido {
+  let restante = total;
+  const aplicado = new Map<number, Colones>();
 
-  const enCurso: PagoConVuelto | null =
-    total === 0 || faltaAntes === 0
-      ? null
-      : metodo === 'cash'
-        ? recibido > 0
-          ? { pago: { method: 'cash', amount: loQueSeAplica(recibido, faltaAntes) }, recibido }
-          : null
-        : (() => {
-            /* Sin monto escrito, cubre todo lo que falta: es el caso normal y
-               no cuesta ni un toque. Con monto, manda el monto — recortado al
-               faltante, porque de acá no puede salir un pago que se pase. */
-            const monto = recibido > 0 ? Math.min(recibido, faltaAntes) : faltaAntes;
-            return {
-              pago: {
-                method: metodo,
-                amount: monto,
-                ...(referencia.trim() === '' ? {} : { referenceNumber: referencia.trim() })
-              },
-              /* Lo entregado ES lo aplicado: el datáfono cobra lo que se le
-                 teclea. Un `recibido` mayor inventaría un vuelto que nadie da. */
-              recibido: monto
-            };
-          })();
+  /* Primero lo exacto y despues el billete: ver la regla 2 de arriba. Dos
+     pasadas sobre los indices para no perder el orden en que se dibujan los
+     renglones, que es el que eligio quien cobra. */
+  const conMonto = elegidos
+    .map((parte, i) => ({ parte, i }))
+    .filter(({ parte }) => parte.entregado > 0);
 
-  const pagos = enCurso === null ? [...anotados] : [...anotados, enCurso];
-  const falta = total - pagos.reduce((s, a) => s + a.pago.amount, 0);
+  for (const { parte, i } of [
+    ...conMonto.filter(({ parte }) => parte.metodo !== 'cash'),
+    ...conMonto.filter(({ parte }) => parte.metodo === 'cash')
+  ]) {
+    /* `loQueSeAplica` y no un `Math.min` escrito aca: es la funcion que
+       define "lo entregado, pero nunca mas de lo que se debia", y es de
+       donde sale que `Σ pagos == total` sea exacto (README 5.15). */
+    const cubre = loQueSeAplica(parte.entregado, restante);
+    aplicado.set(i, cubre);
+    restante -= cubre;
+  }
+
+  /* El primero sin monto se lleva lo que quedo. Los demas quedan en cero, y su
+     renglon lo dice — un metodo elegido que no cobra nada es un error de quien
+     cobra, no algo que este calculo pueda adivinar. */
+  const elDelResto = elegidos.findIndex((parte) => parte.entregado <= 0);
+  if (elDelResto !== -1) {
+    aplicado.set(elDelResto, restante);
+    restante = 0;
+  }
+
+  const partes: PartePagada[] = elegidos.map((parte, i) => {
+    const cubre = aplicado.get(i) ?? 0;
+    return {
+      metodo: parte.metodo,
+      aplicado: cubre,
+      entregado: parte.entregado > 0 ? parte.entregado : cubre,
+      /* El vuelto solo nace del efectivo. En tarjeta y SINPE lo entregado ES lo
+         aplicado, asi que un `entregado` mayor inventaria un vuelto que nadie
+         da — se recorta y punto. */
+      vuelto: parte.metodo === 'cash' && parte.entregado > 0
+        ? vuelto(parte.entregado, cubre)
+        : 0,
+      porElResto: i === elDelResto
+    };
+  });
 
   return {
-    faltaAntes,
-    enCurso,
-    pagos,
-    falta,
-    vueltoTotal: pagos.reduce((s, a) => s + vuelto(a.recibido, a.pago.amount), 0),
-    /* PARCIAL EN CUALQUIER METODO, no solo en efectivo. Es lo que enciende el
-       botón de anotar, y desde que tarjeta y SINPE aceptan monto, un pago corto
-       puede nacer en cualquiera de los tres. */
-    parcial: enCurso !== null && falta > 0
+    partes,
+    pagos: partes
+      .filter((p) => p.aplicado > 0)
+      .map((p) => ({ method: p.metodo, amount: p.aplicado })),
+    falta: total - partes.reduce((s, p) => s + p.aplicado, 0),
+    vueltoTotal: partes.reduce((s, p) => s + p.vuelto, 0)
   };
 }
 

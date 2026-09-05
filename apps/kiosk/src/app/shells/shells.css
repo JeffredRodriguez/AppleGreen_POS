@@ -14,7 +14,20 @@
   --item-texto:   var(--txt);
   --item-marca:   transparent;
 
-  min-height: 100vh;
+  /* ALTO DE VENTANA, NO MINIMO DE VENTANA.
+
+     Con `min-height` el shell crecia con lo que tuviera adentro y la pagina
+     entera scrolleaba. Eso rompia a la unica vista con un panel pegado: la
+     orden de Tomar Orden es `sticky`, asi que cuando se hacia mas alta que la
+     pantalla, su pie —el total y "Cobrar"— no se alcanzaba NI SCROLLEANDO. La
+     pagina se movia y el panel se quedaba.
+
+     Con alto fijo, el que scrollea es el area de contenido, y una vista puede
+     por fin pedir `height: 100%` y que eso signifique algo. Medir la ventana
+     es cosa del cromo — una vista que lo hiciera no sabria que hay una barra
+     lateral al lado, y por eso `check-shells` se lo prohibe a ellas y no a
+     este archivo. */
+  height: 100vh;
   padding: var(--shell-hueco);
   gap: var(--shell-hueco);
 }
@@ -23,6 +36,13 @@
    moverse de un shell al otro sin tocar una linea. */
 .shell-area {
   min-width: 0;   /* sin esto una tabla ancha rompe el grid en vez de scrollear */
+  /* Y lo mismo en el otro eje: sin `min-height: 0` un hijo alto estira la fila
+     del grid en vez de scrollear, y volvemos a tener la pagina larga. */
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bor-encuentro) transparent;
   padding: var(--d-pad);
 }
 
@@ -81,9 +101,10 @@
   display: grid;
   grid-template-rows: auto 1fr auto;
   gap: 18px;
-  position: sticky;
-  top: var(--shell-hueco);
-  height: calc(100vh - var(--shell-hueco) * 2);
+  /* El alto lo da la fila del grid, que ya es el de la ventana. Antes esto
+     era un `calc(100vh - hueco*2)` que repetia el padding del shell en otro
+     sitio: dos numeros que tenian que coincidir a mano. */
+  height: 100%;
 }
 .shell-sidebar .shell-nav { display: grid; gap: 4px; align-content: start; }
 .shell-sidebar .shell-item { width: 100%; justify-content: flex-start; }

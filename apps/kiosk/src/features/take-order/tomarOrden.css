@@ -20,6 +20,11 @@
   grid-template-columns: 1fr 27rem;
   gap: 18px;
   align-items: start;
+  /* El alto que ya le da el shell, heredado hasta acá para que la columna de
+     la orden tenga contra qué medir su tope. `height: 100%` y NO `100vh`: la
+     vista no ocupa la ventana —hay una barra lateral y hay hueco alrededor— y
+     medirse contra ella es cromo, que es lo que cuida `check-shells`. */
+  height: 100%;
 }
 @media (max-width: 1100px) {
   .mostrador {
@@ -146,9 +151,26 @@
 }
 
 /* --- La orden ------------------------------------------------------------ */
+
+/* PEGADA ARRIBA, Y NUNCA MAS ALTA QUE LO QUE HAY.
+
+   `sticky` sin tope es una trampa: una orden larga hace el panel más alto que
+   el área, y como está pegado, lo que sobra por debajo —el total y "Cobrar"—
+   NO SE ALCANZA NI SCROLLEANDO. La página se mueve y el panel se queda. El
+   botón que termina la venta deja de existir justo cuando la orden se pone
+   grande, que es cuando más plata hay en juego.
+
+   Con el tope, lo que se desborda scrollea adentro del panel. La lista de
+   líneas tiene además su propio tope, así que en una orden normal lo que se
+   mueve es la lista y el pie no se mueve nunca. */
 .mostrador-orden {
   position: sticky;
   top: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bor-encuentro) transparent;
 }
 
 .orden {
@@ -441,8 +463,7 @@
   font-size: 12px;
   color: var(--txt-tenue);
 }
-.descuento-select select,
-.cobro select {
+.descuento-select select {
   font-family: inherit;
   font-size: 14px;
   color: var(--txt-fuerte);
@@ -475,37 +496,9 @@
   color: var(--txt-fuerte);
 }
 
-/* ----------------------------------------------------------------------------
-   LOS TRES ATAJOS DE PAGO.
-
-   Tres columnas iguales y no una fila que se acomoda: los botones del pie se
-   tocan de memoria mientras se mira al cliente, y para eso la posición de cada
-   uno tiene que ser la misma siempre. Con `flex-wrap` un texto más largo o una
-   barra más angosta mueven SINPE a la segunda línea, y el dedo ya aprendió otro
-   sitio.
-
-   Quedan por debajo del botón de Cobrar a propósito —peso `normal` contra
-   `principal`—: son el camino corto, no la acción principal de la pantalla.
-   Dos botones con el mismo peso serían dos acciones principales, que es no
-   tener ninguna.
-   ------------------------------------------------------------------------- */
-.orden-metodos {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-}
-/* En la barra el icono va ENCIMA del texto: tres botones en una columna
-   estrecha, y en línea "Efectivo" se parte. En el cobro, donde la fila es
-   ancha, van uno al lado del otro — lo decide cada sitio, no el icono. */
-.orden-metodos .boton {
-  flex-direction: column;
-  gap: 3px;
-  padding-block: 8px;
-  font-size: 12px;
-}
-
-/* El tamaño lo pone quien lo usa y no el SVG: el mismo dibujo sirve para la
-   pestaña y para el atajo. `currentColor` ya lo trae del botón. */
+/* El tamaño lo pone quien lo usa y no el SVG: el mismo dibujo sirve para el
+   botón de la forma de pago y para el renglón del reparto. `currentColor` ya
+   lo trae del botón. */
 .metodo-icono {
   display: inline-flex;
 }
@@ -654,141 +647,175 @@
 }
 
 /* ============================================================================
-   COBRAR.
+   COBRAR, ADENTRO DE LA ORDEN.
+
+   Ya no es una pantalla: son las formas de pago, la casilla del efectivo con
+   su vuelto al lado, y el botón. Todo debajo del total y con las líneas a la
+   vista.
    ============================================================================ */
 
-.cobro {
+.pago {
   display: grid;
-  gap: 16px;
-  align-content: start;
-  max-width: 640px;
-}
-.cobro-encabezado {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-.cobro-quien {
-  display: flex;
-  align-items: baseline;
   gap: 10px;
-  min-width: 0;
-}
-/* A NOMBRE DE QUIÉN. Al lado del título: quien cobra ve a quién le cobra sin
-   volver a la orden. */
-.cobro-cliente {
-  font-size: 15px;
-  color: var(--txt-tenue);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.cobro-encabezado h1 {
-  font-family: var(--fuente-titulo);
-  font-size: 30px;
-  font-weight: 600;
-  letter-spacing: 0;
+/* CUATRO EN UNA FILA. Con tres eran 1fr cada uno; el cuarto no ensancha el
+   panel —la columna de la orden tiene ancho fijo— así que se reparten los
+   mismos 27rem entre cuatro. Por eso el texto baja a 11px acá y no en la
+   barra de tres. */
+.pago-formas {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+/* El icono va ENCIMA del texto: cuatro botones en una columna estrecha, y en
+   línea "Efectivo" se parte. Lo decide el sitio, no el icono. */
+.pago-formas .boton {
+  flex-direction: column;
+  gap: 3px;
+  padding-block: 8px;
+  padding-inline: 4px;
+  font-size: 11px;
+}
+
+.pago-casillas {
+  display: grid;
+  gap: 8px;
+}
+
+/* UNA CASILLA Y SU VUELTO, EN LA MISMA LINEA. El vuelto es la respuesta al
+   número que se acaba de teclear, y ponerlo debajo lo haría leer después de
+   haber mirado a otro lado. Ancho fijo para que no salte cuando pasa de ₡0 a
+   ₡1 000. */
+.pago-casilla {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 8px;
+}
+.pago-casilla > .campo {
+  min-width: 0;
+}
+/* En mixto cada casilla dice de qué método es, y esa etiqueta ocupa el ancho
+   entero arriba: el nombre manda sobre la casilla, no al lado. */
+.pago-casilla-que {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
   color: var(--txt-fuerte);
 }
 
-.cobro-cuerpo {
+.pago-vuelto {
   display: grid;
-  gap: 14px;
+  justify-items: end;
+  gap: 1px;
+  min-width: 6.5rem;
+  padding-bottom: 4px;
 }
-.cobro-metodos,
-.cobro-billetes {
+.pago-vuelto > span {
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
+.pago-vuelto[data-hay='no'] .cifra {
+  color: var(--txt-tenue);
+}
+.pago-vuelto[data-hay='si'] .cifra {
+  color: var(--dinero);
+}
+
+/* LO QUE FALTA, pegado al botón que no se va a poder tocar. Solo existe
+   cuando la cuenta no cuadra: en el cobro normal siempre cuadra, y un renglón
+   permanente en cero sería ruido en el sitio más apretado de la pantalla. */
+.pago-falta {
   display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.cobro-efectivo,
-.cobro-exacto {
-  display: grid;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 10px;
+  padding: 6px 10px;
+  border-radius: var(--r-control);
+  background: var(--sup-panel);
 }
-
-/* El paso del pago dividido. Separado del cuerpo por una línea: lo que hay
-   arriba es el pago que se está armando, y esto decide qué se hace con él. */
-.cobro-dividir {
-  display: grid;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--bor-encuentro);
-}
-.cobro-dividir p {
+.pago-falta > span {
   font-size: 13px;
   color: var(--txt-tenue);
 }
 
-.cobro-listo {
-  font-size: 14px;
+.pago-cortesia {
+  font-size: 13px;
   color: var(--txt-tenue);
 }
 
-/* EL REPARTO YA HECHO. Sube a la altura del faltante —era lo último de la
-   pantalla— porque con tres métodos es el estado del cobro, no un apéndice: es
-   lo que explica por qué el faltante dice lo que dice. */
-.cobro-pagos {
-  list-style: none;
-  display: grid;
-  gap: 2px;
-  padding: 4px 12px;
-  border-radius: var(--r-control);
-  background: var(--sup-panel);
-}
-.cobro-pagos li {
-  display: grid;
-  grid-template-columns: 1fr auto auto auto;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-  font-size: 14px;
-}
-.cobro-pagos-que {
-  color: var(--txt-tenue);
-}
-.cobro-pagos li + li {
-  border-top: 1px solid var(--bor-sutil);
-}
+/* --- EL MODAL DE "¿CON QUE PAGA?" ----------------------------------------
 
-/* LO QUE FALTA. Es el número que decide si el cobro cuadra, y por eso va
-   arriba de todo y es el más grande de la pantalla. En cero exacto cambia de
-   tono: la igualdad es exacta, no aproximada (README 5.15). */
-.cobro-falta,
-.cobro-vuelto {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+   SIN CRISTAL, y no es una limitación: el cristal es del cromo (DESIGN_RULES)
+   y lo dibuja el shell. Un modal de una vista se separa del fondo con un velo
+   y un panel elevado, que es para lo que existe el nivel elevado. De paso el
+   presupuesto de blur se queda en uno.
+
+   Y NO CUBRE LA VENTANA: cubre la COLUMNA DE LA ORDEN. `position: fixed` en
+   una vista lo rechaza `check-shells` —una vista dibuja contenido, nunca
+   cromo, y posicionarse contra la ventana es cromo— y al buscarle la vuelta
+   resultó ser mejor así: la pregunta es de esta orden, no de la aplicación, y
+   el catálogo de al lado se sigue viendo.
+
+   Se ancla en `.mostrador-orden`, que es `sticky` y por eso ya es un ancestro
+   posicionado. */
+.pago-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+}
+/* Es un <button> y no un div: cerrar tocando afuera tiene que estar en el
+   orden de tabulación y responder a Enter, como cualquier otra forma de
+   cerrar. Sin borde ni fondo propios — es el velo. */
+.pago-modal-velo {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: var(--velo);
+  cursor: pointer;
+}
+.pago-modal > .panel {
+  position: relative;
+  width: min(22rem, 100%);
+}
+.pago-modal-cuerpo {
+  display: grid;
   gap: 12px;
-  padding: 10px 12px;
-  border-radius: var(--r-control);
-  background: color-mix(in oklab, var(--avi) 12%, transparent);
+}
+.pago-modal-cuerpo h3 {
+  font-family: var(--fuente-titulo);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0;
   color: var(--txt-fuerte);
 }
-.cobro-falta[data-cuadra='si'] {
-  background: color-mix(in oklab, var(--ok) 14%, transparent);
-}
-/* EL VUELTO sin vuelto no se apaga: se queda en cero. Un recuadro que aparece
-   y desaparece mueve todo lo de abajo justo cuando se está tecleando. */
-.cobro-vuelto[data-hay='no'] {
-  background: var(--sup-base);
+.pago-modal-ayuda {
+  font-size: 13px;
   color: var(--txt-tenue);
 }
-.cobro-falta .cifra,
-.cobro-vuelto .cifra {
-  color: var(--dinero-total);
+/* Uno debajo del otro y no tres en fila: acá se LEE cuál se marca, y una fila
+   de tres botones angostos se parece demasiado a la de arriba —donde tocar
+   uno reemplaza a los demás— cuando acá tocar uno los suma. */
+.pago-modal-opciones {
+  display: grid;
+  gap: 6px;
 }
-.cobro-vuelto[data-hay='no'] .cifra {
-  color: var(--txt-tenue);
+.pago-modal-opciones .boton {
+  justify-content: flex-start;
+  gap: 8px;
 }
-
-.cobro-acciones {
+.pago-modal-acciones {
   display: flex;
   justify-content: end;
   gap: 8px;
+  padding-top: 4px;
 }
 
 /* LA MARCA DE QUE ESTE DESCUENTO NO LO PUSO NADIE.

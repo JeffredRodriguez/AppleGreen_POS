@@ -11,6 +11,11 @@
   --sup-panel:      var(--n-10);   /* tarjetas dentro de un panel: SOLIDAS */
   --sup-elevada:    var(--n-20);   /* fila resaltada, hover */
   --sup-flotante:   var(--n-10);   /* barra lateral, modales: llevan cristal */
+  /* EL VELO DE UN MODAL. Apaga lo de atras sin taparlo: quien abrio el modal
+     tiene que seguir viendo de donde salio. Es un rol de superficie y no un
+     negro escrito a mano en la vista — con `color-mix` sobre el fondo, se
+     adapta solo cuando cambia la paleta. */
+  --velo:           color-mix(in oklab, var(--n-00) 72%, transparent);
 
   /* --- Texto ---------------------------------------------------------------
      DESIGN_RULES regla 7: no hay un token de "subtitulo gris". Si el texto no

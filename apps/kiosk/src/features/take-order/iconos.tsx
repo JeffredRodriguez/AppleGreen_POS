@@ -61,6 +61,23 @@ export const IconoSinpe = () => (
 );
 
 /**
+ * MIXTO: una cuenta que se parte en dos.
+ *
+ * Una flecha que entra y se abre en dos salidas. No es un billete partido ni
+ * dos iconos pegados: lo que distingue a este boton de los otros tres no es
+ * CON QUE se paga —eso ya lo dicen ellos— sino que la cuenta se reparte.
+ */
+export const IconoMixto = () => (
+  <svg {...base}>
+    <path d="M3 12h5.5" />
+    <path d="M8.5 12L14 6.5h6" />
+    <path d="M8.5 12L14 17.5h6" />
+    <path d="M17.5 4l2.5 2.5L17.5 9" />
+    <path d="M17.5 15l2.5 2.5L17.5 20" />
+  </svg>
+);
+
+/**
  * EL LAPIZ DE CORREGIR EL NOMBRE.
  *
  * Un lápiz y no una palabra: va pegado al nombre del cliente en la cabecera de

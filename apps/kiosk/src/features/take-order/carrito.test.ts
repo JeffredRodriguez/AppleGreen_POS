@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   agregar,
   aplicarDescuento,
-  armarElCobro,
   baseDelDescuento,
   cambiarCantidad,
   cambiarNota,
@@ -21,13 +20,14 @@ import {
   ponerTipo,
   quitar,
   quitarDescuento,
+  repartirElCobro,
   sePuedeCobrar,
   TIPOS_DEL_MOSTRADOR,
   totalDeLaLinea,
   totales
 } from './carrito.js';
-import type { Carrito, PagoConVuelto, VarianteElegida } from './carrito.js';
-import type { Promotion } from '@agk/core';
+import type { Carrito, ParteDelCobro, VarianteElegida } from './carrito.js';
+import type { PaymentMethod, Promotion } from '@agk/core';
 
 /**
  * EL CARRITO (TESTING capa 3).
@@ -443,179 +443,156 @@ describe('el 2x1', () => {
    EL COBRO MIENTRAS SE ARMA.
    ========================================================================== */
 
-describe('armarElCobro', () => {
-  const SIN_ANOTAR: PagoConVuelto[] = [];
+describe('repartirElCobro', () => {
+  const solo = (metodo: PaymentMethod, entregado = 0): ParteDelCobro[] => [{ metodo, entregado }];
+  const montos = (r: { partes: readonly { aplicado: number }[] }): number[] =>
+    r.partes.map((p) => p.aplicado);
 
   /**
-   * EL CASO QUE ANTES NO SE PODIA COBRAR, y el que arranco todo esto: ₡5 000
-   * por una cuenta de ₡4 950. Se aplican ₡4 950 —lo que de verdad queda en la
-   * caja— y los ₡50 son vuelto, no un pago de mas.
+   * EL CASO QUE ARRANCO TODO ESTO: ₡5 000 por una cuenta de ₡4 950. Se aplican
+   * ₡4 950 —lo que de verdad queda en la caja— y los ₡50 son vuelto, no un pago
+   * de mas.
    */
   it('el billete grande paga la cuenta y deja vuelto', () => {
-    const r = armarElCobro(4950, SIN_ANOTAR, 'cash', 5000);
+    const r = repartirElCobro(4950, solo('cash', 5000));
     expect(r.falta).toBe(0);
     expect(r.vueltoTotal).toBe(50);
-    expect(r.pagos.map((p) => p.pago.amount)).toEqual([4950]);
-    expect(r.parcial).toBe(false);
+    expect(r.pagos).toEqual([{ method: 'cash', amount: 4950 }]);
   });
 
   /**
-   * SIN TOCAR NINGUN BOTON: el monto escrito ya cuenta. Es la razon de ser de
-   * `armarElCobro` — antes hacia falta un "Recibir ₡2 000" que no decidia nada.
+   * SIN TECLEAR NADA, CUADRA. Es el cobro que mas se repite en el dia —paga
+   * justo, o paga todo con tarjeta— y no puede costar ni un toque.
+   *
+   * Es tambien el cambio de comportamiento respecto de `armarElCobro`, donde
+   * el efectivo vacio dejaba el faltante entero y el boton apagado: ahi tenia
+   * sentido porque habia botones de billetes al lado, y ya no hay.
    */
-  it('lo escrito cuenta sin anotarlo', () => {
-    expect(armarElCobro(1700, SIN_ANOTAR, 'cash', 2000).falta).toBe(0);
-    expect(armarElCobro(1700, SIN_ANOTAR, 'cash', 0).falta).toBe(1700);
-    expect(armarElCobro(1700, SIN_ANOTAR, 'cash', 0).enCurso).toBe(null);
-  });
-
-  /** El efectivo que no alcanza NO cuadra: hace falta un segundo metodo. */
-  it('el efectivo corto deja el resto pendiente', () => {
-    const r = armarElCobro(1700, SIN_ANOTAR, 'cash', 1000);
-    expect(r.falta).toBe(700);
-    expect(r.parcial).toBe(true);
-    expect(r.vueltoTotal).toBe(0);
-  });
-
-  /**
-   * SINPE Y TARJETA CUADRAN SOLOS. El monto no lo elige la pantalla: lo manda
-   * el cliente o lo pasa el datafono, siempre exacto. Por eso no hay campo, no
-   * hay pago de mas, y no puede haber vuelto.
-   */
-  it('sinpe y tarjeta cubren el faltante exacto, sin teclear nada', () => {
-    for (const metodo of ['sinpe', 'card'] as const) {
-      const r = armarElCobro(1700, SIN_ANOTAR, metodo, 0);
+  it('sin monto escrito, cualquier metodo cubre todo lo que falta', () => {
+    for (const metodo of ['cash', 'card', 'sinpe'] as const) {
+      const r = repartirElCobro(1700, solo(metodo));
       expect(r.falta).toBe(0);
       expect(r.vueltoTotal).toBe(0);
-      expect(r.pagos.map((p) => p.pago.amount)).toEqual([1700]);
-      expect(r.pagos[0]?.pago.method).toBe(metodo);
+      expect(r.pagos).toEqual([{ method: metodo, amount: 1700 }]);
+      expect(r.partes[0]?.porElResto).toBe(true);
     }
   });
 
-  it('el comprobante viaja con el pago, y solo si lo escribieron', () => {
-    expect(armarElCobro(1700, SIN_ANOTAR, 'sinpe', 0, ' 8899 ').pagos[0]?.pago.referenceNumber)
-      .toBe('8899');
-    expect(armarElCobro(1700, SIN_ANOTAR, 'sinpe', 0, '   ').pagos[0]?.pago).not.toHaveProperty(
-      'referenceNumber'
-    );
-  });
-
-  /** El pago dividido de verdad: mil en efectivo y el resto por SINPE. */
-  it('lo anotado se descuenta antes de cobrar el resto', () => {
-    const mil: PagoConVuelto = { pago: { method: 'cash', amount: 1000 }, recibido: 1000 };
-    const r = armarElCobro(1700, [mil], 'sinpe', 0);
-    expect(r.faltaAntes).toBe(700);
-    expect(r.falta).toBe(0);
-    expect(r.pagos.map((p) => p.pago.amount)).toEqual([1000, 700]);
-  });
-
-  /** Cubierto por lo anotado, no se arma ningun pago mas. */
-  it('con la cuenta ya saldada no nace otro pago', () => {
-    const todo: PagoConVuelto = { pago: { method: 'cash', amount: 1700 }, recibido: 1700 };
-    const r = armarElCobro(1700, [todo], 'sinpe', 0);
-    expect(r.faltaAntes).toBe(0);
-    expect(r.enCurso).toBe(null);
-    expect(r.falta).toBe(0);
-  });
-
-  /** La cortesia del 100%: cuadra en cero y no arma pago (lo pone la pantalla). */
-  it('el total en cero cuadra sin pago en curso', () => {
-    const r = armarElCobro(0, SIN_ANOTAR, 'cash', 5000);
-    expect(r.falta).toBe(0);
-    expect(r.enCurso).toBe(null);
-    expect(r.pagos).toEqual([]);
-  });
-
-  /**
-   * EL CASO QUE NO SE PODIA COBRAR EN NINGUN ORDEN: "pasame ₡5 000 en tarjeta
-   * y el resto en efectivo".
-   *
-   * El pago en curso de tarjeta y SINPE era el faltante ENTERO sin excepcion,
-   * asi que el dividido solo funcionaba empezando por efectivo. La mitad de las
-   * veces el cliente lo dice al reves.
-   */
-  it('tarjeta y sinpe aceptan un monto parcial', () => {
-    for (const metodo of ['sinpe', 'card'] as const) {
-      const r = armarElCobro(14350, SIN_ANOTAR, metodo, 5000);
-      expect(r.pagos.map((p) => p.pago.amount)).toEqual([5000]);
-      expect(r.falta).toBe(9350);
-      expect(r.parcial).toBe(true);
-      /* Y SIN VUELTO: el datafono cobra lo que se le teclea. Un `recibido`
-         mayor que lo aplicado inventaria un vuelto que nadie da. */
-      expect(r.vueltoTotal).toBe(0);
-    }
-  });
-
-  /** El dividido completo, empezando por tarjeta. */
-  it('lo anotado en tarjeta se descuenta del efectivo que sigue', () => {
-    const enTarjeta: PagoConVuelto = { pago: { method: 'card', amount: 5000 }, recibido: 5000 };
-    const r = armarElCobro(14350, [enTarjeta], 'cash', 10000);
-    expect(r.faltaAntes).toBe(9350);
-    expect(r.falta).toBe(0);
-    expect(r.vueltoTotal).toBe(650);
-    expect(r.pagos.map((p) => p.pago.amount)).toEqual([5000, 9350]);
-  });
-
-  /**
-   * NI EN TARJETA SE PUEDE COBRAR DE MAS. Un monto mayor al faltante se recorta:
-   * `Σ pagos == total` es exacto, y un pago que se pasa descuadraria el arqueo
-   * sin dejar rastro de por que.
-   */
-  it('un monto mayor al faltante se recorta al faltante', () => {
-    const r = armarElCobro(1700, SIN_ANOTAR, 'card', 5000);
-    expect(r.pagos.map((p) => p.pago.amount)).toEqual([1700]);
-    expect(r.falta).toBe(0);
+  it('un solo metodo con monto corto deja el resto sin cubrir', () => {
+    const r = repartirElCobro(1700, solo('cash', 1000));
+    expect(r.falta).toBe(700);
     expect(r.vueltoTotal).toBe(0);
+    expect(montos(r)).toEqual([1000]);
   });
 
-  /**
-   * LOS TRES METODOS EN UNA SOLA CUENTA.
-   *
-   * `anotados` es una lista y siempre aguanto N pagos; lo que faltaba era poder
-   * ARMARLA, y eso lo arreglo el monto parcial en tarjeta y SINPE. Este test
-   * fija que el reparto de tres cierra exacto, que es la unica forma de que la
-   * orden se pueda escribir (`Σ pagos == total`, README 5.15).
-   */
-  it('efectivo, tarjeta y sinpe reparten una misma cuenta', () => {
-    const enEfectivo: PagoConVuelto = { pago: { method: 'cash', amount: 5000 }, recibido: 5000 };
-    const enTarjeta: PagoConVuelto = { pago: { method: 'card', amount: 3000 }, recibido: 3000 };
-
-    // El tercero cubre lo que queda sin teclear nada: 13 050 − 5 000 − 3 000.
-    const r = armarElCobro(13050, [enEfectivo, enTarjeta], 'sinpe', 0);
-
-    expect(r.faltaAntes).toBe(5050);
-    expect(r.falta).toBe(0);
-    expect(r.parcial).toBe(false);
-    expect(r.pagos.map((p) => [p.pago.method, p.pago.amount])).toEqual([
-      ['cash', 5000],
-      ['card', 3000],
-      ['sinpe', 5050]
+  it('lo escrito en un metodo y el resto en el otro', () => {
+    const r = repartirElCobro(2000, [
+      { metodo: 'cash', entregado: 1000 },
+      { metodo: 'card', entregado: 0 }
     ]);
-    expect(r.pagos.reduce((s, p) => s + p.pago.amount, 0)).toBe(13050);
+    expect(r.falta).toBe(0);
+    expect(montos(r)).toEqual([1000, 1000]);
+    expect(r.partes[1]?.porElResto).toBe(true);
   });
 
   /**
-   * Y CON VUELTO EN EL TERCERO. El vuelto sale del efectivo aunque el efectivo
-   * llegue al final: sumarlo mal aca es un cajon que no cuadra de noche.
+   * EL RESTO NO DEPENDE DEL ORDEN EN QUE SE ESCRIBAN.
+   *
+   * "₡1 000 en tarjeta y el resto en efectivo" y "el resto en efectivo y
+   * ₡1 000 en tarjeta" son la misma frase dicha al reves, y quien cobra la
+   * dice como se la dijeron. Por eso el reparto es de dos pasadas: primero los
+   * montos escritos, y recien despues el que se lleva lo que quedo.
    */
-  it('el reparto de tres con el efectivo al final deja su vuelto', () => {
-    const enTarjeta: PagoConVuelto = { pago: { method: 'card', amount: 3000 }, recibido: 3000 };
-    const porSinpe: PagoConVuelto = { pago: { method: 'sinpe', amount: 2000 }, recibido: 2000 };
-    const r = armarElCobro(13050, [enTarjeta, porSinpe], 'cash', 10000);
+  it('da igual cual de los dos trae el monto escrito', () => {
+    const a = repartirElCobro(2000, [
+      { metodo: 'cash', entregado: 0 },
+      { metodo: 'card', entregado: 1000 }
+    ]);
+    expect(a.falta).toBe(0);
+    expect(montos(a)).toEqual([1000, 1000]);
+    expect(a.partes[0]?.porElResto).toBe(true);
+  });
 
-    expect(r.faltaAntes).toBe(8050);
+  /**
+   * EL EFECTIVO SE APLICA AL FINAL, Y ES LA REGLA QUE MAS IMPORTA.
+   *
+   * ₡1 000 en tarjeta sobre una cuenta de ₡3 000, pagando el resto con un
+   * billete de ₡5 000. La tarjeta se lleva sus ₡1 000 exactos, al efectivo le
+   * quedan ₡2 000 por cubrir, y el vuelto son ₡3 000.
+   *
+   * Aplicando el efectivo primero —que es el orden en que estan escritos— se
+   * habria comido la cuenta entera y la tarjeta quedaria en cero: un cobro que
+   * cuadra en el total y miente sobre como se pago, o sea el arqueo de la
+   * noche descuadrado sin que nadie pueda explicarlo.
+   */
+  it('el billete de efectivo no le come el monto a la tarjeta', () => {
+    const r = repartirElCobro(3000, [
+      { metodo: 'cash', entregado: 5000 },
+      { metodo: 'card', entregado: 1000 }
+    ]);
+    expect(montos(r)).toEqual([2000, 1000]);
+    expect(r.falta).toBe(0);
+    expect(r.vueltoTotal).toBe(3000);
+  });
+
+  it('efectivo, tarjeta y sinpe reparten una misma cuenta', () => {
+    const r = repartirElCobro(13050, [
+      { metodo: 'card', entregado: 3000 },
+      { metodo: 'sinpe', entregado: 2000 },
+      { metodo: 'cash', entregado: 10000 }
+    ]);
+    expect(montos(r)).toEqual([3000, 2000, 8050]);
     expect(r.falta).toBe(0);
     expect(r.vueltoTotal).toBe(1950);
-    expect(r.pagos.map((p) => p.pago.amount)).toEqual([3000, 2000, 8050]);
+  });
+
+  /** En tarjeta y SINPE lo entregado ES lo aplicado: no hay vuelto que dar. */
+  it('tarjeta y sinpe no producen vuelto ni cobran de mas', () => {
+    for (const metodo of ['card', 'sinpe'] as const) {
+      const r = repartirElCobro(1700, solo(metodo, 5000));
+      expect(r.pagos).toEqual([{ method: metodo, amount: 1700 }]);
+      expect(r.vueltoTotal).toBe(0);
+      expect(r.falta).toBe(0);
+    }
   });
 
   /** Nunca se aplica de mas: `Σ pagos == total` es exacto (README 5.15). */
   it('ningun billete hace que se cobre de mas', () => {
     for (const billete of [1000, 2000, 5000, 10000, 20000]) {
-      const r = armarElCobro(1700, SIN_ANOTAR, 'cash', billete);
-      expect(r.pagos.reduce((s, p) => s + p.pago.amount, 0)).toBeLessThanOrEqual(1700);
+      const r = repartirElCobro(1700, solo('cash', billete));
+      expect(r.pagos.reduce((s, p) => s + p.amount, 0)).toBeLessThanOrEqual(1700);
       expect(r.falta).toBeGreaterThanOrEqual(0);
     }
+  });
+
+  /**
+   * UN METODO QUE NO COBRA NADA NO SE ESCRIBE.
+   *
+   * Elegir tres y repartir entre dos deja el tercero en cero. En la pantalla
+   * su renglon lo dice —₡0— para que se vea el error, pero en la orden un pago
+   * de cero es ruido: no entro plata por ahi.
+   */
+  it('los metodos que quedan en cero no viajan a la orden', () => {
+    const r = repartirElCobro(2000, [
+      { metodo: 'cash', entregado: 2000 },
+      { metodo: 'card', entregado: 0 },
+      { metodo: 'sinpe', entregado: 0 }
+    ]);
+    expect(montos(r)).toEqual([2000, 0, 0]);
+    expect(r.pagos).toEqual([{ method: 'cash', amount: 2000 }]);
+    expect(r.falta).toBe(0);
+  });
+
+  /**
+   * UNA CORTESIA DEL 100% NO REPARTE NADA. El pago de cero que el schema
+   * necesita lo pone la pantalla: es una decision de que se escribe, no de
+   * como se reparte.
+   */
+  it('el total en cero cuadra sin ningun pago', () => {
+    const r = repartirElCobro(0, solo('cash'));
+    expect(r.falta).toBe(0);
+    expect(r.pagos).toEqual([]);
+    expect(r.vueltoTotal).toBe(0);
   });
 });
 
