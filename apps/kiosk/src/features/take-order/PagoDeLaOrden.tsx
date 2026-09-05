@@ -152,7 +152,16 @@ export function PagoDeLaOrden({ total, habilitado, alCobrar }: PagoDeLaOrdenProp
 
   return (
     <div className="pago">
-      {total === 0 ? (
+      {!habilitado ? (
+        /*
+         * CON EL CARRITO VACIO NO SE DIBUJA NADA de esto, y no es cosmético:
+         * `total === 0` es verdad tanto con una cortesía del 100% como con un
+         * carrito sin nada, y el mensaje de abajo diría que una orden que no
+         * existe "queda registrada igual". El botón sí se queda, apagado, para
+         * que el pie de la orden no cambie de alto al meter el primer producto.
+         */
+        null
+      ) : total === 0 ? (
         /*
          * UNA CORTESIA DEL 100% SE COBRA IGUAL, con un pago de cero.
          *
