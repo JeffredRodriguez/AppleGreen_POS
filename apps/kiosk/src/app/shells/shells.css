@@ -26,7 +26,13 @@
   padding: var(--d-pad);
 }
 
+/* El HUECO de la marca es del shell; lo que se pone adentro no lo decide el
+   shell, asi que aca solo se dice como se acomoda: en fila y centrado. El logo
+   y el nombre los manda App, y se visten en app.css. */
 .shell-marca {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   white-space: nowrap;
   font-family: var(--fuente-titulo);
   font-size: 16px;

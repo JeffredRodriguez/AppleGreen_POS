@@ -8,6 +8,7 @@ import { Fondo } from './Fondo.js';
 import { Identidad } from './Identidad.js';
 import { Login } from './Login.js';
 import { Reloj } from './Reloj.js';
+import marca from './marca.png';
 import { VistaPendiente } from './VistaPendiente.js';
 import { LaCaja } from '../features/cash/index.js';
 import { ElTablero } from '../features/dashboard/index.js';
@@ -158,7 +159,17 @@ export function App() {
           items={ITEMS_NAVEGACION}
           activo={vista}
           alNavegar={setVista}
-          marca={<span>Apple Green</span>}
+          marca={
+            /* EL MISMO archivo que el login y que el icono del .exe. Una sola
+               marca en el proyecto: el dia que cambie, cambia en un lugar.
+
+               `alt` vacio a proposito: el texto de al lado ya dice "Apple
+               Green", y un alt lo haria sonar dos veces seguidas. */
+            <>
+              <img className="marca-logo" src={marca} alt="" draggable={false} />
+              <span>Apple Green</span>
+            </>
+          }
           acciones={
             /* Cuatro cosas distintas y no pegadas: la red es de la maquina,
                la caja es del turno, el nombre es de la persona, y salir es una

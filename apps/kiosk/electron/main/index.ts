@@ -22,6 +22,22 @@ import {
   mantenerLasFotosAlDia,
   pararLasFotos
 } from '../imagenes/puente.js';
+import iconoPng from '../../build/icon.png?asset';
+import iconoIco from '../../build/icon.ico?asset';
+
+/**
+ * LA MARCA EN LA VENTANA.
+ *
+ * `build/icon.*` ya existia y ya es la marca: de ahi saca electron-builder el
+ * icono que incrusta en el .exe. Pero eso solo viste al ARCHIVO — la ventana y
+ * su boton en la barra de tareas se quedaban con el rombo de Electron, que es
+ * lo que se ve todo el dia en desarrollo y lo que aparece si algun dia se
+ * arranca sin instalador.
+ *
+ * El .ico en Windows y el .png en el resto: Electron no lee .ico fuera de
+ * Windows, y ahi un icono roto es peor que ninguno.
+ */
+const elIcono = process.platform === 'win32' ? iconoIco : iconoPng;
 
 /**
  * El proceso principal.
@@ -138,6 +154,10 @@ function crearVentana(): void {
     show: false,
     autoHideMenuBar: true,
     title: 'Apple Green',
+    // Empaquetado lo pisa el icono que electron-builder incrusta en el .exe
+    // (electron-builder.yml -> win.icon), asi que esto NO reemplaza a aquel:
+    // viste la ventana en desarrollo, que es donde no hay ningun .exe.
+    icon: elIcono,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,

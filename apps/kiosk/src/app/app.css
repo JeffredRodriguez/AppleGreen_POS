@@ -49,3 +49,18 @@ body {
   color: var(--txt-fuerte);
 }
 .vista-pendiente strong { color: var(--txt-fuerte); }
+
+/* --- El logo de la marca -------------------------------------------------
+   Va en app.css y no en shells.css porque QUE hay en la marca lo decide App:
+   el shell solo presta el hueco. Es el mismo archivo que usa el login y que
+   electron-builder incrusta en el .exe.
+
+   Tamano fijo y `flex-shrink: 0`: la barra lateral es angosta, y sin esto el
+   logo es lo primero que se aplasta cuando el nombre no cabe. Deformado se ve
+   peor que recortado. */
+.marca-logo {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}

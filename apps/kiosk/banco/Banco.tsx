@@ -10,6 +10,7 @@ import { Conexion } from '../src/app/Conexion';
 import { Fondo } from '../src/app/Fondo';
 import { Identidad } from '../src/app/Identidad';
 import { ITEMS_NAVEGACION } from '../src/app/itemsNavegacion';
+import marca from '../src/app/marca.png';
 import { ShellNotch, ShellSidebar } from '../src/app/shells';
 import type { TipoShell } from '../src/app/shells';
 import type { ViewId } from '../src/app/navigation';
@@ -533,7 +534,15 @@ export function Banco() {
           items={ITEMS_NAVEGACION}
           activo={vista}
           alNavegar={setVista}
-          marca={<span>Apple Green</span>}
+          marca={
+            /* La MISMA marca que arma App. El banco existe para que lo que se
+               ve aca sea lo que hay en el archivo; con un `<span>` suelto
+               mostraria un cromo que la app ya no tiene. */
+            <>
+              <img className="marca-logo" src={marca} alt="" draggable={false} />
+              <span>Apple Green</span>
+            </>
+          }
           acciones={
             /* Las mismas que pasa la app, no unas mas simples: si el banco
                prueba un hueco mas facil que el real, no prueba nada. */
