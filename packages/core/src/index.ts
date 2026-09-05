@@ -106,7 +106,7 @@ export type {
   PaymentMethod
 } from './schemas/vocabulary.js';
 
-export { repartirElCobro } from './caja/cobro.js';
+export { repartirElCobro, repartirEnPartesIguales } from './caja/cobro.js';
 export type {
   CobroRepartido,
   PagoDelCobro,

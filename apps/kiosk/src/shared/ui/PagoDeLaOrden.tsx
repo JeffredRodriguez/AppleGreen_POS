@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Boton, Campo, Cifra, Estado, Panel } from '@agk/ui-glass';
-import { formatearColones, repartirElCobro } from '@agk/core';
+import { formatearColones, repartirElCobro, repartirEnPartesIguales } from '@agk/core';
 import type { Colones, PagoDelCobro, ParteDelCobro, PaymentMethod } from '@agk/core';
 import { IconoEfectivo, IconoMixto, IconoSinpe, IconoTarjeta } from './iconosDePago.js';
 // La hoja del componente la trae el componente. Ver el comentario de main.tsx.
@@ -144,6 +144,14 @@ export function PagoDeLaOrden({
   const [eligiendo, setEligiendo] = useState(false);
   /** Lo tecleado por método. Vacío significa "lo que falte". */
   const [montos, setMontos] = useState<Partial<Record<Metodo, string>>>({});
+  /**
+   * EN CUALES METODOS ESCRIBIO UNA PERSONA, para no pisarle lo que puso.
+   *
+   * El relleno rápido completa los DEMÁS con lo que falta. Sin esta lista no
+   * habría forma de distinguir un ₡1 500 que alguien tecleó de uno que puso el
+   * relleno, y la siguiente tecla borraría el primero.
+   */
+  const [aMano, setAMano] = useState<Metodo[]>([]);
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
 
@@ -151,7 +159,7 @@ export function PagoDeLaOrden({
     metodo: m,
     entregado: Number((montos[m] ?? '').replace(/[^\d]/g, '')) || 0
   }));
-  const { partes: repartidas, pagos, falta, vueltoTotal } = repartirElCobro(total, partes);
+  const { partes: repartidas, pagos, falta, vueltoTotal, deMas } = repartirElCobro(total, partes);
 
   /**
    * LA CASILLA SOLO APARECE DONDE HAY ALGO QUE PREGUNTAR.
@@ -170,13 +178,57 @@ export function PagoDeLaOrden({
     setMetodos([m]);
     setMixto(false);
     setMontos({});
+    setAMano([]);
     setError('');
   };
 
+  /**
+   * ESCRIBIR EN UNA CASILLA, Y COMPLETAR LAS DEMAS CON LO QUE FALTE.
+   *
+   * ──────────────────────────────────────────────────────────────────────────
+   * EL RELLENO RAPIDO.
+   *
+   * Repartir a mano obliga a hacer la resta con el cliente enfrente: "cuatro
+   * mil, mil en tarjeta… entonces tres mil en efectivo". Escrito un monto, los
+   * métodos que nadie tocó se completan solos con lo que queda, en partes
+   * iguales. Se pueden corregir después — es un relleno, no una decisión.
+   *
+   * Solo se pisan los que NADIE tecleó. Por eso existe `aMano`: sin esa lista,
+   * completar la tercera casilla borraría lo que se puso en la primera.
+   *
+   * Y solo en mixto. Con un método solo no hay nada entre qué repartir, y el
+   * efectivo tiene que poder recibir un billete más grande que la cuenta —que
+   * es de donde sale el vuelto—.
+   * ──────────────────────────────────────────────────────────────────────────
+   */
   const escribir = (m: Metodo, texto: string): void => {
     // Una letra en un monto no es un monto. Se filtra al escribir en vez de
     // avisar después: acá no hay "después".
-    setMontos((antes) => ({ ...antes, [m]: texto.replace(/[^\d]/g, '') }));
+    const limpio = texto.replace(/[^\d]/g, '');
+    const tecleados = aMano.includes(m) ? aMano : [...aMano, m];
+    setAMano(tecleados);
+    setError('');
+
+    setMontos((antes) => {
+      const conElNuevo = { ...antes, [m]: limpio };
+      if (!mixto) return conElNuevo;
+
+      const aCompletar = metodos.filter((otro) => !tecleados.includes(otro));
+      if (aCompletar.length === 0) return conElNuevo;
+
+      const puestoAMano = metodos
+        .filter((otro) => tecleados.includes(otro))
+        .reduce((suma, otro) => suma + (Number(conElNuevo[otro] ?? '') || 0), 0);
+
+      // Si lo tecleado ya se pasó del total, el reparto da ceros y de avisarlo
+      // se encarga `deMas`. Acá no se corrige a nadie lo que escribió.
+      const repartido = repartirEnPartesIguales(total - puestoAMano, aCompletar.length);
+      const completo = { ...conElNuevo };
+      aCompletar.forEach((otro, i) => {
+        completo[otro] = String(repartido[i] ?? 0);
+      });
+      return completo;
+    });
   };
 
   const confirmarMixto = (elegidos: Metodo[]): void => {
@@ -194,6 +246,7 @@ export function PagoDeLaOrden({
     setMetodos(elegidos);
     setMixto(true);
     setMontos({});
+    setAMano([]);
     setError('');
   };
 
@@ -357,6 +410,25 @@ export function PagoDeLaOrden({
               <Cifra tamano="total">{formatearColones(falta)}</Cifra>
             </div>
           ) : null}
+
+          {/* LO QUE SOBRA Y NO ES VUELTO, que es plata que no existe.
+              ─────────────────────────────────────────────────────────────
+              `falta` sola no alcanzaba. Con la cuenta ya tapada por un
+              método, cualquier número en los otros daba `falta === 0` y
+              "Cobrar" se encendía: un mixto de ₡4 000 con ₡12 222 en
+              efectivo, ₡20 000 en tarjeta y ₡2 000 en SINPE se guardaba como
+              un solo pago de ₡4 000 con tarjeta —los otros dos montos
+              desaparecían— y encima pedía devolver ₡12 222 de un cajón donde
+              no habían entrado.
+
+              Se dice el número y no un "revisá los montos" a secas: quien
+              cobra tiene que saber CUÁNTO le sobra para arreglarlo de una. */}
+          {deMas > 0 ? (
+            <div className="pago-falta">
+              <span>Sobra, y no es vuelto</span>
+              <Cifra tamano="total">{formatearColones(deMas)}</Cifra>
+            </div>
+          ) : null}
         </>
       )}
 
@@ -370,7 +442,11 @@ export function PagoDeLaOrden({
         variante="acento"
         peso="principal"
         ancho="completo"
-        disabled={!habilitado || falta !== 0 || ocupado}
+        /* LOS DOS EN CERO, no solo `falta`. Un cobro cuadra cuando lo
+           aplicado da el total Y no hay nada tecleado de más: con la cuenta
+           tapada por un método, cualquier número en los otros dejaba `falta`
+           en cero y el botón encendido. */
+        disabled={!habilitado || falta !== 0 || deMas !== 0 || ocupado}
         onClick={() => {
           setOcupado(true);
           setError('');

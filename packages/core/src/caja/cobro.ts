@@ -42,6 +42,15 @@ export interface PartePagada {
   /** Lo que entrego el cliente. Distinto del aplicado solo en efectivo. */
   entregado: Colones;
   vuelto: Colones;
+  /**
+   * LO TECLEADO QUE NO ES NI PAGO NI VUELTO, y por lo tanto no existe.
+   *
+   * Siempre cero en un cobro sano. Deja de serlo cuando a un metodo se le
+   * escribe mas de lo que quedaba por cubrir: la tarjeta que dice ₡20 000
+   * sobre una cuenta de ₡4 000 aplica ₡4 000 y las otras ₡16 000 no van a
+   * ningun lado. Antes eso se recortaba en silencio.
+   */
+  deMas: Colones;
   /** Tomo lo que quedaba faltando porque no traia monto escrito. */
   porElResto: boolean;
 }
@@ -53,6 +62,14 @@ export interface CobroRepartido {
   /** Cero EXACTO enciende el boton de cobrar (README 5.15). */
   falta: Colones;
   vueltoTotal: Colones;
+  /**
+   * LO QUE SOBRA Y NO ES VUELTO. Cero para poder cobrar.
+   *
+   * `falta` sola no alcanza para saber si un cobro cuadra: con la cuenta ya
+   * tapada por un metodo, cualquier numero en los otros da `falta === 0` y el
+   * boton se encendia igual. Los dos tienen que ser cero.
+   */
+  deMas: Colones;
 }
 
 /**
@@ -124,16 +141,29 @@ export function repartirElCobro(
 
   const partes: PartePagada[] = elegidos.map((parte, i) => {
     const cubre = aplicado.get(i) ?? 0;
+    const entregado = parte.entregado > 0 ? parte.entregado : cubre;
+    /* EL VUELTO NACE DEL EFECTIVO QUE DE VERDAD PAGO ALGO.
+       En tarjeta y SINPE lo entregado ES lo aplicado, asi que un `entregado`
+       mayor inventaria un vuelto que nadie da. Y `cubre > 0` no es un detalle:
+       un efectivo que aplica CERO —porque los otros metodos ya taparon la
+       cuenta— daba un vuelto por todo lo tecleado. Un cobro mixto de ₡4 000
+       con ₡12 222 escritos en la casilla de efectivo pedia devolver ₡12 222
+       que nunca entraron al cajon. */
+    const suVuelto =
+      parte.metodo === 'cash' && cubre > 0 && parte.entregado > 0
+        ? vuelto(parte.entregado, cubre)
+        : 0;
+
     return {
       metodo: parte.metodo,
       aplicado: cubre,
-      entregado: parte.entregado > 0 ? parte.entregado : cubre,
-      /* El vuelto solo nace del efectivo. En tarjeta y SINPE lo entregado ES lo
-         aplicado, asi que un `entregado` mayor inventaria un vuelto que nadie
-         da — se recorta y punto. */
-      vuelto: parte.metodo === 'cash' && parte.entregado > 0
-        ? vuelto(parte.entregado, cubre)
-        : 0,
+      entregado,
+      vuelto: suVuelto,
+      /* LO QUE SE TECLEO Y NO ES NI PAGO NI VUELTO.
+         Es la unica forma de que un renglon mienta: lo aplicado se recorta en
+         silencio a lo que faltaba, asi que la pantalla mostraba ₡20 000 en
+         tarjeta y la orden guardaba ₡4 000. Aca eso deja de ser invisible. */
+      deMas: entregado - cubre - suVuelto,
       porElResto: i === elDelResto
     };
   });
@@ -144,6 +174,31 @@ export function repartirElCobro(
       .filter((p) => p.aplicado > 0)
       .map((p) => ({ method: p.metodo, amount: p.aplicado })),
     falta: total - partes.reduce((s, p) => s + p.aplicado, 0),
-    vueltoTotal: partes.reduce((s, p) => s + p.vuelto, 0)
+    vueltoTotal: partes.reduce((s, p) => s + p.vuelto, 0),
+    deMas: partes.reduce((s, p) => s + p.deMas, 0)
   };
+}
+
+/**
+ * REPARTIR UN MONTO EN PARTES IGUALES, EN COLONES ENTEROS.
+ *
+ * Para el relleno rapido del cobro mixto: se teclea lo de un metodo y los
+ * demas se completan solos con lo que falta, en vez de tener que hacer la
+ * resta de cabeza con el cliente enfrente.
+ *
+ * La suma da EXACTO, siempre. Con `Math.round` en cada parte, ₡1 000 entre
+ * tres daria 333+333+333 = 999 y la pantalla quedaria pidiendo un colon que
+ * nadie sabe de donde salio. Lo que sobra de la division se reparte de a uno
+ * entre los primeros, que es la unica forma de que tres partes de ₡1 000 den
+ * 334+333+333.
+ */
+export function repartirEnPartesIguales(monto: Colones, entre: number): Colones[] {
+  if (entre <= 0) return [];
+  // Negativo significa que lo tecleado a mano ya se paso del total. No hay
+  // nada que repartir y los ceros lo dicen; de la denuncia se encarga `deMas`.
+  if (monto <= 0) return Array.from({ length: entre }, () => 0);
+
+  const base = Math.floor(monto / entre);
+  const sobrante = monto - base * entre;
+  return Array.from({ length: entre }, (_, i) => (i < sobrante ? base + 1 : base));
 }
