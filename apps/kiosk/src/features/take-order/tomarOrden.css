@@ -264,9 +264,24 @@
    scrolleando la página.
 
    `min()` y no un número solo, porque los dos limites importan por razones
-   distintas: 16rem es cuantas líneas se leen de un vistazo (tres), y 40vh es
-   lo que impide que en una pantalla baja la lista se coma el total. Manda el
-   que quede mas chico.
+   distintas: 10rem es cuantas líneas se leen de un vistazo (DOS), y 25vh es lo
+   que impide que en una pantalla baja la lista se coma el total. Manda el que
+   quede mas chico.
+
+   POR QUE 10rem, MEDIDO Y NO ESTIMADO. Una línea no tiene un alto fijo: son
+   68px con tres renglones de texto y 87px con cuatro. El cuarto renglon
+   aparece por dos motivos distintos que dan lo mismo — una variante elegida
+   ("Pequeño") o un nombre largo que se parte en dos ("Producto sin
+   categoría")—. En una orden de verdad se mezclan, asi que no hay un numero
+   que muestre "exactamente dos" siempre.
+
+   160px es el que se porta bien en los dos extremos: con dos líneas cortas
+   (138px) entran las dos y asoman 22px de la tercera, que es el borde que
+   dice que hay mas sin tener que encontrar la barra; con dos largas (176px)
+   se ve la primera y el 80% de la segunda, que tambien se lee como dos. Y lo
+   que NO puede pasar en ningun caso es que entren tres enteras: tres cortas ya
+   miden 208px. Ese era el problema — el tope viejo, 16rem, daba justo para
+   3,6 líneas.
 
    `overscroll-behavior` para que llegar al final de la lista no siga
    scrolleando la página detrás — con el panel pegado arriba, eso se siente
@@ -275,7 +290,7 @@
   list-style: none;
   display: grid;
   gap: 2px;
-  max-height: min(16rem, 40vh);
+  max-height: min(10rem, 25vh);
   overflow-y: auto;
   overscroll-behavior: contain;
   /* La barra por defecto de Chromium es gris claro y grita sobre el fondo

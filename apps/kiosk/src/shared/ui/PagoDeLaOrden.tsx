@@ -116,8 +116,25 @@ export function PagoDeLaOrden({
    * los dos casos y no un `metodo | reparto[]`: el cálculo es el mismo —
    * `repartirElCobro` no distingue— y dos formas de decir lo mismo son dos
    * formas de que se desincronicen.
+   *
+   * ──────────────────────────────────────────────────────────────────────────
+   * EMPIEZA VACIA: NINGUN METODO VIENE ELEGIDO.
+   *
+   * Antes arrancaba en efectivo. Como el efectivo es el único que pregunta con
+   * cuánto pagan, esa elección de fábrica dibujaba la casilla y su vuelto
+   * SIEMPRE — dos renglones puestos antes de que nadie dijera cómo se paga, en
+   * la parte más apretada de la pantalla y justo encima de "Cobrar".
+   *
+   * Con la lista vacía no hay casilla que dibujar hasta que se elige, y el pie
+   * de la orden arranca corto. Lo que se pierde es el cobro en efectivo de un
+   * solo toque; lo que se gana es que el método se DIGA en vez de heredarse.
+   *
+   * `repartirElCobro` ya contesta bien a una lista vacía: no aplica nada y
+   * devuelve `falta === total`, que es lo que deja "Cobrar" apagado hasta que
+   * haya un método. No hace falta un caso especial en ningún lado.
+   * ──────────────────────────────────────────────────────────────────────────
    */
-  const [metodos, setMetodos] = useState<Metodo[]>(['cash']);
+  const [metodos, setMetodos] = useState<Metodo[]>([]);
   /**
    * Si el reparto lo eligió el modal. Con un solo método elegido a mano no se
    * distinguiría de un cobro normal, y la diferencia importa: en mixto cada
@@ -327,8 +344,14 @@ export function PagoDeLaOrden({
               —el método se lleva todo— así que un renglón permanente en cero
               sería ruido en el sitio más apretado de la pantalla. Cuando no
               cuadra es lo único que importa, y por eso aparece pegado al
-              botón que no se va a poder tocar. */}
-          {falta > 0 ? (
+              botón que no se va a poder tocar.
+
+              Y NO ANTES DE ELEGIR METODO. Sin ninguno elegido falta la cuenta
+              entera, y decir "Falta ₡9 300" debajo de un total que ya dice
+              ₡9 300 es repetir el mismo número para no informar nada — con el
+              agravante de gastar el renglón que esto acaba de ahorrar. Todavía
+              no falta plata: falta decir cómo se paga. */}
+          {falta > 0 && metodos.length > 0 ? (
             <div className="pago-falta">
               <span>Falta</span>
               <Cifra tamano="total">{formatearColones(falta)}</Cifra>
