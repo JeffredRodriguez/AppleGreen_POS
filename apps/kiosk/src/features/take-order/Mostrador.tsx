@@ -45,6 +45,7 @@ import type {
   VarianteElegida
 } from './carrito.js';
 import { Cobrada } from './Cobrada.js';
+import { IconoLapiz } from './iconos.js';
 import { Cobro, METODOS } from './Cobro.js';
 import type { Metodo } from './Cobro.js';
 import { Descuento } from './Descuento.js';
@@ -127,6 +128,21 @@ export function Mostrador({
   const [buscado, setBuscado] = useState('');
   /** La linea cuya nota se esta escribiendo, si hay una. */
   const [notando, setNotando] = useState<string | null>(null);
+  /**
+   * SI EL NOMBRE DEL CLIENTE ESTA ABIERTO PARA ESCRIBIRLO.
+   *
+   * El campo ocupaba una etiqueta, una casilla y su hueco —tres renglones— en
+   * el panel más apretado de la app, y el 90% del tiempo ya tenía la respuesta
+   * adentro. Escrito, el nombre se va a la cabecera y el campo se cierra; el
+   * lápiz lo vuelve a abrir con el foco puesto, que es todo lo que hace falta
+   * para corregir un "Conrad" mal oído.
+   *
+   * Se guarda tecla por tecla, igual que la nota de una línea, así que Enter y
+   * salir del campo no GUARDAN nada: cierran. Que las dos cosas cierren es
+   * porque las dos significan lo mismo —"ya está"— y una sola dejaría la mitad
+   * de la gente buscando la otra.
+   */
+  const [nombrando, setNombrando] = useState(false);
   /**
    * El id de la orden se genera AL ENTRAR al cobro y no al confirmar: si el
    * primer intento falla y alguien vuelve a darle, tiene que ser el mismo id.
@@ -357,6 +373,24 @@ export function Mostrador({
             <header className="orden-encabezado">
               <h2>Orden en curso</h2>
 
+              {/* EL NOMBRE, ARRIBA Y A LA DERECHA. Es de la orden entera —no de
+                  una línea— así que va donde está el título de la orden. Es un
+                  botón porque su único gesto es corregirlo: el lápiz dice qué
+                  pasa al tocarlo, y el nombre entero es zona de toque para que
+                  no haya que apuntarle a un icono de 16px. */}
+              {nombrando || clienteDeLaOrden(carrito) === undefined ? null : (
+                <button
+                  type="button"
+                  className="orden-cliente-puesto"
+                  aria-label={`Corregir el nombre: ${clienteDeLaOrden(carrito) ?? ''}`}
+                  onClick={() => setNombrando(true)}
+                >
+                  <span>{clienteDeLaOrden(carrito)}</span>
+                  <span className="orden-cliente-lapiz" aria-hidden="true">
+                    <IconoLapiz />
+                  </span>
+                </button>
+              )}
             </header>
 
             {/* PARA COMER AQUÍ O PARA LLEVAR. Se elige antes de agregar nada,
@@ -506,19 +540,40 @@ export function Mostrador({
               </ul>
             )}
 
-            {carrito.lineas.length === 0 ? null : (
+            {carrito.lineas.length === 0 ||
+            (!nombrando && clienteDeLaOrden(carrito) !== undefined) ? null : (
               /* EL NOMBRE, ENTRE LO QUE PIDIERON Y EL TOTAL. Se pregunta
                  mientras se arma la orden, que es cuando la persona está
                  enfrente; en la pantalla de cobro ya se fue a buscar la plata.
-                 Vacío es válido: con el número de orden alcanza. */
+                 Vacío es válido: con el número de orden alcanza.
+
+                 Se cierra solo en cuanto hay algo escrito y se confirma, y el
+                 nombre sube a la cabecera. Mientras esté vacío se queda: si se
+                 cerrara igual, no habría por dónde escribirlo la primera vez. */
               <div className="orden-cliente">
                 <Campo
                   etiqueta="¿A nombre de quién? (opcional)"
                   value={carrito.cliente ?? ''}
                   maxLength={40}
+                  /* Abierto con el lápiz entra con el foco puesto: el gesto es
+                     "corregir esto", y pedir un toque más para empezar a
+                     escribir sería cobrar dos veces por lo mismo. */
+                  autoFocus={nombrando}
                   placeholder="Para llamar la orden"
                   onChange={(evento) => {
                     setCarrito((c) => ponerCliente(c, evento.target.value));
+                  }}
+                  /* Enter y salir del campo hacen LO MISMO: cerrar. El nombre
+                     ya se guardó tecla por tecla, así que no hay nada que
+                     confirmar — lo que cambia es que deja de ocupar sitio.
+                     Escape también, y ahí sí sin cerrar nada más: es la salida
+                     de quien abrió el lápiz por error. */
+                  onBlur={() => setNombrando(false)}
+                  onKeyDown={(evento) => {
+                    if (evento.key === 'Enter' || evento.key === 'Escape') {
+                      setNombrando(false);
+                      evento.currentTarget.blur();
+                    }
                   }}
                 />
               </div>

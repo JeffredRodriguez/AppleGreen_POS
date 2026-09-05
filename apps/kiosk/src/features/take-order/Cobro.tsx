@@ -4,7 +4,7 @@ import { Boton, Campo, Cifra, Estado, Panel } from '@agk/ui-glass';
 import { formatearColones, sugerenciasDeEfectivo, vuelto } from '@agk/core';
 import type { Colones } from '@agk/core';
 import { armarElCobro } from './carrito.js';
-import { IconoEfectivo, IconoSinpe, IconoTarjeta } from './iconosDePago.js';
+import { IconoEfectivo, IconoSinpe, IconoTarjeta } from './iconos.js';
 import type { PagoConVuelto, PagoDelCobro, ResultadoDelCobro } from './carrito.js';
 
 /**

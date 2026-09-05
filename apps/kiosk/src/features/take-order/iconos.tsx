@@ -1,14 +1,15 @@
 /**
- * Los tres iconos de las formas de pago.
+ * Los iconos de esta rebanada.
  *
  * ────────────────────────────────────────────────────────────────────────────
  * POR QUE VIVEN ACA Y NO EN `app/iconos.tsx`.
  *
  * Los de allá son de NAVEGACIÓN: pertenecen al cromo, y el cromo lo dibuja el
- * shell. Estos son de la rebanada — dicen "efectivo", "tarjeta" y "SINPE", que
- * son conceptos del cobro y de ningún otro sitio—, así que viven junto a
- * `METODOS`, que es la única lista de formas de pago que hay. El día que entre
- * una cuarta, el icono se agrega en el mismo renglón que su nombre.
+ * shell. Estos son de la rebanada — dicen "efectivo", "tarjeta", "SINPE" y
+ * "corregí el nombre", que son conceptos del mostrador y de ningún otro sitio.
+ * Los tres de pago viven junto a `METODOS`, que es la única lista de formas de
+ * pago que hay: el día que entre una cuarta, el icono se agrega en el mismo
+ * renglón que su nombre.
  *
  * Es la misma frontera del README 3 aplicada a un dibujo: una vista dibuja
  * contenido, nunca cromo.
@@ -56,5 +57,19 @@ export const IconoSinpe = () => (
     <rect x="5" y="2.5" width="11" height="19" rx="2.2" />
     <path d="M10 18.5h1.5" />
     <path d="M18 7.5l3 3-3 3M21 10.5h-6.5" />
+  </svg>
+);
+
+/**
+ * EL LAPIZ DE CORREGIR EL NOMBRE.
+ *
+ * Un lápiz y no una palabra: va pegado al nombre del cliente en la cabecera de
+ * la orden, donde el espacio es de una línea y "Editar" al lado de "Conrad"
+ * pesa más que el nombre.
+ */
+export const IconoLapiz = () => (
+  <svg {...base}>
+    <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z" />
+    <path d="M13.5 6.5l4 4" />
   </svg>
 );

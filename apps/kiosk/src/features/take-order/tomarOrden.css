@@ -168,6 +168,55 @@
   letter-spacing: 0;
   color: var(--txt-fuerte);
 }
+/* EL NOMBRE DEL CLIENTE, YA PUESTO.
+
+   Tenue pero no invisible: es el dato con el que se llama la orden en voz
+   alta, así que tiene que leerse de un vistazo sin competir con el título.
+   `max-width` con recorte porque un nombre largo no puede empujar el título
+   fuera del panel — el título es lo que dice qué se está mirando. */
+.orden-cliente-puesto {
+  font: inherit;
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 12rem;
+  padding: 2px 8px;
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--txt);
+  cursor: pointer;
+  transition: color var(--t-rapido) var(--curva),
+              border-color var(--t-rapido) var(--curva);
+}
+.orden-cliente-puesto > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.orden-cliente-puesto:hover {
+  color: var(--txt-fuerte);
+  border-color: var(--bor-encuentro);
+}
+.orden-cliente-puesto:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 2px;
+}
+/* El lápiz no se encoge: es lo que dice que esto se puede tocar, y con un
+   nombre largo sería lo primero que el recorte se comería. */
+.orden-cliente-lapiz {
+  display: inline-flex;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--txt-tenue);
+}
+.orden-cliente-lapiz > svg {
+  width: 100%;
+  height: 100%;
+}
+
 /* Cómo se lleva. Dos botones, no un desplegable: son dos, se ven los dos, y
    se cambia con un toque. */
 .orden-tipo {
