@@ -22,6 +22,7 @@ import {
   quitarDescuento,
   repartirElCobro,
   sePuedeCobrar,
+  seEscribeElNombre,
   TIPOS_DEL_MOSTRADOR,
   totalDeLaLinea,
   totales
@@ -630,6 +631,61 @@ describe('el nombre del cliente', () => {
     const conDos = agregar(conNombre, { ...cafe, productoId: CASADO, nombre: 'Casado' }, contador());
     expect(conDos.cliente).toBe('Ana');
     expect(quitar(conDos, conDos.lineas[0]?.id as string).cliente).toBe('Ana');
+  });
+});
+
+/* ==========================================================================
+   CUANDO EL CAMPO DEL NOMBRE ESTA ABIERTO.
+
+   Esta condicion vivia adentro del JSX y se rompio sin que nadie lo viera: la
+   primera letra cerraba el campo encima de quien estaba escribiendo, y para
+   poner un nombre entero habia que abrir el lapiz una vez por letra. Aca esta
+   sacada afuera para que se pueda romper con un `expect`.
+   ========================================================================== */
+
+describe('el campo del nombre', () => {
+  const cafe = { productoId: CAFE, nombre: 'Café', precioUnitario: 1000 };
+  const conUnaLinea = (): Carrito => agregar(carritoVacio(), cafe, contador());
+  /* Los dos valores del parametro, con el nombre que tienen en la pantalla. */
+  const ABIERTO = false;
+  const CERRADO = true;
+
+  it('sin lineas no se dibuja: no hay orden que nombrar', () => {
+    expect(seEscribeElNombre(carritoVacio(), ABIERTO)).toBe(false);
+    expect(seEscribeElNombre(carritoVacio(), CERRADO)).toBe(false);
+  });
+
+  it('con lineas y sin nombre se abre solo, o no habria por donde empezar', () => {
+    expect(seEscribeElNombre(conUnaLinea(), ABIERTO)).toBe(true);
+  });
+
+  /**
+   * EL BUG, EN UN `expect`.
+   *
+   * Tipear no cambia el estado del campo: la primera letra llega con el mismo
+   * ABIERTO que la ultima. Si esta regla volviera a cerrarse en cuanto hay un
+   * nombre, "wade" se quedaria en "w" — que es exactamente lo que pasaba.
+   */
+  it('escribir NO lo cierra, ni con la primera letra ni con el nombre entero', () => {
+    expect(seEscribeElNombre(ponerCliente(conUnaLinea(), 'w'), ABIERTO)).toBe(true);
+    expect(seEscribeElNombre(ponerCliente(conUnaLinea(), 'wa'), ABIERTO)).toBe(true);
+    expect(seEscribeElNombre(ponerCliente(conUnaLinea(), 'wade'), ABIERTO)).toBe(true);
+  });
+
+  it('al cerrarlo el nombre sube a la cabecera', () => {
+    expect(seEscribeElNombre(ponerCliente(conUnaLinea(), 'wade'), CERRADO)).toBe(false);
+  });
+
+  it('el lapiz lo vuelve a abrir sobre un nombre ya puesto', () => {
+    expect(seEscribeElNombre(ponerCliente(conUnaLinea(), 'wade'), ABIERTO)).toBe(true);
+  });
+
+  /** Borrarlo entero devuelve el campo al estado de "todavia no hay nombre". */
+  it('vaciado se queda abierto AUNQUE lo hayan cerrado', () => {
+    const borrado = ponerCliente(ponerCliente(conUnaLinea(), 'wade'), '');
+    expect(seEscribeElNombre(borrado, CERRADO)).toBe(true);
+    // Y en blanco es lo mismo que vacio: `clienteDeLaOrden` recorta.
+    expect(seEscribeElNombre(ponerCliente(conUnaLinea(), '   '), CERRADO)).toBe(true);
   });
 });
 

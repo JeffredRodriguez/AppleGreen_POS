@@ -156,6 +156,29 @@ export function clienteDeLaOrden(carrito: Carrito): string | undefined {
   return limpio === '' ? undefined : limpio;
 }
 
+/**
+ * SI EL CAMPO DEL NOMBRE TIENE QUE ESTAR ABIERTO.
+ *
+ * Vivia escrita adentro del JSX y ahi se rompio sin que nadie lo viera, asi
+ * que salio a donde se pueda romper con un `expect`. Son tres partes:
+ *
+ *   - sin lineas no hay orden que nombrar, asi que no se dibuja;
+ *   - `cerrado` es que quien cobra YA LO CERRO —Enter, Escape o salirse—;
+ *   - y aunque lo haya cerrado, mientras no haya nombre se queda abierto: si
+ *     se cerrara igual, no habria por donde escribirlo la primera vez.
+ *
+ * EL PARAMETRO DICE "LO CERRE" Y NO "LO ESTOY ESCRIBIENDO", que es la vuelta
+ * que arregla el bug de raiz. Con la lectura vieja habia que ENCENDER algo en
+ * cada tecla para que el campo no se cerrara solo al aparecer el nombre —y esa
+ * linea se borra sin que ningun test se entere—. Asi, escribir no toca este
+ * parametro: la primera letra llega con `cerrado === false` igual que la
+ * ultima, y no hay forma de que una tecla cierre el campo.
+ */
+export function seEscribeElNombre(carrito: Carrito, cerrado: boolean): boolean {
+  if (carrito.lineas.length === 0) return false;
+  return !cerrado || clienteDeLaOrden(carrito) === undefined;
+}
+
 /* ==========================================================================
    LAS LINEAS.
    ========================================================================== */

@@ -34,6 +34,7 @@ import {
   quitar,
   quitarDescuento,
   sePuedeCobrar,
+  seEscribeElNombre,
   totalDeLaLinea,
   totales
 } from './carrito.js';
@@ -138,7 +139,7 @@ export function Mostrador({
   /** La linea cuya nota se esta escribiendo, si hay una. */
   const [notando, setNotando] = useState<string | null>(null);
   /**
-   * SI EL NOMBRE DEL CLIENTE ESTA ABIERTO PARA ESCRIBIRLO.
+   * SI QUIEN COBRA YA CERRO EL CAMPO DEL NOMBRE.
    *
    * El campo ocupaba una etiqueta, una casilla y su hueco —tres renglones— en
    * el panel más apretado de la app, y el 90% del tiempo ya tenía la respuesta
@@ -150,8 +151,33 @@ export function Mostrador({
    * salir del campo no GUARDAN nada: cierran. Que las dos cosas cierren es
    * porque las dos significan lo mismo —"ya está"— y una sola dejaría la mitad
    * de la gente buscando la otra.
+   *
+   * ──────────────────────────────────────────────────────────────────────────
+   * DICE "LO CERRE", NO "LO ESTOY ESCRIBIENDO", Y ESA VUELTA ES EL ARREGLO.
+   *
+   * Antes era `nombrando` = "estoy escribiendo", y solo el lápiz la encendía.
+   * Como el campo se dibujaba mientras no hubiera nombre, la PRIMERA letra
+   * dejaba el nombre puesto con la bandera todavía en falso — y el campo se
+   * desmontaba encima de quien estaba tecleando. Escribir "wade" daba "w" en
+   * la cabecera y había que abrir el lápiz una vez por letra.
+   *
+   * Al revés, ninguna tecla toca este estado: escribir no puede cerrar nada,
+   * y no porque alguien se acuerde de encender una bandera en el `onChange`
+   * —esa línea se borra sin que ningún test se entere— sino porque no hay qué
+   * encender. El bug deja de ser posible en vez de quedar arreglado.
+   * ──────────────────────────────────────────────────────────────────────────
    */
-  const [nombrando, setNombrando] = useState(false);
+  const [nombreCerrado, setNombreCerrado] = useState(false);
+  /**
+   * QUE EL CAMPO ENTRE CON EL FOCO PUESTO. Solo lo pide el lápiz: el gesto es
+   * "corregir esto" y pedir un toque más sería cobrar dos veces por lo mismo.
+   *
+   * Aparte de `nombreCerrado` porque son dos preguntas distintas — el campo
+   * también se abre solo cuando todavía no hay nombre, y ahí robarle el foco a
+   * quien está tocando productos sería un teclado que aparece sin que nadie lo
+   * pida.
+   */
+  const [focoEnElNombre, setFocoEnElNombre] = useState(false);
   /**
    * EL ID DE LA ORDEN, QUE ES LA CLAVE DE IDEMPOTENCIA (README 5.17).
    *
@@ -176,6 +202,28 @@ export function Mostrador({
     cliente: string | undefined;
     vuelto: Colones;
   } | null>(null);
+
+  /**
+   * CERRAR EL CAMPO DEL NOMBRE, en un solo sitio.
+   *
+   * Lo piden cuatro cosas —Enter, Escape, salir del campo, y una orden que se
+   * fue— y las cuatro tienen que mover los DOS estados. Sueltas, la que se
+   * olvidara del foco dejaría el próximo lápiz abriendo un campo muerto.
+   */
+  const cerrarElNombre = (): void => {
+    setNombreCerrado(true);
+    setFocoEnElNombre(false);
+  };
+
+  /**
+   * Y VOLVER AL PRINCIPIO cuando la orden se fue. El carrito queda vacío, así
+   * que el campo ni se dibuja; lo que se deshace es el "ya lo cerré" de la
+   * orden anterior, para que la próxima vuelva a preguntar el nombre sola.
+   */
+  const reiniciarElNombre = (): void => {
+    setNombreCerrado(false);
+    setFocoEnElNombre(false);
+  };
 
   /*
    * TODO CAMBIO DEL CARRITO PASA POR ACA, y por eso las promos no se pueden
@@ -363,12 +411,16 @@ export function Mostrador({
                   botón porque su único gesto es corregirlo: el lápiz dice qué
                   pasa al tocarlo, y el nombre entero es zona de toque para que
                   no haya que apuntarle a un icono de 16px. */}
-              {nombrando || clienteDeLaOrden(carrito) === undefined ? null : (
+              {seEscribeElNombre(carrito, nombreCerrado) ||
+              clienteDeLaOrden(carrito) === undefined ? null : (
                 <button
                   type="button"
                   className="orden-cliente-puesto"
                   aria-label={`Corregir el nombre: ${clienteDeLaOrden(carrito) ?? ''}`}
-                  onClick={() => setNombrando(true)}
+                  onClick={() => {
+                    setNombreCerrado(false);
+                    setFocoEnElNombre(true);
+                  }}
                 >
                   <span>{clienteDeLaOrden(carrito)}</span>
                   <span className="orden-cliente-lapiz" aria-hidden="true">
@@ -525,27 +577,29 @@ export function Mostrador({
               </ul>
             )}
 
-            {carrito.lineas.length === 0 ||
-            (!nombrando && clienteDeLaOrden(carrito) !== undefined) ? null : (
+            {!seEscribeElNombre(carrito, nombreCerrado) ? null : (
               /* EL NOMBRE, ENTRE LO QUE PIDIERON Y EL TOTAL. Se pregunta
                  mientras se arma la orden, que es cuando la persona está
                  enfrente; en la pantalla de cobro ya se fue a buscar la plata.
                  Vacío es válido: con el número de orden alcanza.
 
-                 Se cierra solo en cuanto hay algo escrito y se confirma, y el
-                 nombre sube a la cabecera. Mientras esté vacío se queda: si se
-                 cerrara igual, no habría por dónde escribirlo la primera vez. */
+                 Quién decide si esto se dibuja es `seEscribeElNombre`, que está
+                 en `carrito.ts` con sus pruebas. Vivía escrita acá adentro y
+                 acá adentro se torció sin que nadie lo viera. */
               <div className="orden-cliente">
                 <Campo
                   etiqueta="¿A nombre de quién? (opcional)"
                   value={carrito.cliente ?? ''}
                   maxLength={40}
-                  /* Abierto con el lápiz entra con el foco puesto: el gesto es
-                     "corregir esto", y pedir un toque más para empezar a
-                     escribir sería cobrar dos veces por lo mismo. */
-                  autoFocus={nombrando}
+                  /* Abierto con el lápiz entra con el foco puesto; abierto solo
+                     —porque todavía no hay nombre— no, que sería un teclado
+                     apareciendo mientras alguien toca productos. */
+                  autoFocus={focoEnElNombre}
                   placeholder="Para llamar la orden"
                   onChange={(evento) => {
+                    /* ESCRIBIR NO TOCA NINGUNA BANDERA, y esa es toda la
+                       gracia: una tecla no puede cerrar el campo porque no
+                       tiene con qué. */
                     setCarrito((c) => ponerCliente(c, evento.target.value));
                   }}
                   /* Enter y salir del campo hacen LO MISMO: cerrar. El nombre
@@ -553,10 +607,10 @@ export function Mostrador({
                      confirmar — lo que cambia es que deja de ocupar sitio.
                      Escape también, y ahí sí sin cerrar nada más: es la salida
                      de quien abrió el lápiz por error. */
-                  onBlur={() => setNombrando(false)}
+                  onBlur={() => cerrarElNombre()}
                   onKeyDown={(evento) => {
                     if (evento.key === 'Enter' || evento.key === 'Escape') {
-                      setNombrando(false);
+                      cerrarElNombre();
                       evento.currentTarget.blur();
                     }
                   }}
@@ -625,7 +679,7 @@ export function Mostrador({
                   setCobrada({ numero: r.numero, cliente, vuelto: vueltoTotal });
                   setCarrito(carritoVacio());
                   setIdDelCobro(null);
-                  setNombrando(false);
+                  reiniciarElNombre();
                 }
                 return r;
               }}
@@ -659,7 +713,7 @@ export function Mostrador({
                         setCobrada({ numero: r.numero, cliente, vuelto: 0 });
                         setCarrito(carritoVacio());
                         setIdDelCobro(null);
-                        setNombrando(false);
+                        reiniciarElNombre();
                       }
                       return r;
                     }
