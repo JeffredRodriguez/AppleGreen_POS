@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createOrderPayloadSchema } from './order.js';
+import { createOrderPayloadSchema, settleOrderPayloadSchema } from './order.js';
 import type { CreateOrderPayload } from './order.js';
 
 const ID = {
@@ -211,5 +211,88 @@ describe('las columnas que hacen posible reparar despues', () => {
     const orden = { ...ordenValida(), createdAt: '2026-08-31 14:00:00' };
 
     expect(createOrderPayloadSchema.safeParse(orden).success).toBe(false);
+  });
+});
+
+
+/* ==========================================================================
+   LAS CUENTAS ABIERTAS.
+
+   La regla entera cabe en dos frases: una cuenta nace SIN pagos, y todo lo
+   demas se rechaza igual que siempre. Lo segundo es lo que hay que probar con
+   ganas — una bandera que aflojara el invariante para cualquier cantidad
+   dejaria a un cobro mal calculado disfrazarse de cuenta.
+   ========================================================================== */
+
+describe('una cuenta abierta', () => {
+  it('se acepta sin ningun pago', () => {
+    const orden = { ...ordenValida(), abierta: true, payments: [] };
+
+    expect(createOrderPayloadSchema.safeParse(orden).success).toBe(true);
+  });
+
+  it('NO se acepta a medias: con un pago parcial se rechaza como cualquier orden', () => {
+    // El caso que la bandera no puede tapar. Si esto pasara, un cobro de 3000
+    // sobre una orden de 8000 se subiria como "cuenta" y la diferencia solo
+    // aparecería en el arqueo.
+    const orden = {
+      ...ordenValida(),
+      abierta: true,
+      payments: [{ id: ID.pago, method: 'cash' as const, amount: 3000 }]
+    };
+
+    expect(createOrderPayloadSchema.safeParse(orden).success).toBe(false);
+  });
+
+  it('tampoco se acepta con los pagos completos: eso es una venta, no una cuenta', () => {
+    const orden = { ...ordenValida(), abierta: true };
+
+    expect(createOrderPayloadSchema.safeParse(orden).success).toBe(false);
+  });
+
+  it('sin la bandera, una orden sin pagos sigue siendo invalida', () => {
+    // La bandera se PIDE. Omitirla tiene que dejar el invariante como estaba,
+    // porque es la unica forma de distinguir una cuenta de un bug.
+    const orden = { ...ordenValida(), payments: [] };
+
+    expect(createOrderPayloadSchema.safeParse(orden).success).toBe(false);
+  });
+
+  it('con la bandera en false se comporta como una venta normal', () => {
+    expect(
+      createOrderPayloadSchema.safeParse({ ...ordenValida(), abierta: false }).success
+    ).toBe(true);
+    expect(
+      createOrderPayloadSchema.safeParse({ ...ordenValida(), abierta: false, payments: [] })
+        .success
+    ).toBe(false);
+  });
+});
+
+describe('el payload de settle_order', () => {
+  it('acepta el id y los pagos', () => {
+    const leido = settleOrderPayloadSchema.safeParse({
+      id: ID.orden,
+      payments: [{ id: ID.pago, method: 'cash', amount: 8000 }]
+    });
+
+    expect(leido.success).toBe(true);
+  });
+
+  it('rechaza un cobro sin pagos', () => {
+    expect(
+      settleOrderPayloadSchema.safeParse({ id: ID.orden, payments: [] }).success
+    ).toBe(false);
+  });
+
+  it('no deja colar el total: quien dice cuanto vale la orden es la fila, no el cobro', () => {
+    const leido = settleOrderPayloadSchema.safeParse({
+      id: ID.orden,
+      total: 1,
+      payments: [{ id: ID.pago, method: 'cash', amount: 8000 }]
+    });
+
+    expect(leido.success).toBe(true);
+    expect(leido.success && 'total' in leido.data).toBe(false);
   });
 });

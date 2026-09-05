@@ -1,5 +1,6 @@
 import { Panel } from '@agk/ui-glass';
 import {
+  cuentaAbiertaSchema,
   empleadoSchema,
   movimientoDeCajaSchema,
   nombreDelEmpleado,
@@ -40,6 +41,9 @@ export function LaCaja({ dia }: LaCajaProps) {
   const cerrados = useConsulta('turnosCerrados', turnoDeCajaSchema);
   const empleados = useConsulta('empleados', empleadoSchema);
   const huerfanas = useConsulta('huerfanasDelDia', UN_NUMERO, [dia]);
+  /* Las cuentas abiertas, para avisar antes de cerrar: despues del cierre esa
+     plata ya no tiene por donde entrar (README 5.6). */
+  const cuentas = useConsulta('cuentasAbiertas', cuentaAbiertaSchema);
 
   if (turnos.estado === 'cargando') {
     return (
@@ -69,6 +73,10 @@ export function LaCaja({ dia }: LaCajaProps) {
    * la caja. Lo que NO se hace es inventar un número.
    */
   const sinTurno = huerfanas.estado === 'listo' ? (huerfanas.filas[0] ?? 0) : 0;
+  /* Lo mismo que arriba: si la consulta no cargo se avisa de nada en vez de
+     inventar una deuda. */
+  const deuda =
+    cuentas.estado === 'listo' ? cuentas.filas.reduce((suma, c) => suma + c.falta, 0) : 0;
 
   const turno = turnos.filas[0] ?? null;
 
@@ -80,6 +88,7 @@ export function LaCaja({ dia }: LaCajaProps) {
         movimientos={[]}
         cerrados={losCerrados}
         huerfanas={sinTurno}
+        deudaSinCobrar={deuda}
         quien={quien}
         alAbrir={abrir}
         alMover={mover}
@@ -94,6 +103,7 @@ export function LaCaja({ dia }: LaCajaProps) {
       dia={dia}
       cerrados={losCerrados}
       huerfanas={sinTurno}
+      deudaSinCobrar={deuda}
       quien={quien}
     />
   );
@@ -104,12 +114,14 @@ function ConElTurnoAbierto({
   dia,
   cerrados,
   huerfanas,
+  deudaSinCobrar,
   quien
 }: {
   turno: TurnoDeCaja;
   dia: string;
   cerrados: readonly TurnoDeCaja[];
   huerfanas: number;
+  deudaSinCobrar: number;
   quien: (id: string) => string;
 }) {
   const movimientos = useConsulta('movimientosDelTurno', movimientoDeCajaSchema, [turno.id]);
@@ -129,6 +141,7 @@ function ConElTurnoAbierto({
       movimientos={movimientos.estado === 'listo' ? movimientos.filas : []}
       cerrados={cerrados}
       huerfanas={huerfanas}
+      deudaSinCobrar={deudaSinCobrar}
       quien={quien}
       alAbrir={abrir}
       alMover={mover}

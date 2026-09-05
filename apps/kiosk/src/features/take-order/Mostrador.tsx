@@ -41,12 +41,12 @@ import type {
   Carrito,
   DescuentoAAplicar,
   PagoDelCobro,
-  ResultadoDelCobro,
   VarianteElegida
 } from './carrito.js';
 import { Cobrada } from './Cobrada.js';
 import { IconoLapiz } from './iconos.js';
-import { PagoDeLaOrden } from './PagoDeLaOrden.js';
+import { PagoDeLaOrden } from '../../shared/ui/index.js';
+import type { ResultadoDelCobro } from '../../shared/ui/index.js';
 import { Descuento } from './Descuento.js';
 import { EleccionDeVariantes } from './EleccionDeVariantes.js';
 
@@ -100,6 +100,15 @@ export interface MostradorProps {
     ordenId: string,
     pagos: PagoDelCobro[]
   ) => Promise<ResultadoDelCobro>;
+  /**
+   * ABRE LA CUENTA: escribe la orden SIN pagos, para cobrarla cuando el
+   * cliente se vaya. Ausente = este mostrador no ofrece cuentas.
+   *
+   * Lleva el mismo `ordenId` que `alCobrar` y por la misma razón: es la clave
+   * de idempotencia (README 5.17), y abrir la cuenta dos veces por un toque
+   * repetido dejaría dos comandas de lo mismo en la cocina.
+   */
+  alAbrirCuenta?: (carrito: Carrito, ordenId: string) => Promise<ResultadoDelCobro>;
 }
 
 export function Mostrador({
@@ -109,7 +118,8 @@ export function Mostrador({
   variantes,
   promociones = [],
   ahora = () => new Date(),
-  alCobrar
+  alCobrar,
+  alAbrirCuenta
 }: MostradorProps) {
   const [carrito, ponerCarrito] = useState<Carrito>(carritoVacio());
   const [categoriaActiva, setCategoriaActiva] = useState<string | null>(null);
@@ -619,6 +629,41 @@ export function Mostrador({
                 }
                 return r;
               }}
+              /*
+               * SIN NOMBRE NO HAY CUENTA, y es la única regla que esta función
+               * agrega al mostrador.
+               *
+               * Una cuenta abierta es plata que hay que ir a cobrar dentro de
+               * un rato, y para eso hay que poder decirle a alguien de quién
+               * es. "K1-042" no sirve: el papel se queda en la mesa. Cobrar sí
+               * se puede sin nombre —el cliente está enfrente— y por eso la
+               * regla es de la cuenta y no de la orden.
+               */
+              {...(alAbrirCuenta === undefined
+                ? {}
+                : {
+                    motivoSinCuenta:
+                      clienteDeLaOrden(carrito) === undefined
+                        ? 'Escribí el nombre del cliente para poder abrirle una cuenta.'
+                        : '',
+                    alAbrirCuenta: async () => {
+                      const id = idDelCobro ?? uuidV7();
+                      if (idDelCobro === null) setIdDelCobro(id);
+
+                      const cliente = clienteDeLaOrden(carrito);
+                      const r = await alAbrirCuenta(carrito, id);
+                      if (r.ok) {
+                        /* La misma pantalla de siempre, con vuelto cero: no
+                           entró plata. Lo que importa acá es el número, que es
+                           con lo que se va a buscar la cuenta después. */
+                        setCobrada({ numero: r.numero, cliente, vuelto: 0 });
+                        setCarrito(carritoVacio());
+                        setIdDelCobro(null);
+                        setNombrando(false);
+                      }
+                      return r;
+                    }
+                  })}
             />
           </div>
         </Panel>

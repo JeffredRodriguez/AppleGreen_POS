@@ -1,11 +1,21 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Boton, Campo, Cifra, Estado, Panel } from '@agk/ui-glass';
-import { formatearColones } from '@agk/core';
-import type { Colones, PaymentMethod } from '@agk/core';
-import { repartirElCobro } from './carrito.js';
-import type { PagoDelCobro, ParteDelCobro, ResultadoDelCobro } from './carrito.js';
-import { IconoEfectivo, IconoMixto, IconoSinpe, IconoTarjeta } from './iconos.js';
+import { formatearColones, repartirElCobro } from '@agk/core';
+import type { Colones, PagoDelCobro, ParteDelCobro, PaymentMethod } from '@agk/core';
+import { IconoEfectivo, IconoMixto, IconoSinpe, IconoTarjeta } from './iconosDePago.js';
+// La hoja del componente la trae el componente. Ver el comentario de main.tsx.
+import './pago.css';
+
+/**
+ * EL RESULTADO DE COBRAR, como lo cuenta la pantalla.
+ *
+ * No es dinero: es lo que una vista hace con un `ok` o con un motivo para
+ * mostrar. Por eso vive aca y no en `@agk/core` con la aritmetica.
+ */
+export type ResultadoDelCobro =
+  | { ok: true; numero?: string }
+  | { ok: false; motivo: string };
 
 /**
  * COBRAR, ADENTRO DE LA ORDEN.
@@ -38,7 +48,7 @@ import { IconoEfectivo, IconoMixto, IconoSinpe, IconoTarjeta } from './iconos.js
  * y el arqueo de la noche mostraría una diferencia que nadie puede explicar.
  * Por eso "Cobrar" se enciende en cero exacto y no "cuando está cerca".
  *
- * La aritmética entera vive en `repartirElCobro` (carrito.ts) y se prueba sin
+ * La aritmética entera vive en `repartirElCobro` (@agk/core) y se prueba sin
  * React: un error ahí no se ve como un error, se ve como un cobro equivocado.
  */
 
@@ -76,9 +86,29 @@ export interface PagoDeLaOrdenProps {
    * que ser el mismo en cada reintento del mismo cobro (README 5.17).
    */
   alCobrar: (pagos: PagoDelCobro[], vueltoTotal: Colones) => Promise<ResultadoDelCobro>;
+  /**
+   * ABRIR LA CUENTA EN VEZ DE COBRARLA: la orden se manda a la cocina y la
+   * plata entra cuando el cliente se va. Ausente = esta pantalla no ofrece
+   * cuentas (cobrar una que YA está abierta, por ejemplo).
+   */
+  alAbrirCuenta?: () => Promise<ResultadoDelCobro>;
+  /**
+   * POR QUE NO SE PUEDE ABRIR TODAVIA. Vacío significa que sí se puede.
+   *
+   * Es un texto y no un booleano porque un botón apagado sin motivo es un
+   * botón roto: quien lo mira no tiene forma de saber que le falta escribir el
+   * nombre, y lo que hace es tocarlo otra vez.
+   */
+  motivoSinCuenta?: string;
 }
 
-export function PagoDeLaOrden({ total, habilitado, alCobrar }: PagoDeLaOrdenProps) {
+export function PagoDeLaOrden({
+  total,
+  habilitado,
+  alCobrar,
+  alAbrirCuenta,
+  motivoSinCuenta = ''
+}: PagoDeLaOrdenProps) {
   /**
    * LOS METODOS ELEGIDOS, EN EL ORDEN EN QUE SE DIBUJAN.
    *
@@ -333,6 +363,47 @@ export function PagoDeLaOrden({ total, habilitado, alCobrar }: PagoDeLaOrdenProp
       >
         {ocupado ? 'Cobrando…' : 'Cobrar'}
       </Boton>
+
+      {/*
+       * ABRIR LA CUENTA: la otra salida de esta orden.
+       *
+       * ──────────────────────────────────────────────────────────────────────
+       * DEBAJO DE COBRAR Y EN FANTASMA, no al lado y en igualdad.
+       *
+       * De cien órdenes del día, noventa y pico se cobran y punto. Dos botones
+       * del mismo peso obligarían a ELEGIR cien veces por día entre uno que se
+       * usa siempre y otro que casi nunca — y el precio de equivocarse no es
+       * simétrico: abrir una cuenta sin querer manda a la cocina una orden que
+       * nadie pagó, y eso solo se descubre al cerrar la caja.
+       * ──────────────────────────────────────────────────────────────────────
+       *
+       * Con el carrito vacío no se dibuja, igual que el resto: no hay orden
+       * que abrir.
+       */}
+      {alAbrirCuenta === undefined || !habilitado ? null : (
+        <>
+          <Boton
+            variante="fantasma"
+            ancho="completo"
+            disabled={ocupado || motivoSinCuenta !== ''}
+            onClick={() => {
+              setOcupado(true);
+              setError('');
+              void alAbrirCuenta().then((r) => {
+                setOcupado(false);
+                if (!r.ok) setError(r.motivo);
+              });
+            }}
+          >
+            Abrir cuenta
+          </Boton>
+          {/* EL MOTIVO, PEGADO AL BOTON QUE NO SE PUEDE TOCAR. Sin esto, "sin
+              nombre no hay cuenta" es una regla que solo conoce el código. */}
+          {motivoSinCuenta === '' ? null : (
+            <p className="pago-nota">{motivoSinCuenta}</p>
+          )}
+        </>
+      )}
 
       {eligiendo ? (
         <ElegirLosMetodos

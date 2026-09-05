@@ -66,15 +66,30 @@ export const pagoNuevoSchema = z.object({
   referenceNumber: z.string().optional()
 });
 
-export const nuevaOrdenSchema = z.object({
-  /** UUID v7 del cliente: ES la clave de idempotencia (README 5.17). */
-  id: idSchema,
-  orderType: orderTypeSchema,
-  customerName: z.string().optional(),
-  items: z.array(lineaNuevaSchema).min(1, 'una orden sin líneas no es una orden'),
-  discounts: z.array(descuentoNuevoSchema),
-  payments: z.array(pagoNuevoSchema).min(1, 'una orden se cobra al crearse')
-});
+export const nuevaOrdenSchema = z
+  .object({
+    /** UUID v7 del cliente: ES la clave de idempotencia (README 5.17). */
+    id: idSchema,
+    orderType: orderTypeSchema,
+    customerName: z.string().optional(),
+    /**
+     * SE ABRE UNA CUENTA: la orden entra al tablero y la plata llega despues.
+     *
+     * El mostrador la pide con un boton aparte, y por eso es una bandera y no
+     * algo que se deduzca de que los pagos vengan vacios. Quien la manda esta
+     * DICIENDO que el cliente se va a sentar a comer y a pagar al final; una
+     * lista de pagos vacia por un bug esta diciendo otra cosa muy distinta, y
+     * las dos tienen que poder distinguirse.
+     */
+    abierta: z.boolean().optional(),
+    items: z.array(lineaNuevaSchema).min(1, 'una orden sin líneas no es una orden'),
+    discounts: z.array(descuentoNuevoSchema),
+    payments: z.array(pagoNuevoSchema)
+  })
+  .refine((o) => (o.abierta === true ? o.payments.length === 0 : o.payments.length > 0), {
+    message: 'una orden se cobra al crearse, y una cuenta abierta nace sin pagos',
+    path: ['payments']
+  });
 
 export type NuevaOrden = z.infer<typeof nuevaOrdenSchema>;
 export type LineaNueva = z.infer<typeof lineaNuevaSchema>;

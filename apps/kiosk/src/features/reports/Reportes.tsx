@@ -84,7 +84,8 @@ export function Reportes({
     ordenes: 0,
     anuladas: 0,
     total: 0,
-    descuentos: 0
+    descuentos: 0,
+    cuentas: 0
   }));
   const unSoloDia = rango.desde === rango.hasta;
 
@@ -117,6 +118,17 @@ export function Reportes({
                 que deja de mirarse, y este es de los que hay que mirar. */}
             {resumen.anuladas === 0 ? null : (
               <Tarjeta que="Anuladas" cuanto={String(resumen.anuladas)} aviso />
+            )}
+            {/* LO VENDIDO QUE TODAVIA NO ENTRÓ. Sin este renglón, "Se vendió"
+                y lo cobrado de al lado no dan igual y la diferencia se lee
+                como plata faltante. Igual que las anuladas, solo aparece si
+                la hay. */}
+            {resumen.cuentas === 0 ? null : (
+              <Tarjeta
+                que="En cuentas sin cobrar"
+                cuanto={formatearColones(resumen.cuentas)}
+                aviso
+              />
             )}
           </div>
 

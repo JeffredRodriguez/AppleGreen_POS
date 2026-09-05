@@ -26,7 +26,7 @@ import {
   ListaDePromociones
 } from '../src/features/products';
 import { Mostrador } from '../src/features/take-order';
-import { TableroDeOrdenes } from '../src/features/orders';
+import { LasCuentas, TableroDeOrdenes } from '../src/features/orders';
 import { Caja } from '../src/features/cash';
 import { Reportes } from '../src/features/reports';
 import { Tablero } from '../src/features/dashboard';
@@ -299,16 +299,20 @@ const PROMOS_DEL_MOTOR = [
 ];
 
 /* UN REPORTE DE SIETE DIAS, con lo unico que vale la pena mirar: un dia sin
-   ventas en el medio —el renglon que no puede faltar— y un efectivo que NO
-   cuadra con el arqueo, que es el estado que la pantalla existe para mostrar. */
+   ventas en el medio —el renglon que no puede faltar—, un efectivo que NO
+   cuadra con el arqueo, y el ultimo dia con una cuenta todavia sin cobrar.
+
+   Esa cuenta esta puesta a proposito: es el dia en que "lo vendido" y "lo
+   cobrado" NO dan igual, y el unico en que se puede ver si la pantalla lo
+   explica o si deja al dueño creyendo que le falta plata. */
 const DIAS_DEL_REPORTE = [
-  { dia: '2026-08-27', ordenes: 22, anuladas: 0, total: 148300, descuentos: 4500 },
-  { dia: '2026-08-28', ordenes: 31, anuladas: 2, total: 201700, descuentos: 9800 },
-  { dia: '2026-08-29', ordenes: 18, anuladas: 0, total: 96400, descuentos: 0 },
+  { dia: '2026-08-27', ordenes: 22, anuladas: 0, total: 148300, descuentos: 4500, cuentas: 0 },
+  { dia: '2026-08-28', ordenes: 31, anuladas: 2, total: 201700, descuentos: 9800, cuentas: 0 },
+  { dia: '2026-08-29', ordenes: 18, anuladas: 0, total: 96400, descuentos: 0, cuentas: 0 },
   /* El domingo cerrado: tiene que aparecer igual. */
-  { dia: '2026-08-31', ordenes: 14, anuladas: 1, total: 88900, descuentos: 1500 },
-  { dia: '2026-09-01', ordenes: 27, anuladas: 0, total: 176200, descuentos: 6200 },
-  { dia: '2026-09-02', ordenes: 9, anuladas: 0, total: 51800, descuentos: 0 }
+  { dia: '2026-08-31', ordenes: 14, anuladas: 1, total: 88900, descuentos: 1500, cuentas: 0 },
+  { dia: '2026-09-01', ordenes: 27, anuladas: 0, total: 176200, descuentos: 6200, cuentas: 0 },
+  { dia: '2026-09-02', ordenes: 9, anuladas: 0, total: 51800, descuentos: 0, cuentas: 8400 }
 ];
 
 const PAGOS_DEL_REPORTE = [
@@ -357,6 +361,34 @@ const EMPLEADOS_DE_MUESTRA = [
 const AHORA_DEL_BANCO = Date.parse('2026-09-02T18:00:00.000Z');
 const haceMinutos = (m: number): string =>
   new Date(AHORA_DEL_BANCO - m * 60_000).toISOString();
+
+/* DOS CUENTAS ABIERTAS: una con nombre y una sin él.
+
+   La segunda existe para mirar el caso feo — una cuenta que nadie sabe de
+   quién es —, que es el que el mostrador impide al abrirla pero que puede
+   bajar de otra PC o de una version vieja. */
+const CUENTAS_DE_MUESTRA = [
+  {
+    id: '01930000-cccc-7000-8000-000000000001',
+    numero: 'K1-038',
+    tipo: 'dine_in' as const,
+    cliente: 'Don Beto',
+    total: 8400,
+    pagado: 0,
+    falta: 8400,
+    creadaEn: '2026-09-02T18:05:00.000Z'
+  },
+  {
+    id: '01930000-cccc-7000-8000-000000000002',
+    numero: 'K1-041',
+    tipo: 'pickup' as const,
+    cliente: null,
+    total: 3200,
+    pagado: 0,
+    falta: 3200,
+    creadaEn: '2026-09-02T18:40:00.000Z'
+  }
+];
 
 const ORDENES_DE_MUESTRA = [
   {
@@ -583,6 +615,10 @@ export function Banco() {
                  mirar la pantalla de despues de cobrar por su camino real, en
                  vez de dibujarla suelta con datos inventados. */
               alCobrar={() => Promise.resolve({ ok: true, numero: 'K1-042' })}
+              /* Y TAMBIEN ABRE CUENTAS. Sin esto el boton no se dibuja —es
+                 opcional a proposito— y el banco no mostraria la mitad de las
+                 salidas que tiene una orden. */
+              alAbrirCuenta={() => Promise.resolve({ ok: true, numero: 'K1-043' })}
             />
           ) : vista === 'dashboard' ? (
             <Tablero
@@ -629,6 +665,9 @@ export function Banco() {
               movimientos={cajaAbierta ? MOVIMIENTOS_DE_MUESTRA : []}
               cerrados={CIERRES_DE_MUESTRA}
               huerfanas={2}
+              /* Las mismas dos cuentas del tablero de órdenes: el aviso de
+                 antes de cerrar es el estado que hay que poder mirar. */
+              deudaSinCobrar={CUENTAS_DE_MUESTRA.reduce((s, c) => s + c.falta, 0)}
               quien={QUIEN_DE_MUESTRA}
               alAbrir={() => {
                 setCajaAbierta(true);
@@ -641,13 +680,22 @@ export function Banco() {
               }}
             />
           ) : vista === 'orders' ? (
-            <TableroDeOrdenes
-              ordenes={ORDENES_DE_MUESTRA}
-              ahora={AHORA_DEL_BANCO}
-              alAvanzar={() => undefined}
-              alAnular={() => undefined}
-              alReimprimir={() => undefined}
-            />
+            <>
+              {/* LAS CUENTAS ABIERTAS, arriba del tablero y solo cuando hay.
+                  Es el estado que hay que poder mirar: plata que anda afuera,
+                  una con nombre y una sin él. */}
+              <LasCuentas
+                cuentas={CUENTAS_DE_MUESTRA}
+                alCobrar={() => Promise.resolve({ ok: true })}
+              />
+              <TableroDeOrdenes
+                ordenes={ORDENES_DE_MUESTRA}
+                ahora={AHORA_DEL_BANCO}
+                alAvanzar={() => undefined}
+                alAnular={() => undefined}
+                alReimprimir={() => undefined}
+              />
+            </>
           ) : vista === 'products' && editando === 'producto' ? (
             <EditorDeProducto
               producto={PRODUCTOS_DE_MUESTRA[0] as never}

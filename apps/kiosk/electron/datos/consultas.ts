@@ -45,6 +45,7 @@ import {
   filaDeEmpleadoVendedorSchema,
   filaDeGrupoSchema,
   filaDeMovimientoSchema,
+  filaDeCuentaAbiertaSchema,
   filaDeOrdenSchema,
   filaDePagoSchema,
   filaDeProductoSchema,
@@ -189,6 +190,34 @@ export const CONSULTAS = {
   },
 
   /*
+   * LAS CUENTAS ABIERTAS: las ordenes a las que todavia les falta plata.
+   *
+   * SIN FILTRO DE DIA, y es la unica consulta de ordenes que no lo lleva. El
+   * tablero mira el dia de negocio porque una orden de ayer ya no se prepara;
+   * una cuenta de ayer SI se cobra —el cliente vuelve— y esconderla al cambiar
+   * el dia seria perder la plata de vista justo cuando hay que ir a buscarla.
+   *
+   * Las anuladas quedan fuera: una orden anulada no se cobra (README 5.12), y
+   * como nunca tuvo pagos entraria en esta lista para siempre.
+   *
+   * `having` y no `where`: la condicion es sobre la SUMA, que no existe hasta
+   * despues de agrupar.
+   *
+   * Lo mas VIEJO primero, al reves que el tablero: acá lo que urge es la
+   * cuenta que lleva mas rato sin cobrarse.
+   */
+  cuentasAbiertas: {
+    sql:
+      'SELECT o.id, o.device_id, o.seq, o.order_type, o.customer_name, o.total, ' +
+      'o.created_at, coalesce(sum(p.amount), 0) AS pagado ' +
+      'FROM orders o LEFT JOIN order_payments p ON p.order_id = o.id ' +
+      "WHERE o.status <> 'cancelled' " +
+      'GROUP BY o.id HAVING coalesce(sum(p.amount), 0) < o.total ' +
+      'ORDER BY o.created_at',
+    fila: filaDeCuentaAbiertaSchema
+  },
+
+  /*
    * QUE LLEVABA UNA ORDEN. El `ticket_document` ya trae los nombres y los
    * montos como se vendieron, asi que no hace falta ninguna union con el
    * catalogo — que ademas daria los nombres de HOY (README 5.7).
@@ -224,6 +253,14 @@ export const CONSULTAS = {
    * `total` ni en `ordenes`. Pero saber CUANTAS hubo es justo lo que el dueño
    * necesita para preguntarse por que: un dia con seis anulaciones no se ve en
    * ningun otro numero de la pantalla.
+   *
+   * Y LO MISMO CON LAS CUENTAS SIN COBRAR, por una razon todavia mas fea.
+   *
+   * `total` suma lo VENDIDO y `pagosPorMetodo` suma lo COBRADO. Mientras toda
+   * orden nacia pagada los dos daban igual; con las cuentas abiertas dejan de
+   * dar igual, y la diferencia se lee exactamente igual que plata faltante. La
+   * columna `cuentas` es lo que hace que el reporte explique su propia resta
+   * en vez de dejarsela a alguien que se acuerde.
    */
   ventasPorDia: {
     sql:
@@ -232,7 +269,13 @@ export const CONSULTAS = {
       "sum(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS anuladas, " +
       "coalesce(sum(CASE WHEN status = 'cancelled' THEN 0 ELSE total END), 0) AS total, " +
       "coalesce(sum(CASE WHEN status = 'cancelled' THEN 0 ELSE discount_total END), 0) " +
-      'AS descuentos ' +
+      'AS descuentos, ' +
+      // Lo que le falta a cada orden para estar saldada. Es `esta_saldada()`
+      // del servidor dicho en SQLite: los pagos contra el total, sin columna
+      // que se pueda quedar vieja.
+      "coalesce(sum(CASE WHEN status = 'cancelled' THEN 0 ELSE " +
+      'total - coalesce((SELECT sum(amount) FROM order_payments ' +
+      'WHERE order_id = orders.id), 0) END), 0) AS cuentas ' +
       'FROM orders WHERE business_day BETWEEN ? AND ? ' +
       'GROUP BY business_day ORDER BY business_day',
     fila: filaDeDiaSchema,

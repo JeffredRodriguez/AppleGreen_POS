@@ -50,6 +50,7 @@ import {
   promocionSchema,
   nuevaOrdenSchema,
   numeroVisible,
+  pagoNuevoSchema,
   productoSchema,
   sumaDelDesglose,
   uuidV7,
@@ -62,6 +63,7 @@ import type {
   Promocion,
   GrupoDeVariantes,
   NuevaOrden,
+  PagoNuevo,
   PaperWidth,
   Producto,
   TicketDocument,
@@ -111,6 +113,19 @@ export const escrituraSchema = z.discriminatedUnion('nombre', [
   z.object({ nombre: z.literal('guardarVariante'), variante: varianteSchema }),
   z.object({ nombre: z.literal('eliminarVariante'), id: idSchema }),
   z.object({ nombre: z.literal('crearOrden'), orden: nuevaOrdenSchema }),
+
+  /**
+   * COBRAR UNA CUENTA QUE YA ESTABA ABIERTA.
+   *
+   * Solo el id y los pagos. NADA de la orden viaja de nuevo: el total, las
+   * lineas y el cliente ya estan escritos, y una puerta que los aceptara seria
+   * una puerta para reescribir una venta cobrada.
+   */
+  z.object({
+    nombre: z.literal('cobrarCuenta'),
+    id: idSchema,
+    pagos: z.array(pagoNuevoSchema).min(1, 'un cobro sin pagos no cobra nada')
+  }),
   z.object({
     nombre: z.literal('cambiarEstado'),
     id: idSchema,
@@ -382,6 +397,8 @@ export async function aplicar(
         return { ok: false, motivo: 'No se pudo saber quién está cobrando.' };
       }
       return crearOrden(db, escritura.orden, contexto);
+    case 'cobrarCuenta':
+      return cobrarCuenta(db, { id: escritura.id, pagos: escritura.pagos });
     case 'cambiarEstado':
       if (contexto === undefined) {
         return { ok: false, motivo: 'No se pudo saber quién está en la caja.' };
@@ -734,6 +751,11 @@ async function crearOrden(
       orderType: nueva.orderType,
       status: 'pending' as const,
       ...(nueva.customerName === undefined ? {} : { customerName: nueva.customerName }),
+      /* LA BANDERA VIAJA, no se deduce de que `payments` venga vacio. El
+         payload que sube tiene que DECIR que esto es una cuenta; si el RPC
+         tuviera que adivinarlo, un bug que dejara los pagos en cero se subiria
+         como cuenta legitima. Ver la migracion `las_cuentas_abiertas`. */
+      ...(nueva.abierta === true ? { abierta: true as const } : {}),
 
       subtotal: nueva.items.reduce((suma, i) => suma + precioDeLinea(i), 0),
       discountTotal: nueva.discounts.reduce((suma, d) => suma + d.amount, 0),
@@ -812,6 +834,94 @@ async function crearOrden(
     };
   });
 }
+
+/* ==========================================================================
+   COBRAR UNA CUENTA ABIERTA.
+
+   El espejo local de `settle_order`. Las MISMAS cuatro comprobaciones que hace
+   el servidor, corriendo antes de escribir nada — y no por desconfianza del
+   servidor sino por DONDE APARECE EL ERROR. Una cuenta que el servidor va a
+   rechazar se encolaria igual, se reintentaria para siempre y terminaria en el
+   buzon; aca el "no" sale en el mostrador, con el cliente todavia enfrente.
+
+   Lo unico que se escribe son filas de `order_payments`. La orden no se toca:
+   ni su total, ni su estado, ni su ticket. Que quede saldada no es una columna
+   que alguien prenda, es la consecuencia de que sus pagos ya sumen el total
+   —la misma definicion que `esta_saldada()` del lado del servidor.
+   ========================================================================== */
+
+async function cobrarCuenta(
+  db: BaseEscribible,
+  cuenta: { id: string; pagos: PagoNuevo[] }
+): Promise<ResultadoEscritura> {
+  return db.writeTransaction(async (tx) => {
+    const filas = await tx.getAll<{ total: number; status: string; shift_id: string | null }>(
+      'SELECT total, status, shift_id FROM orders WHERE id = ?',
+      [cuenta.id]
+    );
+    const orden = filas[0];
+    if (orden === undefined) {
+      return { ok: false as const, motivo: 'Esa cuenta ya no está.' };
+    }
+    if (orden.status === 'cancelled') {
+      return { ok: false as const, motivo: 'Esa orden está anulada: no se cobra.' };
+    }
+
+    /* EL TURNO CERRADO. Es la regla de `add_cash_movement` y la de
+       `settle_order`: el arqueo que el dueño ya leyo no cambia de numero
+       (README 5.6). La consecuencia es una regla de mostrador sana — las
+       cuentas se cierran ANTES que la caja. */
+    if (orden.shift_id !== null) {
+      const turno = await tx.getAll<{ closed_at: string | null }>(
+        'SELECT closed_at FROM cash_shifts WHERE id = ?',
+        [orden.shift_id]
+      );
+      if (turno[0]?.closed_at != null) {
+        return {
+          ok: false as const,
+          motivo: 'Esa cuenta es de un turno ya cerrado. Su arqueo no se retoca.'
+        };
+      }
+    }
+
+    const yaPago = await tx.getAll<{ suma: number | null }>(
+      'SELECT sum(amount) AS suma FROM order_payments WHERE order_id = ?',
+      [cuenta.id]
+    );
+    const puesto = yaPago[0]?.suma ?? 0;
+
+    /* IDEMPOTENCIA (README 5.17). Un reintento —la pantalla se recargo, se
+       toco dos veces— no puede cobrar dos veces. Si la cuenta ya esta saldada
+       se responde que si, sin escribir: es el mismo trato que le da el
+       servidor a `alreadyExisted`. */
+    if (puesto >= orden.total) {
+      return { ok: true as const, id: cuenta.id };
+    }
+
+    const nuevos = cuenta.pagos.reduce((suma, p) => suma + p.amount, 0);
+
+    /* EXACTO, y no ">=". El vuelto no es un pago: lo que entra a
+       `order_payments` es lo APLICADO, no lo que el cliente puso en el
+       mostrador (README 5.15). Quien reparte entregado y aplicado es
+       `repartirElCobro`, del lado de la vista. */
+    if (puesto + nuevos !== orden.total) {
+      return {
+        ok: false as const,
+        motivo: `La cuenta quedaría en ₡${puesto + nuevos} y su total es ₡${orden.total}.`
+      };
+    }
+
+    for (const pago of cuenta.pagos) {
+      await tx.execute(
+        'INSERT INTO order_payments (id, order_id, method, amount, reference_number) VALUES (?, ?, ?, ?, ?)',
+        [pago.id, cuenta.id, pago.method, pago.amount, pago.referenceNumber ?? null]
+      );
+    }
+
+    return { ok: true as const, id: cuenta.id };
+  });
+}
+
 
 /** `qty x (precio + variantes)`, con el mismo piso en cero que `@agk/core`. */
 function precioDeLinea(i: NuevaOrden['items'][number]): number {

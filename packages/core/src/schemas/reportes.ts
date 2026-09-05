@@ -30,6 +30,24 @@ export interface DiaDelReporte {
   anuladas: number;
   total: number;
   descuentos: number;
+  /**
+   * LO QUE SE VENDIO PERO TODAVIA NO SE COBRO: las cuentas abiertas del dia.
+   *
+   * Sin este numero el reporte MIENTE por omision, y de la peor forma: `total`
+   * suma lo que se vendio y `pagosPorMetodo` suma lo que entro al cajon, asi
+   * que una cuenta sin pagar abre una diferencia entre los dos que se lee
+   * exactamente igual que plata faltante. El dueño no tiene como distinguir
+   * "don Beto no ha pagado todavia" de "alguien se llevo ocho mil colones".
+   *
+   * Con esta columna los dos numeros vuelven a cerrar solos:
+   *
+   *     total - cuentas  ==  lo cobrado de ordenes no anuladas
+   *
+   * Es la misma razon por la que `pagosPorMetodo` trae `anulado` aparte: un
+   * reporte que no explica su propia diferencia obliga a alguien a explicarla
+   * de memoria, y eso no escala a un mes.
+   */
+  cuentas: number;
 }
 
 /*
@@ -46,7 +64,8 @@ export const filaDeDiaSchema: z.ZodType<DiaDelReporte, DiaDelReporte> = z.object
   ordenes: z.number().int(),
   anuladas: z.number().int(),
   total: z.number().int(),
-  descuentos: z.number().int()
+  descuentos: z.number().int(),
+  cuentas: z.number().int()
 });
 
 export interface PagoDelReporte {
@@ -126,6 +145,8 @@ export interface ResumenDelReporte {
   anuladas: number;
   total: number;
   descuentos: number;
+  /** Lo vendido que todavia no se cobro. Ver `DiaDelReporte.cuentas`. */
+  cuentas: number;
   /** Lo que salio en promedio cada orden. Cero ordenes es cero, no NaN. */
   promedio: number;
 }
@@ -145,6 +166,7 @@ export function resumirElReporte(dias: readonly DiaDelReporte[]): ResumenDelRepo
     anuladas: dias.reduce((s, d) => s + d.anuladas, 0),
     total,
     descuentos: dias.reduce((s, d) => s + d.descuentos, 0),
+    cuentas: dias.reduce((s, d) => s + d.cuentas, 0),
     promedio: ordenes === 0 ? 0 : Math.round(total / ordenes)
   };
 }

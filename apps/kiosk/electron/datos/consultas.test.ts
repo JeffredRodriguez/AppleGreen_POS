@@ -11,6 +11,7 @@ import {
   filaDeProductoVendidoSchema,
   grupoDeVariantesSchema,
   movimientoDeCajaSchema,
+  cuentaAbiertaSchema,
   ordenDelTableroSchema,
   productoSchema,
   promocionDelMotorSchema,
@@ -350,7 +351,7 @@ describe('los reportes', () => {
 
   it('una fila de venta por dia llega como dominio', () => {
     const [dia] = leerFilas(CONSULTAS.ventasPorDia, [
-      { dia: '2026-09-02', ordenes: 9, anuladas: 1, total: 51800, descuentos: 1500 }
+      { dia: '2026-09-02', ordenes: 9, anuladas: 1, total: 51800, descuentos: 1500, cuentas: 0 }
     ]) as { dia: string; ordenes: number; total: number }[];
 
     expect(dia?.dia).toBe('2026-09-02');
@@ -441,6 +442,20 @@ describe('lo que sale del main entra en el schema del renderer', () => {
       delRenderer: ordenDelTableroSchema
     },
     {
+      consulta: 'cuentasAbiertas',
+      cruda: {
+        id: UUID,
+        device_id: 'K1',
+        seq: 42,
+        order_type: 'dine_in',
+        customer_name: 'Don Beto',
+        total: 4950,
+        pagado: 0,
+        created_at: '2026-09-02T18:30:00.000Z'
+      },
+      delRenderer: cuentaAbiertaSchema
+    },
+    {
       consulta: 'ticketDeLaOrden',
       cruda: { id: UUID, ticket_document: '{}' },
       delRenderer: ticketGuardadoSchema
@@ -522,7 +537,14 @@ describe('lo que sale del main entra en el schema del renderer', () => {
     },
     {
       consulta: 'ventasPorDia',
-      cruda: { dia: '2026-09-02', ordenes: 9, anuladas: 1, total: 51800, descuentos: 1500 },
+      cruda: {
+        dia: '2026-09-02',
+        ordenes: 9,
+        anuladas: 1,
+        total: 51800,
+        descuentos: 1500,
+        cuentas: 8400
+      },
       delRenderer: filaDeDiaSchema
     },
     {

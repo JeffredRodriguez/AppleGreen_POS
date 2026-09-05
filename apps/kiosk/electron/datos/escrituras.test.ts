@@ -1517,3 +1517,235 @@ describe('desactivar', () => {
     expect(update?.params).toEqual([1, OTRO]);
   });
 });
+
+/* ==========================================================================
+   LAS CUENTAS ABIERTAS.
+
+   Abrir una cuenta y cobrarla despues. Lo que se prueba aca son las negativas
+   de `cobrarCuenta`, y son las que importan: cada una es plata que se
+   escribiria mal si faltara, y ninguna se ve mirando la pantalla.
+   ========================================================================== */
+
+const CUENTA = '01930000-9999-7000-8000-000000000001';
+const PAGO_2 = '01930000-9999-7000-8000-000000000002';
+const TURNO_CUENTA = '01930000-9999-7000-8000-000000000003';
+
+/** La respuesta de `SELECT total, status, shift_id FROM orders WHERE id = ?`. */
+const laOrden = (
+  cambios: Partial<{ total: number; status: string; shift_id: string | null }> = {}
+): Record<string, unknown[]> => ({
+  'SELECT total, status, shift_id': [
+    { total: 9900, status: 'pending', shift_id: null, ...cambios }
+  ]
+});
+
+const cobro = {
+  nombre: 'cobrarCuenta' as const,
+  id: CUENTA,
+  pagos: [{ id: PAGO_2, method: 'cash' as const, amount: 9900 }]
+};
+
+describe('abrir una cuenta', () => {
+  it('escribe la orden sin ninguna fila de pago', async () => {
+    const { db, hecho } = baseFalsa();
+
+    const r = await aplicar(
+      db,
+      { nombre: 'crearOrden', orden: { ...ordenSimple, abierta: true, payments: [] } },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toMatchObject({ ok: true, id: ORDEN });
+    // La orden y sus lineas, si. Los pagos no: es lo que la hace una cuenta.
+    expect(inserts(hecho)).toEqual(['orders', 'order_items']);
+  });
+
+  it('la cuenta se lleva su ticket y su numero, como cualquier orden', async () => {
+    // Es la mitad de la decision que se tomo: la cocina la ve. Una cuenta sin
+    // numero ni ticket seria una comanda invisible.
+    const { db } = baseFalsa();
+
+    const r = await aplicar(
+      db,
+      { nombre: 'crearOrden', orden: { ...ordenSimple, abierta: true, payments: [] } },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toMatchObject({ ok: true, numero: 'K1-001' });
+    expect(r.ok && r.ticket !== undefined).toBe(true);
+  });
+
+  it('sin la bandera, una orden sin pagos no se escribe', () => {
+    // La bandera se PIDE. El contrato la exige antes de que nada llegue a la
+    // base: es lo unico que separa una cuenta de un cobro que se perdio.
+    const leido = escrituraSchema.safeParse({
+      nombre: 'crearOrden',
+      orden: { ...ordenSimple, payments: [] }
+    });
+
+    expect(leido.success).toBe(false);
+  });
+
+  it('con la bandera Y con pagos tampoco: eso es una venta', () => {
+    const leido = escrituraSchema.safeParse({
+      nombre: 'crearOrden',
+      orden: { ...ordenSimple, abierta: true }
+    });
+
+    expect(leido.success).toBe(false);
+  });
+});
+
+describe('cobrar una cuenta abierta', () => {
+  it('escribe los pagos cuando cuadran exactos', async () => {
+    const { db, hecho } = baseFalsa(laOrden());
+
+    const r = await aplicar(db, cobro, undefined, CONTEXTO);
+
+    expect(r).toMatchObject({ ok: true, id: CUENTA });
+    expect(inserts(hecho)).toEqual(['order_payments']);
+  });
+
+  it('NO toca la orden: ni su total, ni su estado, ni su ticket', async () => {
+    // Que quede saldada es la consecuencia de que sus pagos sumen el total, no
+    // una columna que alguien prenda. Un UPDATE aca seria una venta cobrada
+    // reescrita, que es lo que las tablas de dinero por RPC existen para
+    // impedir (README 5.11).
+    const { db, hecho } = baseFalsa(laOrden());
+
+    await aplicar(db, cobro, undefined, CONTEXTO);
+
+    expect(hecho.some((h) => h.sql.startsWith('UPDATE'))).toBe(false);
+  });
+
+  it('rechaza un cobro que no llega al total', async () => {
+    const { db, hecho } = baseFalsa(laOrden());
+
+    const r = await aplicar(
+      db,
+      { ...cobro, pagos: [{ id: PAGO_2, method: 'cash' as const, amount: 5000 }] },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r.ok).toBe(false);
+    expect(inserts(hecho)).toEqual([]);
+  });
+
+  it('rechaza un cobro que se pasa del total', async () => {
+    // El vuelto NO es un pago: lo que entra a order_payments es lo APLICADO
+    // (README 5.15). Un cobro de 10000 sobre una cuenta de 9900 seria cien
+    // colones que el arqueo va a buscar y no estan.
+    const { db, hecho } = baseFalsa(laOrden());
+
+    const r = await aplicar(
+      db,
+      { ...cobro, pagos: [{ id: PAGO_2, method: 'cash' as const, amount: 10000 }] },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r.ok).toBe(false);
+    expect(inserts(hecho)).toEqual([]);
+  });
+
+  it('rechaza cobrar una orden anulada', async () => {
+    const { db, hecho } = baseFalsa(laOrden({ status: 'cancelled' }));
+
+    const r = await aplicar(db, cobro, undefined, CONTEXTO);
+
+    expect(r).toMatchObject({ ok: false });
+    expect(inserts(hecho)).toEqual([]);
+  });
+
+  it('rechaza cobrar una cuenta de un turno YA CERRADO', async () => {
+    // El arqueo que el dueno ya leyo no cambia de numero (README 5.6). La
+    // consecuencia es una regla de mostrador: las cuentas se cierran antes que
+    // la caja.
+    const { db, hecho } = baseFalsa({
+      ...laOrden({ shift_id: TURNO_CUENTA }),
+      'FROM cash_shifts': [{ closed_at: '2026-09-01T23:00:00.000Z' }]
+    });
+
+    const r = await aplicar(db, cobro, undefined, CONTEXTO);
+
+    expect(r).toMatchObject({ ok: false });
+    expect(String((r as { motivo: string }).motivo)).toMatch(/turno ya cerrado/);
+    expect(inserts(hecho)).toEqual([]);
+  });
+
+  it('deja cobrar si el turno sigue abierto', async () => {
+    const { db, hecho } = baseFalsa({
+      ...laOrden({ shift_id: TURNO_CUENTA }),
+      'FROM cash_shifts': [{ closed_at: null }]
+    });
+
+    const r = await aplicar(db, cobro, undefined, CONTEXTO);
+
+    expect(r).toMatchObject({ ok: true });
+    expect(inserts(hecho)).toEqual(['order_payments']);
+  });
+
+  it('deja cobrar una cuenta SIN turno', async () => {
+    // Se vende sin caja abierta (README 5.6) y `open_shift` adopta despues las
+    // huerfanas. No hay ningun arqueo al que le cambie el numero.
+    const { db, hecho } = baseFalsa(laOrden({ shift_id: null }));
+
+    const r = await aplicar(db, cobro, undefined, CONTEXTO);
+
+    expect(r).toMatchObject({ ok: true });
+    expect(inserts(hecho)).toEqual(['order_payments']);
+  });
+
+  it('cobrar dos veces la misma cuenta no escribe la segunda', async () => {
+    // Idempotencia (README 5.17): la pantalla se recargo, o se toco dos veces.
+    // La cuenta ya esta saldada, asi que se responde que si SIN escribir.
+    const { db, hecho } = baseFalsa({
+      ...laOrden(),
+      'sum(amount)': [{ suma: 9900 }]
+    });
+
+    const r = await aplicar(db, cobro, undefined, CONTEXTO);
+
+    expect(r).toMatchObject({ ok: true, id: CUENTA });
+    expect(inserts(hecho)).toEqual([]);
+  });
+
+  it('rechaza cobrar una orden que no existe', async () => {
+    const { db, hecho } = baseFalsa();
+
+    const r = await aplicar(db, cobro, undefined, CONTEXTO);
+
+    expect(r).toMatchObject({ ok: false });
+    expect(inserts(hecho)).toEqual([]);
+  });
+
+  it('rechaza un cobro sin pagos antes de tocar la base', () => {
+    expect(
+      escrituraSchema.safeParse({ nombre: 'cobrarCuenta', id: CUENTA, pagos: [] }).success
+    ).toBe(false);
+  });
+
+  it('un cobro mixto escribe las dos filas', async () => {
+    const { db, hecho } = baseFalsa(laOrden());
+
+    const r = await aplicar(
+      db,
+      {
+        nombre: 'cobrarCuenta',
+        id: CUENTA,
+        pagos: [
+          { id: PAGO_2, method: 'cash' as const, amount: 4000 },
+          { id: PAGO, method: 'card' as const, amount: 5900 }
+        ]
+      },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toMatchObject({ ok: true });
+    expect(inserts(hecho)).toEqual(['order_payments', 'order_payments']);
+  });
+});

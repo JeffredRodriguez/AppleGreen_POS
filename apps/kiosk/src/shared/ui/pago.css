@@ -1,0 +1,192 @@
+/* ============================================================================
+   COBRAR: las formas de pago, la casilla del efectivo con su vuelto, y el
+   reparto cuando hace falta.
+
+   Vive en shared/ui y no en una rebanada porque lo usan DOS: el mostrador
+   —que cobra una orden nueva— y las cuentas —que cobran una vieja—. Se mudo
+   entero desde `features/take-order/tomarOrden.css` cuando aparecio el
+   segundo cliente (regla 1 del README 3).
+   ============================================================================ */
+
+/* El tamaño lo pone quien lo usa y no el SVG: el mismo dibujo sirve para el
+   botón de la forma de pago y para el renglón del reparto. `currentColor` ya
+   lo trae del botón. */
+.metodo-icono {
+  display: inline-flex;
+}
+.metodo-icono > svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* ============================================================================
+   COBRAR, ADENTRO DE LA ORDEN.
+
+   Ya no es una pantalla: son las formas de pago, la casilla del efectivo con
+   su vuelto al lado, y el botón. Todo debajo del total y con las líneas a la
+   vista.
+   ============================================================================ */
+
+.pago {
+  display: grid;
+  gap: 10px;
+}
+
+/* CUATRO EN UNA FILA. Con tres eran 1fr cada uno; el cuarto no ensancha el
+   panel —la columna de la orden tiene ancho fijo— así que se reparten los
+   mismos 27rem entre cuatro. Por eso el texto baja a 11px acá y no en la
+   barra de tres. */
+.pago-formas {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+/* El icono va ENCIMA del texto: cuatro botones en una columna estrecha, y en
+   línea "Efectivo" se parte. Lo decide el sitio, no el icono. */
+.pago-formas .boton {
+  flex-direction: column;
+  gap: 3px;
+  padding-block: 8px;
+  padding-inline: 4px;
+  font-size: 11px;
+}
+
+.pago-casillas {
+  display: grid;
+  gap: 8px;
+}
+
+/* UNA CASILLA Y SU VUELTO, EN LA MISMA LINEA. El vuelto es la respuesta al
+   número que se acaba de teclear, y ponerlo debajo lo haría leer después de
+   haber mirado a otro lado. Ancho fijo para que no salte cuando pasa de ₡0 a
+   ₡1 000. */
+.pago-casilla {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 8px;
+}
+.pago-casilla > .campo {
+  min-width: 0;
+}
+/* En mixto cada casilla dice de qué método es, y esa etiqueta ocupa el ancho
+   entero arriba: el nombre manda sobre la casilla, no al lado. */
+.pago-casilla-que {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--txt-fuerte);
+}
+
+.pago-vuelto {
+  display: grid;
+  justify-items: end;
+  gap: 1px;
+  min-width: 6.5rem;
+  padding-bottom: 4px;
+}
+.pago-vuelto > span {
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
+.pago-vuelto[data-hay='no'] .cifra {
+  color: var(--txt-tenue);
+}
+.pago-vuelto[data-hay='si'] .cifra {
+  color: var(--dinero);
+}
+
+/* LO QUE FALTA, pegado al botón que no se va a poder tocar. Solo existe
+   cuando la cuenta no cuadra: en el cobro normal siempre cuadra, y un renglón
+   permanente en cero sería ruido en el sitio más apretado de la pantalla. */
+.pago-falta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: var(--r-control);
+  background: var(--sup-panel);
+}
+.pago-falta > span {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+
+.pago-cortesia {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+
+/* --- EL MODAL DE "¿CON QUE PAGA?" ----------------------------------------
+
+   SIN CRISTAL, y no es una limitación: el cristal es del cromo (DESIGN_RULES)
+   y lo dibuja el shell. Un modal de una vista se separa del fondo con un velo
+   y un panel elevado, que es para lo que existe el nivel elevado. De paso el
+   presupuesto de blur se queda en uno.
+
+   Y NO CUBRE LA VENTANA: cubre la COLUMNA DE LA ORDEN. `position: fixed` en
+   una vista lo rechaza `check-shells` —una vista dibuja contenido, nunca
+   cromo, y posicionarse contra la ventana es cromo— y al buscarle la vuelta
+   resultó ser mejor así: la pregunta es de esta orden, no de la aplicación, y
+   el catálogo de al lado se sigue viendo.
+
+   Se ancla en `.mostrador-orden`, que es `sticky` y por eso ya es un ancestro
+   posicionado. */
+.pago-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+}
+/* Es un <button> y no un div: cerrar tocando afuera tiene que estar en el
+   orden de tabulación y responder a Enter, como cualquier otra forma de
+   cerrar. Sin borde ni fondo propios — es el velo. */
+.pago-modal-velo {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: var(--velo);
+  cursor: pointer;
+}
+.pago-modal > .panel {
+  position: relative;
+  width: min(22rem, 100%);
+}
+.pago-modal-cuerpo {
+  display: grid;
+  gap: 12px;
+}
+.pago-modal-cuerpo h3 {
+  font-family: var(--fuente-titulo);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+}
+.pago-modal-ayuda {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+/* Uno debajo del otro y no tres en fila: acá se LEE cuál se marca, y una fila
+   de tres botones angostos se parece demasiado a la de arriba —donde tocar
+   uno reemplaza a los demás— cuando acá tocar uno los suma. */
+.pago-modal-opciones {
+  display: grid;
+  gap: 6px;
+}
+.pago-modal-opciones .boton {
+  justify-content: flex-start;
+  gap: 8px;
+}
+.pago-modal-acciones {
+  display: flex;
+  justify-content: end;
+  gap: 8px;
+  padding-top: 4px;
+}

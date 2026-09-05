@@ -27,14 +27,16 @@ import {
   cashMovementPayloadSchema,
   closeShiftPayloadSchema,
   createOrderPayloadSchema,
-  openShiftPayloadSchema
+  openShiftPayloadSchema,
+  settleOrderPayloadSchema
 } from '@agk/core';
 import type {
   CambioDeEstadoPayload,
   CashMovementPayload,
   CloseShiftPayload,
   CreateOrderPayload,
-  OpenShiftPayload
+  OpenShiftPayload,
+  SettleOrderPayload
 } from '@agk/core';
 
 export interface OperacionCruda {
@@ -64,7 +66,7 @@ const esDeDinero = (tabla: string): boolean =>
   (TABLAS_DE_DINERO as readonly string[]).includes(tabla);
 
 /**
- * LAS CINCO PUERTAS A LAS TABLAS DE DINERO.
+ * LAS SEIS PUERTAS A LAS TABLAS DE DINERO.
  *
  * Una por operacion y no una generica, porque cada una tiene su invariante y
  * su idempotencia. Todas devuelven `alreadyExisted` ante un reenvio, que el
@@ -72,6 +74,7 @@ const esDeDinero = (tabla: string): boolean =>
  */
 export type FuncionRpc =
   | 'create_order'
+  | 'settle_order'
   | 'change_order_status'
   | 'open_shift'
   | 'close_shift'
@@ -92,6 +95,13 @@ export type Trabajo =
       tabla: 'orders';
       id: string;
       payload: CreateOrderPayload;
+    }
+  | {
+      tipo: 'rpc';
+      funcion: 'settle_order';
+      tabla: 'orders';
+      id: string;
+      payload: SettleOrderPayload;
     }
   | {
       tipo: 'rpc';
@@ -578,7 +588,6 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
   // mano (README 5.11), y no se puede reenviar lo que esta mal nombrado.
   const HUERFANAS = [
     ['order_items', lineas],
-    ['order_payments', pagos],
     ['order_discounts', descuentos]
   ] as const;
 
@@ -594,8 +603,85 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
     }
   }
 
+  /* --- UN PAGO SIN SU ORDEN ES UN COBRO, NO UNA ORDEN PARTIDA -------------
+   *
+   * Hasta acá `order_payments` estaba en la lista de arriba y un pago huerfano
+   * iba al buzon con "pertenece a la orden X, que no vino en esta
+   * transaccion". Con las cuentas abiertas eso deja de ser cierto: cobrar una
+   * cuenta escribe pagos sobre una orden que se creo HORAS ANTES, y su
+   * cabecera no tiene por que volver a pasar.
+   *
+   * Una linea o un descuento huerfano siguen siendo un rechazo, y la
+   * diferencia no es un capricho: las lineas de una orden se escriben UNA vez,
+   * con la orden, en la misma transaccion (§5.1). Los pagos no — una cuenta
+   * los recibe despues, y esa es toda la funcion que tiene.
+   *
+   * QUIEN COMPRUEBA QUE ESTO CIERRA. Acá no se puede: `agrupar` es pura, no
+   * consulta la replica, y no hay forma de saber el total de una orden que no
+   * vino. Lo comprueban los dos lados que SI pueden — `cobrarCuenta` contra la
+   * replica antes de encolar, y `settle_order` contra la fila, que exige
+   * `Σ pagos == total` y aborta si no. Un pago que de verdad fuera el pedazo de
+   * una orden rota no se cuela: cae en el "esa cuenta no existe" del RPC y va
+   * al buzon con el motivo escrito, que es donde tenia que terminar.
+   */
+  for (const [ordenId, sueltos] of pagos) {
+    if (cabeceras.has(ordenId)) continue;
+
+    const cobro = leerPayload(
+      settleOrderPayloadSchema,
+      {
+        id: ordenId,
+        payments: sueltos.map((p) => ({
+          id: texto(p['id']),
+          method: p['method'],
+          amount: entero(p['amount']),
+          ...(p['reference_number'] == null
+            ? {}
+            : { referenceNumber: texto(p['reference_number']) })
+        }))
+      },
+      {
+        op: 'PUT',
+        table: 'order_payments',
+        id: texto(sueltos[0]?.['id'] ?? ''),
+        opData: sueltos[0] ?? null
+      },
+      'el cobro de la cuenta no cumple su contrato',
+      rechazos
+    );
+
+    if (cobro !== null) {
+      trabajos.push({
+        tipo: 'rpc',
+        funcion: 'settle_order',
+        tabla: 'orders',
+        id: ordenId,
+        payload: cobro
+      });
+    }
+  }
+
   // --- Y las ordenes completas ------------------------------------------------
   for (const [ordenId, cabecera] of cabeceras) {
+    /* LA BANDERA DE CUENTA ABIERTA, Y POR QUE ACA SE DEDUCE.
+     *
+     * `orders` no tiene columna `abierta` —ni la va a tener: seria una segunda
+     * definicion de "pagada", y la que se queda vieja—. Asi que lo unico que
+     * llega a esta capa es la evidencia: la orden viene sin un solo pago.
+     *
+     * Deducirlo acá no afloja nada, porque el permiso ya se pidio ANTES y en
+     * el unico sitio que puede escribir estas filas. `nuevaOrdenSchema` exige
+     * la bandera explicita de la pantalla, y `crearOrden` valida el agregado
+     * con `createOrderPayloadSchema` —que rechaza una orden sin pagos que no
+     * la traiga— antes de tocar la replica. Una orden en cero que nadie pidio
+     * no llega a existir en SQLite, asi que no puede llegar acá.
+     *
+     * Lo que esta capa hace es TRANSPORTAR esa decision, no tomarla. Y el
+     * servidor la vuelve a comprobar por su cuenta: con la bandera exige cero
+     * pagos exactos, sin ella exige el total exacto. Ninguno de los tres
+     * eslabones se la cree solo. */
+    const sinUnSoloPago = (pagos.get(ordenId) ?? []).length === 0;
+
     const payload = {
       id: ordenId,
       deviceId: texto(leer(cabecera, 'device_id')),
@@ -606,6 +692,7 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
       ...(leer(cabecera, 'customer_name') == null
         ? {}
         : { customerName: texto(leer(cabecera, 'customer_name')) }),
+      ...(sinUnSoloPago ? { abierta: true } : {}),
       subtotal: entero(leer(cabecera, 'subtotal')),
       discountTotal: entero(leer(cabecera, 'discount_total')),
       taxTotal: 0,

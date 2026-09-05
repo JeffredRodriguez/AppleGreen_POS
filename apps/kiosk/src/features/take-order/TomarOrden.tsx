@@ -12,7 +12,8 @@ import type { NuevaOrden } from '@agk/core';
 import { escribir, useConsulta } from '../../shared/datos/index.js';
 import { Mostrador } from './Mostrador.js';
 import { clienteDeLaOrden, notaDeLaLinea } from './carrito.js';
-import type { Carrito, PagoDelCobro, ResultadoDelCobro } from './carrito.js';
+import type { Carrito, PagoDelCobro } from './carrito.js';
+import type { ResultadoDelCobro } from '../../shared/ui/index.js';
 import './tomarOrden.css';
 
 /**
@@ -101,23 +102,36 @@ export function TomarOrden({ ahora }: TomarOrdenProps) {
           promociones.estado === 'listo' ? promociones.filas.map(comoLaComeElMotor) : []
         }
         ahora={ahora}
-        alCobrar={(carrito, ordenId, pagos) => cobrar(carrito, ordenId, pagos)}
+        alCobrar={(carrito, ordenId, pagos) => mandarLaOrden(carrito, ordenId, pagos)}
+        /* ABRIR LA CUENTA ES LA MISMA ORDEN SIN LOS PAGOS. Pasa por la misma
+           función a propósito: si fueran dos, la cuenta podría quedarse sin
+           una nota, sin un descuento o sin el tipo de orden el día que a una
+           de las dos le agreguen algo. */
+        alAbrirCuenta={(carrito, ordenId) => mandarLaOrden(carrito, ordenId, [], true)}
       />
     </div>
   );
 }
 
 /**
- * Del carrito a la orden que se escribe.
+ * Del carrito a la orden que se escribe. Cobrada o abierta, es esta.
  *
  * `ordenId` viene de afuera y NO se genera aca: es la clave de idempotencia
  * (README 5.17), y tiene que ser la misma si alguien vuelve a intentar el cobro
  * despues de un error. Generarlo en cada intento produciria dos ventas de una.
+ *
+ * `abierta` es la BANDERA que pide el servidor, y viaja explicita en vez de
+ * deducirse de que `pagos` venga vacio. La diferencia no es de estilo: el
+ * fallo que hay que impedir no es "alguien abre una cuenta", es "un bug manda
+ * una venta sin pagos y nadie se entera hasta el arqueo". Con la bandera esas
+ * dos cosas se distinguen en las tres capas que la revisan —este contrato, la
+ * replica y el RPC—; sin ella serian la misma.
  */
-async function cobrar(
+async function mandarLaOrden(
   carrito: Carrito,
   ordenId: string,
-  pagos: PagoDelCobro[]
+  pagos: PagoDelCobro[],
+  abierta = false
 ): Promise<ResultadoDelCobro> {
   // El nombre se recorta acá y no al teclearlo: ver `ponerCliente`.
   const cliente = clienteDeLaOrden(carrito);
@@ -125,6 +139,7 @@ async function cobrar(
     id: ordenId,
     orderType: carrito.tipo,
     ...(cliente === undefined ? {} : { customerName: cliente }),
+    ...(abierta ? { abierta: true } : {}),
     items: carrito.lineas.map((l) => {
       const nota = notaDeLaLinea(l);
       return {

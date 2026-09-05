@@ -55,6 +55,16 @@ export interface CajaProps {
    * caja cerrada; al abrir, el servidor las adopta.
    */
   huerfanas: number;
+  /**
+   * LO QUE FALTA COBRAR DE LAS CUENTAS ABIERTAS.
+   *
+   * Cero significa que no hay ninguna. Entra acá porque el cierre es el ÚNICO
+   * momento en que este número cambia de ser un pendiente a ser una pérdida:
+   * `settle_order` no cobra una cuenta de un turno ya cerrado —el arqueo que
+   * el dueño leyó no se retoca (README 5.6)—, así que después de cerrar esa
+   * plata ya no tiene por dónde entrar.
+   */
+  deudaSinCobrar: Colones;
   quien: (empleadoId: string) => string;
   alAbrir: (desglose: Denominacion[]) => Promise<ResultadoDeCaja>;
   alMover: (
@@ -74,6 +84,7 @@ export function Caja({
   movimientos,
   cerrados,
   huerfanas,
+  deudaSinCobrar,
   quien,
   alAbrir,
   alMover,
@@ -199,6 +210,22 @@ export function Caja({
                   </div>
                 )}
               </div>
+
+              {/* LAS CUENTAS SE CIERRAN ANTES QUE LA CAJA.
+                  Se avisa ACÁ y no en otro lado porque es el último momento en
+                  que se puede hacer algo: cerrado el turno, `settle_order` ya
+                  no acepta el cobro y esa plata deja de tener por dónde
+                  entrar. No frena el cierre —el dueño manda, y una cuenta
+                  puede ser incobrable de verdad— pero no lo deja pasar sin
+                  saberlo. */}
+              {deudaSinCobrar > 0 ? (
+                <Estado forma="barra" tono="aviso">
+                  <span>
+                    Quedan {formatearColones(deudaSinCobrar)} en cuentas sin cobrar. Si
+                    cerrás la caja ya no se van a poder cobrar en este turno.
+                  </span>
+                </Estado>
+              ) : null}
 
               {error === '' ? null : (
                 <Estado forma="barra" tono="error">

@@ -167,3 +167,97 @@
   overflow-x: auto;
   margin: 0;
 }
+
+/* ============================================================================
+   LAS CUENTAS ABIERTAS — la plata que anda afuera.
+
+   Va arriba del tablero y solo cuando hay alguna. Lo que hay que leer de un
+   vistazo es de quién es y cuánto falta; el número de orden va chiquito al
+   lado porque una cuenta se busca por la persona, no por el papel que se quedó
+   en la mesa.
+   ============================================================================ */
+
+.cuentas {
+  display: grid;
+  gap: 10px;
+}
+
+.cuentas-encabezado {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cuentas h2 {
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--txt-fuerte);
+}
+
+.cuentas-total {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.cuentas-total > span {
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
+
+.cuentas-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.cuenta {
+  border-top: 1px solid var(--bor-sutil);
+  padding-top: 8px;
+}
+.cuenta:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.cuenta-fila {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* El nombre se lleva el espacio que sobre; la cifra y el botón no se encogen.
+   Sin esto, un nombre largo aplasta el monto — que es el otro dato por el que
+   se mira esta lista. */
+.cuenta-quien {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cuenta-cliente {
+  font-size: var(--d-texto);
+  font-weight: 600;
+  color: var(--txt-fuerte);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cuenta-numero {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--txt-tenue);
+}
+
+/* El cobro se despliega DEBAJO de su fila, no en un modal: la fila de arriba
+   sigue diciendo de quién es la cuenta que se está cobrando. */
+.cuenta-cobro {
+  padding: 10px 0 4px;
+}

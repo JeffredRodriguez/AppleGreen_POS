@@ -125,7 +125,8 @@ describe('la serie completa', () => {
     ordenes: 0,
     anuladas: 0,
     total: 0,
-    descuentos: 0
+    descuentos: 0,
+    cuentas: 0
   });
 
   /**
@@ -138,7 +139,7 @@ describe('la serie completa', () => {
   it('rellena con cero los dias que no vinieron', () => {
     const serie = serieCompleta(
       { desde: '2026-09-01', hasta: '2026-09-03' },
-      [{ dia: '2026-09-02', ordenes: 3, anuladas: 0, total: 9000, descuentos: 0 }],
+      [{ dia: '2026-09-02', ordenes: 3, anuladas: 0, total: 9000, descuentos: 0, cuentas: 0 }],
       vacio
     );
 
@@ -150,8 +151,8 @@ describe('la serie completa', () => {
     const serie = serieCompleta(
       { desde: '2026-09-01', hasta: '2026-09-02' },
       [
-        { dia: '2026-09-02', ordenes: 1, anuladas: 0, total: 1, descuentos: 0 },
-        { dia: '2026-09-01', ordenes: 2, anuladas: 0, total: 2, descuentos: 0 }
+        { dia: '2026-09-02', ordenes: 1, anuladas: 0, total: 1, descuentos: 0, cuentas: 0 },
+        { dia: '2026-09-01', ordenes: 2, anuladas: 0, total: 2, descuentos: 0, cuentas: 0 }
       ],
       vacio
     );
@@ -194,7 +195,8 @@ describe('el resumen del rango', () => {
     ordenes,
     anuladas,
     total,
-    descuentos: 0
+    descuentos: 0,
+    cuentas: 0
   });
 
   /**

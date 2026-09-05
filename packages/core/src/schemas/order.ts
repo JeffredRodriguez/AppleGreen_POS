@@ -132,6 +132,18 @@ const ordenBase = z.object({
    */
   ticketDocument: z.record(z.string(), z.unknown()),
 
+  /**
+   * UNA CUENTA ABIERTA: la orden se escribe, la cocina la ve, y la plata entra
+   * despues (`settle_order`).
+   *
+   * Es OPCIONAL y por omision no esta, porque la excepcion se PIDE y no se
+   * deduce. El fallo que hay que impedir no es "alguien abre una cuenta": es
+   * "un error escribe una venta cobrada de menos y nadie se entera hasta el
+   * arqueo". Con la bandera esas dos cosas se distinguen; sin ella serian la
+   * misma. Lo mismo hace el RPC, con el mismo argumento.
+   */
+  abierta: z.boolean().optional(),
+
   items: z.array(orderItemSchema).min(1),
   payments: z.array(orderPaymentSchema),
   discounts: z.array(orderDiscountSchema)
@@ -161,11 +173,24 @@ export const createOrderPayloadSchema = ordenBase
       // EXACTO, que es todo el punto de guardar el dinero como entero. Sin
       // excepcion por orden anulada: una orden nace pendiente y cobrada, y
       // anularla es otra operacion.
-      paymentsBalance(
-        o.payments.map((p) => p.amount),
-        o.total
-      ),
-    { message: 'la suma de los pagos no da el total', path: ['payments'] }
+      //
+      // UNA CUENTA NACE SIN PAGOS. No "con menos de lo que debe": SIN NINGUNO.
+      // Y es la mitad que sostiene todo lo demas, porque deja intacta la unica
+      // comprobacion que importa — una orden que trae pagos y no cuadran se
+      // rechaza igual que siempre, venga o no la bandera. Si una cuenta
+      // pudiera nacer a medias, un cobro mal calculado se disfrazaria de
+      // cuenta y no habria forma de distinguirlo de uno legitimo.
+      o.abierta === true
+        ? o.payments.length === 0
+        : paymentsBalance(
+            o.payments.map((p) => p.amount),
+            o.total
+          ),
+    {
+      message:
+        'la suma de los pagos no da el total, o una cuenta abierta trae pagos y nace sin ninguno',
+      path: ['payments']
+    }
   )
   .refine(
     (o) =>
@@ -183,6 +208,32 @@ export const createOrderPayloadSchema = ordenBase
       ),
     { message: 'un line_total no es qty x (precio + variantes)', path: ['items'] }
   );
+
+/**
+ * COBRAR UNA CUENTA QUE YA ESTABA ABIERTA.
+ *
+ * Lo que viaja es el ID de la orden y los pagos, y nada mas: ni el total, ni
+ * las lineas, ni el cliente. Todo eso ya esta escrito y NO se retoca — mandarlo
+ * de nuevo seria darle a esta puerta la posibilidad de reescribir una venta,
+ * que es justo lo que las tablas de dinero por RPC existen para impedir
+ * (README 5.11).
+ *
+ * El total NO viaja a proposito, aunque haria falta para comprobar la suma
+ * aca. Si viajara, el cliente estaria diciendo cuanto vale la orden, y una
+ * cuenta se podria cobrar por menos con solo mandar otro numero. El total lo
+ * lee el servidor de la fila, y el cliente lo comprueba contra SU replica
+ * antes de encolar — dos lecturas de la misma fila, ninguna de ellas un dato
+ * de entrada.
+ *
+ * `min(1)` porque un cobro sin pagos no es un cobro. Y sin abonos: se paga lo
+ * que falta, entero, de una vez (ver la migracion `las_cuentas_abiertas`).
+ */
+export const settleOrderPayloadSchema = z.object({
+  id: idSchema,
+  payments: z.array(orderPaymentSchema).min(1, 'un cobro sin pagos no cobra nada')
+});
+
+export type SettleOrderPayload = z.infer<typeof settleOrderPayloadSchema>;
 
 export type CreateOrderPayload = z.infer<typeof createOrderPayloadSchema>;
 export type OrderItemPayload = z.infer<typeof orderItemSchema>;

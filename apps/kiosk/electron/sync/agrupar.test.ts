@@ -203,39 +203,33 @@ describe('el catalogo si va por CRUD', () => {
 });
 
 describe('lo que NUNCA sube por CRUD', () => {
-  it('un pago suelto, sin su orden, no se sube a medias', () => {
-    // Es el caso de §5.1: subirlo dejaria un pago sin orden en el servidor.
-    const suelto: OperacionCruda = {
+  it('una linea suelta, sin su orden, no se sube a medias', () => {
+    // Es el caso de §5.1: subirla dejaria una orden partida en el servidor.
+    const suelta: OperacionCruda = {
       op: 'PUT',
-      table: 'order_payments',
-      id: ID.pago,
-      opData: { order_id: ID.orden, method: 'cash', amount: 9900 }
+      table: 'order_items',
+      id: ID.linea,
+      opData: { order_id: ID.orden, product_id: ID.producto, qty: 1 }
     };
 
-    const { trabajos, rechazos } = agrupar([suelto]);
+    const { trabajos, rechazos } = agrupar([suelta]);
 
     expect(trabajos).toEqual([]);
     expect(rechazos).toHaveLength(1);
     expect(rechazos[0]?.motivo).toMatch(/no vino en esta transaccion/);
-    // Y anotado como PAGO. Iba como 'order_items' —los tres mapas se recorrian
-    // juntos con la tabla escrita a mano—, y el buzon existe para reenviar a
-    // mano: un pago archivado como linea de orden no se puede reenviar.
-    expect(rechazos[0]?.operacion.table).toBe('order_payments');
+    expect(rechazos[0]?.operacion.table).toBe('order_items');
   });
 
   it('cada huerfana queda anotada con SU tabla, no con la del vecino', () => {
+    // Iban las dos como 'order_items' —los mapas se recorrian juntos con la
+    // tabla escrita a mano—, y el buzon existe para reenviar a mano: un
+    // descuento archivado como linea de orden no se puede reenviar.
     const sueltas: OperacionCruda[] = [
       {
         op: 'PUT',
         table: 'order_items',
         id: ID.linea,
         opData: { order_id: ID.orden, product_id: ID.producto, qty: 1 }
-      },
-      {
-        op: 'PUT',
-        table: 'order_payments',
-        id: ID.pago,
-        opData: { order_id: ID.orden, method: 'cash', amount: 9900 }
       },
       {
         op: 'PUT',
@@ -249,13 +243,10 @@ describe('lo que NUNCA sube por CRUD', () => {
 
     expect(rechazos.map((r) => r.operacion.table).sort()).toEqual([
       'order_discounts',
-      'order_items',
-      'order_payments'
+      'order_items'
     ]);
     // Y cada una con su propio id, o el buzon no dice cual reenviar.
-    expect(rechazos.map((r) => r.operacion.id).sort()).toEqual(
-      [ID.linea, ID.pago, ID.dcto].sort()
-    );
+    expect(rechazos.map((r) => r.operacion.id).sort()).toEqual([ID.linea, ID.dcto].sort());
   });
 
   it('un DELETE sobre una orden se rechaza: se anula, no se borra', () => {
@@ -718,5 +709,121 @@ describe('los invariantes se comprueban ANTES de encolar', () => {
     });
 
     expect(agrupar(cola).rechazos).toHaveLength(1);
+  });
+});
+
+/* ==========================================================================
+   LAS CUENTAS ABIERTAS.
+
+   Dos caminos nuevos y opuestos por esta capa:
+
+     una orden SIN pagos      sube como `create_order` con `abierta: true`
+     pagos SIN su orden       suben como `settle_order`
+
+   Lo delicado no es que funcionen: es que no se traguen lo que antes se
+   rechazaba. Una orden a la que se le perdieron los pagos y una cuenta abierta
+   llegan acá con la MISMA forma, y la diferencia la tiene que sostener la capa
+   de arriba —`crearOrden`, que exige la bandera de la pantalla—, no esta.
+   ========================================================================== */
+
+describe('una cuenta abierta sube como orden sin saldar', () => {
+  /** La misma orden de siempre, pero sin la fila de pago. */
+  const cuenta = (): OperacionCruda[] =>
+    colaDeUnaOrden().filter((o) => o.table !== 'order_payments');
+
+  it('sube como create_order con la bandera puesta', () => {
+    const { trabajos, rechazos } = agrupar(cuenta());
+
+    expect(rechazos).toEqual([]);
+    expect(trabajos).toHaveLength(1);
+    const trabajo = trabajos[0];
+    if (trabajo?.tipo !== 'rpc' || trabajo.funcion !== 'create_order') {
+      throw new Error('no se rearmo la cuenta');
+    }
+    expect(trabajo.payload.abierta).toBe(true);
+    expect(trabajo.payload.payments).toEqual([]);
+    // Y con su total intacto: lo que falta cobrar es el total entero.
+    expect(trabajo.payload.total).toBe(9900);
+  });
+
+  it('una orden CON sus pagos no lleva la bandera', () => {
+    const { trabajos } = agrupar(colaDeUnaOrden());
+    const trabajo = trabajos[0];
+
+    if (trabajo?.tipo !== 'rpc' || trabajo.funcion !== 'create_order') {
+      throw new Error('no se rearmo la orden');
+    }
+    // `undefined` y no `false`: el campo no viaja. El RPC lee `is true`, asi
+    // que ausente y false dicen lo mismo, pero mandar la bandera en false en
+    // cada venta seria escribir en cada payload que esto NO es una cuenta.
+    expect(trabajo.payload.abierta).toBeUndefined();
+  });
+});
+
+describe('cobrar una cuenta abierta', () => {
+  /** El pago que llega despues, cuando la orden ya se subio hace rato. */
+  const cobro: OperacionCruda = {
+    op: 'PUT',
+    table: 'order_payments',
+    id: ID.pago,
+    opData: { order_id: ID.orden, method: 'cash', amount: 9900 }
+  };
+
+  it('un pago sin su orden es un settle_order, no una orden partida', () => {
+    const { trabajos, rechazos } = agrupar([cobro]);
+
+    expect(rechazos).toEqual([]);
+    expect(trabajos).toHaveLength(1);
+    const trabajo = trabajos[0];
+    if (trabajo?.tipo !== 'rpc' || trabajo.funcion !== 'settle_order') {
+      throw new Error('el pago no salio como cobro');
+    }
+    expect(trabajo.id).toBe(ID.orden);
+    expect(trabajo.payload.payments).toHaveLength(1);
+    expect(trabajo.payload.payments[0]?.amount).toBe(9900);
+  });
+
+  it('un cobro mixto sube en UNA sola llamada, no una por pago', () => {
+    // Dos filas, un cobro. Subirlas por separado dejaria la cuenta a medias
+    // entre las dos llamadas, y `settle_order` exige el total exacto: la
+    // primera fallaria sola.
+    const { trabajos } = agrupar([
+      { op: 'PUT', table: 'order_payments', id: ID.pago, opData: { order_id: ID.orden, method: 'cash', amount: 4000 } },
+      { op: 'PUT', table: 'order_payments', id: ID.dcto, opData: { order_id: ID.orden, method: 'card', amount: 5900 } }
+    ]);
+
+    expect(trabajos).toHaveLength(1);
+    const trabajo = trabajos[0];
+    if (trabajo?.tipo !== 'rpc' || trabajo.funcion !== 'settle_order') {
+      throw new Error('el cobro no salio entero');
+    }
+    expect(trabajo.payload.payments).toHaveLength(2);
+  });
+
+  it('los pagos que SI traen su orden siguen yendo adentro de create_order', () => {
+    // La linea que separa los dos caminos. Si se cruzara, una venta normal
+    // subiria como orden sin pagos MAS un cobro aparte — dos llamadas, y entre
+    // una y otra una venta que no cuadra.
+    const { trabajos } = agrupar(colaDeUnaOrden());
+
+    expect(trabajos).toHaveLength(1);
+    expect(trabajos.every((t) => t.tipo === 'rpc' && t.funcion !== 'settle_order')).toBe(true);
+  });
+
+  it('el cobro lleva el numero de referencia si venia', () => {
+    const { trabajos } = agrupar([
+      {
+        op: 'PUT',
+        table: 'order_payments',
+        id: ID.pago,
+        opData: { order_id: ID.orden, method: 'sinpe', amount: 9900, reference_number: '88887777' }
+      }
+    ]);
+
+    const trabajo = trabajos[0];
+    if (trabajo?.tipo !== 'rpc' || trabajo.funcion !== 'settle_order') {
+      throw new Error('el pago no salio como cobro');
+    }
+    expect(trabajo.payload.payments[0]?.referenceNumber).toBe('88887777');
   });
 });

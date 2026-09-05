@@ -49,6 +49,7 @@ export const NOMBRES_DE_CONSULTA = [
   'gruposDeVariantes',
   'variantes',
   'ordenesDelDia',
+  'cuentasAbiertas',
   'ticketDeLaOrden',
   'promociones',
   'ventasPorDia',

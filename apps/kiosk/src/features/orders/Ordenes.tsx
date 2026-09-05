@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Panel } from '@agk/ui-glass';
-import { ordenDelTableroSchema } from '@agk/core';
-import type { OrdenDelTablero, OrderStatus } from '@agk/core';
+import { cuentaAbiertaSchema, ordenDelTableroSchema, uuidV7 } from '@agk/core';
+import type { CuentaAbierta, OrdenDelTablero, OrderStatus } from '@agk/core';
 import { escribir, reimprimir, useConsulta } from '../../shared/datos/index.js';
+import { LasCuentas } from './LasCuentas.js';
 import { TableroDeOrdenes } from './TableroDeOrdenes.js';
 import { TicketDeLaOrden } from './TicketDeLaOrden.js';
 // La hoja de la rebanada la trae la rebanada. Ver el comentario de main.tsx.
@@ -36,6 +37,12 @@ export interface OrdenesProps {
 
 export function Ordenes({ dia }: OrdenesProps) {
   const ordenes = useConsulta('ordenesDelDia', ordenDelTableroSchema, [dia]);
+  /*
+   * LAS CUENTAS NO LLEVAN EL DIA. Una orden de ayer ya no se prepara, pero una
+   * cuenta de ayer si se cobra: el cliente vuelve. Ver `cuentasAbiertas` en
+   * `electron/datos/consultas.ts`.
+   */
+  const cuentas = useConsulta('cuentasAbiertas', cuentaAbiertaSchema);
   const [aviso, setAviso] = useState('');
 
   /*
@@ -78,8 +85,38 @@ export function Ordenes({ dia }: OrdenesProps) {
     });
   };
 
+  const cobrarLaCuenta = async (
+    cuenta: CuentaAbierta,
+    pagos: { method: string; amount: number; referenceNumber?: string }[]
+  ) => {
+    setAviso('');
+    /*
+     * EL ID DE CADA PAGO LO PONE EL CLIENTE, y es la clave de idempotencia del
+     * cobro (README 5.17): `settle_order` inserta con `on conflict do nothing`,
+     * asi que reenviar el mismo cobro —se corto la red y el motor reintenta—
+     * no cobra dos veces.
+     */
+    const r = await escribir({
+      nombre: 'cobrarCuenta',
+      id: cuenta.id,
+      pagos: pagos.map((p) => ({
+        id: uuidV7(),
+        method: p.method,
+        amount: p.amount,
+        ...(p.referenceNumber === undefined ? {} : { referenceNumber: p.referenceNumber })
+      }))
+    });
+    if (!r.ok) return { ok: false as const, motivo: r.motivo };
+    return { ok: true as const };
+  };
+
   return (
-    <TableroDeOrdenes
+    <>
+      {cuentas.estado === 'listo' ? (
+        <LasCuentas cuentas={cuentas.filas} alCobrar={cobrarLaCuenta} />
+      ) : null}
+
+      <TableroDeOrdenes
       ordenes={ordenes.filas}
       ahora={ahora}
       aviso={aviso}
@@ -96,6 +133,7 @@ export function Ordenes({ dia }: OrdenesProps) {
           if (!r.ok) setAviso(r.motivo);
         });
       }}
-    />
+      />
+    </>
   );
 }
