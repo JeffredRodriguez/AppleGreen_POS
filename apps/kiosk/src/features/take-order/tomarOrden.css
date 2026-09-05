@@ -185,10 +185,32 @@
   padding: 10px 0;
 }
 
+/* LA LISTA CRECE HACIA ADENTRO, NO HACIA ABAJO.
+
+   Sin tope, la cuarta línea empujaba el total y "Cobrar" fuera de la pantalla:
+   el botón que termina la venta dejaba de existir justo cuando la orden se
+   pone grande. Y el panel es `sticky`, así que ni siquiera se llegaba
+   scrolleando la página.
+
+   `min()` y no un número solo, porque los dos limites importan por razones
+   distintas: 16rem es cuantas líneas se leen de un vistazo (tres), y 40vh es
+   lo que impide que en una pantalla baja la lista se coma el total. Manda el
+   que quede mas chico.
+
+   `overscroll-behavior` para que llegar al final de la lista no siga
+   scrolleando la página detrás — con el panel pegado arriba, eso se siente
+   como que la orden se escapa. */
 .orden-lineas {
   list-style: none;
   display: grid;
   gap: 2px;
+  max-height: min(16rem, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* La barra por defecto de Chromium es gris claro y grita sobre el fondo
+     oscuro, igual que en las pestañas de categoría. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--bor-encuentro) transparent;
 }
 .orden-linea {
   display: grid;

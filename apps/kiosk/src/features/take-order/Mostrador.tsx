@@ -172,7 +172,16 @@ export function Mostrador({
     productos.find((p) => p.id === productoId)?.categoriaId ?? '';
 
   const visibles = categorias.filter(seMuestraLaCategoria);
-  const activa = categoriaActiva ?? visibles[0]?.id ?? null;
+  /*
+   * `null` ES "TODO EL MENU", y es con lo que abre.
+   *
+   * Antes abria en `visibles[0]`, o sea en la categoria que quedara primera por
+   * `sort_order`: un recorte arbitrario que escondia el resto del menu sin
+   * decirlo. Con la pestaña de todo, la primera pantalla muestra lo que hay y
+   * las categorias sirven para lo que sirven — recortar cuando alguien quiere
+   * recortar.
+   */
+  const activa = categoriaActiva;
   const buscando = buscado.trim() !== '';
   const enElMenu = productos.filter(estaEnElMenu);
   const delMenu = buscando
@@ -281,6 +290,16 @@ export function Mostrador({
                  categorías se comen un tercio de la pantalla — y lo que hay
                  abajo es lo que se vende. */
               <div className="mostrador-pestanas" role="tablist" aria-label="Categorías">
+                {/* TODO EL MENU, primero y siempre. Sin esta pestaña el menu
+                    completo solo se podia ver buscando algo, o sea sabiendo de
+                    antemano que se busca — y la pregunta del mostrador suele
+                    ser justo la contraria: "¿qué tienen?". */}
+                <Boton
+                  variante={activa === null ? 'normal' : 'fantasma'}
+                  onClick={() => setCategoriaActiva(null)}
+                >
+                  Todo el menú
+                </Boton>
                 {visibles.map((c) => (
                   <Boton
                     key={c.id}
@@ -300,7 +319,12 @@ export function Mostrador({
                     ? `Nada en el menú se llama así.`
                     : visibles.length === 0
                       ? 'Todavía no hay catálogo. Cargalo en Productos.'
-                      : 'No hay nada disponible en esta categoría.'}
+                      : activa === null
+                        ? /* Con la pestaña de todo puesta, "en esta categoría"
+                             seria mentira: no hay categoría. Y el motivo es
+                             otro — hay catálogo, pero está todo agotado. */
+                          'Todo el menú está agotado por hoy.'
+                        : 'No hay nada disponible en esta categoría.'}
                 </p>
               </Panel>
             ) : (
