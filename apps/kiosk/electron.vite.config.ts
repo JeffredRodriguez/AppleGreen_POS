@@ -43,8 +43,13 @@ const politicaEnElHtml = (): Plugin => ({
        *
        * Se descubrio leyendo el HTML de adentro del asar. Las dos politicas
        * ahora las compara `csp.test.ts`.
+       *
+       * `blob:` es para elegir una foto nueva: `RecorteDeFoto` la muestra con
+       * `URL.createObjectURL`, y `'self'` no cubre ese esquema. Sin ella la
+       * pantalla de recorte sale en negro diciendo que el archivo no es una
+       * imagen. El detalle largo esta en la cabecera del main.
        */
-      "img-src 'self' data: agk-img:",
+      "img-src 'self' data: blob: agk-img:",
       "connect-src 'self'"
     ].join('; ');
     return html.replace(

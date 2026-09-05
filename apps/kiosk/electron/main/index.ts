@@ -219,11 +219,24 @@ app.whenReady().then(() => {
     // Las dos woff2 salen del bundle, asi que 'self' alcanza. `data:` esta
     // porque Vite puede incrustar un archivo chico en el CSS.
     "font-src 'self' data:",
-    // `agk-img:` es el esquema propio que sirve la carpeta de fotos bajadas
-    // (imagenes/puente.ts). Sin esto, las fotos del catalogo no cargan ni
-    // empaquetadas ni en desarrollo, y la consola solo dice que la CSP las
-    // bloqueo.
-    "img-src 'self' data: agk-img:",
+    /*
+     * `agk-img:` es el esquema propio que sirve la carpeta de fotos bajadas
+     * (imagenes/puente.ts). Sin esto, las fotos del catalogo no cargan ni
+     * empaquetadas ni en desarrollo, y la consola solo dice que la CSP las
+     * bloqueo.
+     *
+     * `blob:` es para ELEGIR una foto nueva. `RecorteDeFoto` hace
+     * `URL.createObjectURL(archivo)` para mostrar lo que la persona acaba de
+     * elegir, y eso da una direccion `blob:` — que `'self'` NO cubre, hay que
+     * nombrarla. Sin ella la pantalla de recorte salia en negro con "No se
+     * pudo abrir ese archivo como imagen", que suena a foto rota y era la
+     * politica: el `<img>` no llegaba a cargar nunca.
+     *
+     * No abre nada hacia afuera. Una direccion `blob:` solo la puede fabricar
+     * el propio renderer a partir de un objeto que ya tiene en memoria; no se
+     * puede apuntar a un host ni adivinar desde otro lado.
+     */
+    "img-src 'self' data: blob: agk-img:",
     `connect-src 'self'${enDesarrollo ? ' ws://localhost:* http://localhost:*' : ''}`
   ].join('; ');
 

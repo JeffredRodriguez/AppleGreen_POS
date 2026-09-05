@@ -162,6 +162,39 @@ describe('la politica de contenido del HTML y la del main', () => {
   });
 
   /**
+   * LOS DOS ESQUEMAS DE IMAGEN QUE LA APP NECESITA, nombrados uno por uno.
+   *
+   * Las comparaciones de arriba miran que las dos politicas digan lo mismo, y
+   * por eso no atrapan que a alguien le sobre un permiso y lo saque de LAS DOS
+   * — quedarian igual de parejas y la app igual de rota. Cada uno tiene una
+   * pantalla detras:
+   *
+   *   - `agk-img:` sirve las fotos ya guardadas del catalogo;
+   *   - `blob:` muestra la que se acaba de elegir, antes de guardarla.
+   *
+   * Ninguno de los dos deja entrar nada de afuera: `agk-img:` lo resuelve el
+   * main contra una carpeta local, y una direccion `blob:` solo la fabrica el
+   * renderer con algo que ya tiene en memoria.
+   */
+  it('img-src deja ver las fotos guardadas y la que se acaba de elegir', () => {
+    for (const [donde, politica] of [
+      ['la meta', meta],
+      ['la cabecera', cabecera]
+    ] as const) {
+      const imgSrc = politica.get('img-src') ?? new Set<string>();
+      expect(
+        imgSrc.has('agk-img:'),
+        `${donde} no deja cargar agk-img:, y el catalogo sale sin una sola foto`
+      ).toBe(true);
+      expect(
+        imgSrc.has('blob:'),
+        `${donde} no deja cargar blob:, y recortar una foto nueva sale en negro ` +
+          'diciendo que el archivo no es una imagen'
+      ).toBe(true);
+    }
+  });
+
+  /**
    * Y LO QUE NO SE NEGOCIA, escrito aparte: que `default-src` siga siendo
    * `'self'` y que no aparezca un host remoto. Las dos comparaciones de arriba
    * pasarian igual si alguien agregara `https://cdn.loquesea` a las DOS.
