@@ -76,7 +76,32 @@ function soltarLoDeLaVentana(ventana: WebContents): void {
   for (const [clave, vigilante] of vigilantes) {
     if (vigilante.ventana === ventana) soltar(clave);
   }
+  yaAvisadas.delete(ventana);
 }
+
+/**
+ * LAS VENTANAS QUE YA TIENEN SU LIMPIEZA ENGANCHADA.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * UNA POR VENTANA, NO UNA POR SUSCRIPCION.
+ *
+ * `once('destroyed')` estaba adentro de `datos:suscribir`, asi que se
+ * enganchaba de nuevo en CADA consulta. El handler es el mismo y suelta la
+ * ventana entera, asi que los diez de mas no hacian nada — pero Node los
+ * cuenta, y a partir del onceavo escupe el
+ *
+ *     MaxListenersExceededWarning: 11 destroyed listeners added to [WebContents]
+ *
+ * que es una fuga de verdad aunque esta sea chiquita. Se llego al numero solo:
+ * Tomar Orden mira cinco consultas y ahora se queda montada (es la vista
+ * persistente), Ordenes suma dos con las cuentas abiertas, y la caja otras
+ * tantas.
+ *
+ * Un `Set` y no un contador: lo que hay que saber es "esta ventana ya tiene la
+ * suya", no cuantas veces se pidio.
+ * ────────────────────────────────────────────────────────────────────────────
+ */
+const yaAvisadas = new WeakSet<WebContents>();
 
 export type RespuestaDeSuscripcion =
   | { ok: true; filas: unknown[] }
@@ -166,7 +191,10 @@ export function abrirElPuenteDeDatos(): void {
 
       const cortar = new AbortController();
       vigilantes.set(clave, { cortar, ventana });
-      ventana.once('destroyed', () => soltarLoDeLaVentana(ventana));
+      if (!yaAvisadas.has(ventana)) {
+        yaAvisadas.add(ventana);
+        ventana.once('destroyed', () => soltarLoDeLaVentana(ventana));
+      }
 
       base.watch(
         consulta.sql,
