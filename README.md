@@ -16,7 +16,7 @@ Seis vistas:
 |---|---|
 | **Dashboard** | Pulso del día: ventas, órdenes activas, top de productos |
 | **Tomar Orden** | Catálogo → carrito → cobro |
-| **Órdenes** | Tablero de órdenes en curso, cambios de estado, tiempos |
+| **Órdenes** | Tablero de órdenes en curso, cambios de estado, tiempos, y las cuentas abiertas (§5.24) |
 | **Productos** | Catálogo: categorías, productos, precios, fotos, disponibilidad |
 | **Caja** | Apertura y cierre de turno, movimientos de efectivo, arqueo |
 | **Reportes** | Históricos por rango, por producto, por empleado |
@@ -1382,6 +1382,106 @@ mano al lado — que era lo que hacía antes, y por eso no habría notado nada.
 es lo que pidieron; el error de mandar el plato equivocado se descubre cuando ya está en la mesa.
 No se congela en la línea —el nombre y el precio sí, son lo que se vendió— porque la foto no es
 un dato de la venta: se busca en el catálogo mientras el carrito está abierto.
+
+---
+
+### 5.24 Las cuentas abiertas
+
+Un cliente se sienta, pide, la cocina prepara, come, y paga al irse. Entre que pide y que paga
+hay una orden **real** —con número, con ticket y en el tablero de la cocina— que todavía no
+tiene la plata.
+
+Hasta acá una orden solo podía existir pagada: `create_order` exigía `Σ pagos == total` y sin
+eso no escribía nada. Es la regla que sostiene todo el dinero del sistema (5.11 y 5.15), y no
+se afloja para todos.
+
+#### Una venta cuadra exacto. Una cuenta nace en cero. Nada en el medio.
+
+La primera versión aceptaba una cuenta con *menos* pagos que el total. Suena más flexible y es
+peor: con esa regla, un error del cliente que escriba una venta cobrada de menos entra igual —
+tiene pagos, no llegan al total, es una cuenta. Nadie se entera hasta el arqueo.
+
+Con "cero exacto" esas dos cosas se vuelven a distinguir del lado del servidor. Una cuenta trae
+`payments: []` y nada más; cualquier otra cosa con los pagos mal cuadrados sigue siendo lo que
+siempre fue: un rechazo que va al buzón.
+
+La excepción **se pide, no se deduce**: el payload lleva `abierta: true`, y sin la bandera el
+invariante es exactamente el de antes. `is true` y no `= true`, para que un payload sin el
+campo signifique "esta es una venta normal" y no "quién sabe".
+
+#### No hay columna `pagada`
+
+Una cuenta abierta es una orden cuya suma de pagos es menor que su total, y eso ya se puede
+preguntar. Una columna sería una segunda definición de lo mismo — y la que se queda vieja el
+día que un pago entre por otro lado. `esta_saldada()` da la respuesta en un solo sitio.
+
+Por eso la bandera solo viaja hacia arriba: `agrupar` la deduce de la evidencia (la orden viene
+sin un solo pago) en vez de leerla de una columna que no existe. Deducirla ahí no afloja nada,
+porque el permiso se pidió antes y en el único sitio que puede escribir estas filas:
+`nuevaOrdenSchema` exige la bandera explícita de la pantalla, y `crearOrden` valida el agregado
+antes de tocar la réplica. Los tres eslabones comprueban, y ninguno se cree al anterior.
+
+#### El cobro es aparte, y entero
+
+`settle_order` cobra lo que falta, exacto, de una vez. **No admite abonos**: un abono parcial
+suena útil y trae una cola entera atrás —cuánto queda debiendo, en qué turno entró cada parte,
+qué pasa con el arqueo de un turno que cobró la mitad de una cuenta que se salda al día
+siguiente—. Nada de eso lo pide el mostrador, y todo eso se puede agregar después sin romper
+esto.
+
+Idempotente por los ids de los pagos, que los genera el cliente (5.17). Nunca hace `UPDATE`
+sobre la orden: que quede saldada es la consecuencia de que sus pagos sumen el total, no una
+columna que alguien prenda.
+
+En la cola de sync esto obligó a un cambio fino: `order_payments` salió de la lista de
+huérfanas. Una línea suelta sigue siendo una orden partida (5.1) y va al buzón; un **pago**
+suelto ya no, porque cobrar una cuenta escribe pagos sobre una orden creada horas antes y su
+cabecera no tiene por qué volver a pasar.
+
+#### Las cuentas se cierran antes que la caja
+
+`close_shift` suma los pagos de las órdenes **del turno**. Cobrar una cuenta de un turno ya
+cerrado le agregaría efectivo por la espalda a un arqueo que el dueño ya leyó (5.6), así que se
+rechaza — en el servidor y en la réplica, con la misma regla.
+
+La consecuencia es una regla de mostrador sana y fácil de decir, y la pantalla de cierre la
+dice en el último momento en que se puede hacer algo. **No frena el cierre**: el dueño manda, y
+una cuenta puede ser incobrable de verdad.
+
+Una orden sin turno (se vendió sin caja abierta, 5.6) **sí** se puede saldar: no hay ningún
+arqueo al que le cambie el número.
+
+#### La salida de una cuenta que nadie va a pagar
+
+De lo anterior sale un caso que hay que nombrar, porque no se ve leyendo ninguna de las dos
+mitades por separado: cerrado el turno, esa cuenta **no se cobra nunca más**. `settle_order` la
+rechaza para siempre, y `open_shift` no la vuelve a adoptar — solo adopta las que no tienen
+turno.
+
+Su única salida es anularla, y funciona porque no tiene un cinco de efectivo que devolver: el
+bloque del `payout` se salta entero y no hace falta ninguna caja abierta. Eso lo fija un test,
+porque es un `if (efectivo > 0)` que alguien puede "endurecer" sin ver qué sostiene.
+
+Y el botón tiene que estar **en la lista de cuentas**: el tablero filtra por
+`business_day = hoy`, así que una cuenta de ayer aparece en la lista y en ningún otro lado. Sin
+ese botón la fila se queda para siempre, sumando a "Sin cobrar" una plata que ya no existe.
+`Cuenta incobrable` es un motivo de anulación propio por la misma razón que los otros son
+cerrados (5.16): mezclada en "el cliente se arrepintió", la comida servida y no cobrada deja de
+ser un número que se pueda mirar a fin de mes.
+
+#### Lo que las cuentas le rompieron al reporte
+
+`total` suma lo **vendido** y `pagosPorMetodo` suma lo **cobrado**. Mientras toda orden nacía
+pagada los dos daban igual; con las cuentas abiertas dejan de dar igual, y la diferencia se lee
+exactamente igual que plata faltante.
+
+Por eso `ventasPorDia` trae una columna `cuentas` —lo que le falta a cada orden para estar
+saldada, que es `esta_saldada()` dicho en SQLite— y la pantalla muestra "En cuentas sin cobrar".
+El reporte explica su propia resta en vez de dejársela a alguien que se acuerde.
+
+La reconciliación diaria (5.19) **no** se tocó, y conviene decir por qué: compara local contra
+servidor —los mismos ids, los mismos totales, la misma cantidad de pagos— y una cuenta abierta
+está igual de impaga en los dos lados. Cuadra sola.
 
 ---
 
