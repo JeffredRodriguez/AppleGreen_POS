@@ -189,19 +189,45 @@ export function App() {
           {/* Arriba de la vista, no dentro: el reloj es de la maquina y sigue
               corrido en las siete pantallas. */}
           <Reloj estado={reloj} />
+          {/* ──────────────────────────────────────────────────────────────
+              TOMAR ORDEN NO SE DESMONTA. Se esconde.
+
+              Es la unica pantalla con trabajo SIN GUARDAR: el carrito, las
+              variantes elegidas, la nota de una linea y el reparto del cobro
+              viven en el estado de `Mostrador` hasta que alguien cobra. En el
+              chero de vistas —donde estaba— mirar el tablero de ordenes un
+              segundo desmontaba el arbol y la orden a medio armar se perdia
+              sin decir nada, con el cliente enfrente.
+
+              Solo esta. Ordenes, Reportes, Tablero y Caja se vuelven a leer
+              de la replica al abrirlas, asi que dejarlas montadas costaria
+              suscripciones vivas a cambio de nada. Lo que se mantiene vivo es
+              lo que se perderia, no todo.
+
+              `hidden` y no un `display:none` escrito a mano: tambien la saca
+              del arbol de accesibilidad, asi que un lector de pantalla no
+              recorre un mostrador invisible mientras se mira otra cosa.
+
+              LO QUE ESTO **NO** HACE: sobrevivir a cerrar la app ni a salir de
+              la sesion. Al salir, el arbol entero se desmonta a proposito — un
+              carrito es de quien lo estaba armando, y firma con su nombre
+              (README 5.8).
+              ────────────────────────────────────────────────────────────── */}
+          <div className="vista-viva" hidden={vista !== 'take-order'}>
+            {/* La hora CORREGIDA, como función: la vigencia de una promo se mide
+                cuando el carrito cambia, no cuando se montó la pantalla — un
+                mostrador abierto ocho horas evaluaría toda la tarde con la hora
+                de la mañana. */}
+            <TomarOrden ahora={() => new Date(Date.now() - (reloj?.offsetMs ?? 0))} />
+          </div>
+
           {/* Ajustes nacio en F2 porque la reconciliacion necesitaba donde
               vivir; Productos es F3 y Tomar orden es F4. Las otras cuatro
               siguen siendo relleno con su fase. */}
-          {vista === 'settings' ? (
+          {vista === 'take-order' ? null : vista === 'settings' ? (
             <Ajustes rol={sesion.rol} />
           ) : vista === 'products' ? (
             <Productos ahora={() => new Date(Date.now() - (reloj?.offsetMs ?? 0))} />
-          ) : vista === 'take-order' ? (
-            /* La hora CORREGIDA, como función: la vigencia de una promo se mide
-               cuando el carrito cambia, no cuando se montó la pantalla — un
-               mostrador abierto ocho horas evaluaría toda la tarde con la hora
-               de la mañana. */
-            <TomarOrden ahora={() => new Date(Date.now() - (reloj?.offsetMs ?? 0))} />
           ) : vista === 'orders' ? (
             /* El dia de negocio sale del reloj CORREGIDO y del corte de las 5
                am (README 5.5): a las 11 de la noche del martes la orden sigue

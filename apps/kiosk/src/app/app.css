@@ -64,3 +64,14 @@ body {
   height: 26px;
   object-fit: contain;
 }
+
+/* --- La vista que no se desmonta ----------------------------------------
+   El envoltorio de Tomar Orden (ver App.tsx). `height: 100%` porque
+   `.tomar-orden` lo pide de su padre, y sin esto el envoltorio se queda en
+   alto automatico y el mostrador pierde su altura.
+
+   No se le escribe `display`: asi el `display: none` que el navegador le da a
+   `[hidden]` sigue mandando cuando la vista esta escondida. */
+.vista-viva {
+  height: 100%;
+}
