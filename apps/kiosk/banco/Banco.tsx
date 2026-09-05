@@ -687,6 +687,7 @@ export function Banco() {
               <LasCuentas
                 cuentas={CUENTAS_DE_MUESTRA}
                 alCobrar={() => Promise.resolve({ ok: true })}
+                alAnular={() => undefined}
               />
               <TableroDeOrdenes
                 ordenes={ORDENES_DE_MUESTRA}

@@ -113,7 +113,13 @@ export function Ordenes({ dia }: OrdenesProps) {
   return (
     <>
       {cuentas.estado === 'listo' ? (
-        <LasCuentas cuentas={cuentas.filas} alCobrar={cobrarLaCuenta} />
+        <LasCuentas
+          cuentas={cuentas.filas}
+          alCobrar={cobrarLaCuenta}
+          alAnular={(cuenta, motivo) =>
+            hacer({ nombre: 'cambiarEstado', id: cuenta.id, estado: 'cancelled', motivo })
+          }
+        />
       ) : null}
 
       <TableroDeOrdenes

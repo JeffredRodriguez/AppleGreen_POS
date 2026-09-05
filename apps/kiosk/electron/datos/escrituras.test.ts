@@ -890,6 +890,37 @@ describe('cambiar el estado de una orden', () => {
     expect(hecho.some((h) => h.sql.startsWith('UPDATE'))).toBe(false);
   });
 
+  /**
+   * LA UNICA SALIDA DE UNA CUENTA INCOBRABLE, y por eso se prueba.
+   *
+   * Una cuenta de un turno ya cerrado no se cobra nunca mas: `settle_order` la
+   * rechaza y `open_shift` no la vuelve a adoptar. Anularla es lo unico que
+   * queda, y solo funciona porque no tiene un cinco de efectivo que devolver —
+   * el `if (efectivo > 0)` se salta entero y no hace falta ninguna caja.
+   *
+   * Si alguien "endurece" la anulacion pidiendo caja abierta siempre, esa
+   * cuenta se queda en la lista para siempre, sumando a "Sin cobrar" una plata
+   * que ya no existe. Es un renglon de una linea y no se ve leyendo el codigo.
+   */
+  it('una cuenta SIN pagos se anula con la caja cerrada, y sin mover plata', async () => {
+    // `sum(amount)` sobre cero filas devuelve NULL, no 0: es lo que contesta
+    // SQLite de verdad y lo que el `?? 0` tiene que absorber.
+    const { db, hecho } = conEstado('ready', { "method = 'cash'": [{ suma: null }] });
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', motivo: 'Cuenta incobrable' },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: true, id: ORDEN });
+    // Ni un movimiento de caja: no salio plata del cajon porque nunca entro.
+    expect(hecho.some((h) => h.sql.startsWith('INSERT INTO cash_movements'))).toBe(false);
+    // Y si se anulo de verdad: sale de `cuentasAbiertas`, que filtra las anuladas.
+    expect(hecho.some((h) => h.sql.startsWith('UPDATE orders SET status'))).toBe(true);
+  });
+
   /** El rastro sale de la SESION, no de lo que diga la pantalla (README 5.8). */
   it('el rastro se firma con el empleado de la sesion', async () => {
     const { db, hecho } = conEstado('pending');

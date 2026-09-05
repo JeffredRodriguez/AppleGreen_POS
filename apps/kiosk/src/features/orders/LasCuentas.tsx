@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Boton, Cifra, Estado, Panel } from '@agk/ui-glass';
-import { formatearColones } from '@agk/core';
+import { MOTIVOS_DE_ANULACION, formatearColones } from '@agk/core';
 import type { CuentaAbierta } from '@agk/core';
 import { PagoDeLaOrden } from '../../shared/ui/index.js';
 import type { ResultadoDelCobro } from '../../shared/ui/index.js';
@@ -42,9 +42,15 @@ export interface LasCuentasProps {
     cuenta: CuentaAbierta,
     pagos: { method: string; amount: number; referenceNumber?: string }[]
   ) => Promise<ResultadoDelCobro>;
+  /**
+   * DA LA CUENTA POR PERDIDA. Es la única salida que tiene una cuenta que no
+   * se va a cobrar, y por qué tiene que estar acá se explica abajo, en el
+   * botón.
+   */
+  alAnular: (cuenta: CuentaAbierta, motivo: string) => void;
 }
 
-export function LasCuentas({ cuentas, alCobrar }: LasCuentasProps) {
+export function LasCuentas({ cuentas, alCobrar, alAnular }: LasCuentasProps) {
   /**
    * LA CUENTA QUE SE ESTA COBRANDO, o `null`.
    *
@@ -53,6 +59,8 @@ export function LasCuentas({ cuentas, alCobrar }: LasCuentasProps) {
    * habría forma de saber cuál se está por confirmar.
    */
   const [cobrando, setCobrando] = useState<string | null>(null);
+  /** La cuenta a la que se le están pidiendo los motivos, o `null`. */
+  const [anulando, setAnulando] = useState<string | null>(null);
 
   if (cuentas.length === 0) return null;
 
@@ -96,11 +104,59 @@ export function LasCuentas({ cuentas, alCobrar }: LasCuentasProps) {
 
                 <Boton
                   variante={cobrando === cuenta.id ? 'fantasma' : 'normal'}
-                  onClick={() => setCobrando(cobrando === cuenta.id ? null : cuenta.id)}
+                  onClick={() => {
+                    setAnulando(null);
+                    setCobrando(cobrando === cuenta.id ? null : cuenta.id);
+                  }}
                 >
                   {cobrando === cuenta.id ? 'Cancelar' : 'Cobrar'}
                 </Boton>
+
+                {/* LA UNICA SALIDA DE UNA CUENTA QUE NO SE VA A COBRAR, y
+                    tiene que estar EN ESTA LISTA.
+
+                    Una cuenta de un turno ya cerrado no se cobra nunca más:
+                    `settle_order` la rechaza y `open_shift` no la vuelve a
+                    adoptar —solo adopta las que no tienen turno—. Y como esta
+                    lista no filtra por día, la de ayer aparece acá y en ningún
+                    otro lado: el tablero mira `business_day = hoy`, así que su
+                    botón de anular no la alcanza.
+
+                    Sin esto, esa fila se queda para siempre, sumando a "Sin
+                    cobrar" una plata que ya no existe. */}
+                <Boton
+                  variante="peligro"
+                  onClick={() => {
+                    setCobrando(null);
+                    setAnulando(anulando === cuenta.id ? null : cuenta.id);
+                  }}
+                >
+                  Anular
+                </Boton>
               </div>
+
+              {/* Los mismos motivos y el mismo dibujo que el tablero: es la
+                  misma anulación, y verla distinta según dónde se tocó sería
+                  hacerla parecer otra cosa. */}
+              {anulando === cuenta.id ? (
+                <div className="orden-anular">
+                  <span>¿Por qué se anula?</span>
+                  <div className="orden-anular-motivos">
+                    {MOTIVOS_DE_ANULACION.map((motivo) => (
+                      <Boton
+                        key={motivo}
+                        variante="fantasma"
+                        onClick={() => {
+                          setAnulando(null);
+                          alAnular(cuenta, motivo);
+                        }}
+                      >
+                        {motivo}
+                      </Boton>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
 
               {/* EL MISMO PANEL DE COBRO DEL MOSTRADOR, no uno parecido. Los
                   métodos, la casilla del efectivo con su vuelto y el reparto

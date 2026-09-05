@@ -222,7 +222,8 @@ export function Caja({
                 <Estado forma="barra" tono="aviso">
                   <span>
                     Quedan {formatearColones(deudaSinCobrar)} en cuentas sin cobrar. Si
-                    cerrás la caja ya no se van a poder cobrar en este turno.
+                    cerrás la caja ya no se van a poder cobrar, ni hoy ni después: lo
+                    único que va a quedar es anularlas.
                   </span>
                 </Estado>
               ) : null}

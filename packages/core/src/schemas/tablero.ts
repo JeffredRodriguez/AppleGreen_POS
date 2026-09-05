@@ -174,12 +174,25 @@ export type CambioDeEstadoPayload = z.infer<typeof cambioDeEstadoPayloadSchema>;
  *
  * Van como texto en `cancel_reason` —no hay enum en la base para esto— pero la
  * pantalla ofrece estos y nada mas.
+ *
+ * `Cuenta incobrable` es de las cuentas abiertas y es la razon por la que esta
+ * lista tuvo que crecer: una cuenta que nadie va a pagar TIENE que poder
+ * cerrarse, y sin un motivo propio se anularia como "el cliente se arrepintio"
+ * —que es otra cosa: ahi no se cocino nada—. Cuanto se pierde por comida
+ * servida y no cobrada es un numero que el dueño quiere ver solo, no mezclado
+ * con los errores de cocina.
+ *
+ * UNA SOLA LISTA para el tablero y para las cuentas, a proposito. Una cuenta
+ * del dia esta en los dos sitios, y dos listas distintas serian dos textos
+ * distintos para la misma anulacion segun donde se toco el boton — que es
+ * justo lo que un motivo cerrado existe para impedir.
  */
 export const MOTIVOS_DE_ANULACION = [
   'Se equivocó el pedido',
   'El cliente se arrepintió',
   'Se cayó o se dañó',
   'Se cobró de más',
+  'Cuenta incobrable',
   'Prueba del sistema'
 ] as const;
 
