@@ -1987,7 +1987,7 @@ toda una clase de errores de punto flotante.
 |---|---|---|
 | Spike de PowerSync | **Cumplido.** F2 desbloqueada ([`SPIKE.md`](./SPIKE.md)) | A, hecho en F0 |
 | RPC obligatorio para tablas de dinero (§5.11) | **Probado:** el INSERT directo da 403 por RLS | A, hecho en F0 |
-| Sesión offline con token vencido | Mitigación diseñada, sin implementar | A, F2 |
+| Sesión offline con token vencido | **Cerrado en F2.** El token se renueva solo al volver la red; `diaSimulado.test.ts` le corre la fecha a la sesión para vencerlo durante el corte y exige que la cola se vacíe sin que nadie teclee el PIN | A, hecho en F2 |
 | Firma de código (certificado OV, ~$200–400/año) | **Decisión del cliente, pendiente.** El instalador sale sin firmar y SmartScreen advierte una vez | Cliente |
 | Rendimiento del glass en la PC real | Sin medir. Ya hay app de escritorio con la que medirlo | Todos, F0 |
 | Respaldo con una sola PC | Ver abajo | A, F6 |
