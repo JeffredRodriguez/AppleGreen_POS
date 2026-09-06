@@ -236,9 +236,25 @@ model Order {
   cancelledBy  String? @map("cancelled_by") @db.Uuid
   cancelReason String? @map("cancel_reason")
 
+  /// LA CUENTA A LA QUE PERTENECE ESTA RONDA: el id de la PRIMERA orden.
+  ///
+  /// Nula en la primera, que ES la cuenta — asi no hay que reescribirla para
+  /// "ligarla", que seria un UPDATE sobre una orden ya escrita. Agregarle algo
+  /// a una cuenta abierta es una orden NUEVA que apunta a esta, porque una
+  /// orden se escribe completa y no se retoca (README 5.1 y 5.24). La lista de
+  /// cuentas agrupa por coalesce(tab_id, id).
+  ///
+  /// Solo la lleva una orden que nace SIN pagos: una venta cobrada no
+  /// pertenece a ninguna cuenta, y colgada de una su plata se contaria dos
+  /// veces. Lo comprueban el schema del cliente y create_order.
+  tabId String? @map("tab_id") @db.Uuid
+
   employee    Employee             @relation("orderEmployee", fields: [employeeId], references: [id])
   cancelledByEmployee Employee?    @relation("orderCancelledBy", fields: [cancelledBy], references: [id])
   shift       CashShift?           @relation(fields: [shiftId], references: [id])
+  /// La cuenta que empezo esta ronda, y las rondas que le colgaron a esta.
+  cuenta      Order?               @relation("rondasDeLaCuenta", fields: [tabId], references: [id])
+  rondas      Order[]              @relation("rondasDeLaCuenta")
   items       OrderItem[]
   payments    OrderPayment[]
   discounts   OrderDiscount[]
@@ -252,6 +268,11 @@ model Order {
   @@index([businessDay])
   @@index([status])
   @@index([shiftId])
+  /// En Postgres este indice es PARCIAL —`where tab_id is not null`— porque la
+  /// mayoria de las ventas se cobran y punto, y sin el filtro seria casi todo
+  /// nulos. Prisma no sabe escribir indices parciales; la migracion a mano si,
+  /// y es la que manda (README 5.4).
+  @@index([tabId])
   @@map("orders")
 }
 

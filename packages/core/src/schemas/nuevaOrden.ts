@@ -82,6 +82,14 @@ export const nuevaOrdenSchema = z
      * las dos tienen que poder distinguirse.
      */
     abierta: z.boolean().optional(),
+    /**
+     * ESTA ORDEN ES OTRA RONDA DE UNA CUENTA QUE YA ESTA ABIERTA.
+     *
+     * El id de la PRIMERA orden de esa cuenta. Lo manda la pantalla porque es
+     * lo unico que el main no puede adivinar: quien cobra eligio a que mesa se
+     * le suma esto. Todo lo demas de la orden se arma igual que siempre.
+     */
+    tabId: idSchema.optional(),
     items: z.array(lineaNuevaSchema).min(1, 'una orden sin líneas no es una orden'),
     discounts: z.array(descuentoNuevoSchema),
     payments: z.array(pagoNuevoSchema)
@@ -89,6 +97,16 @@ export const nuevaOrdenSchema = z
   .refine((o) => (o.abierta === true ? o.payments.length === 0 : o.payments.length > 0), {
     message: 'una orden se cobra al crearse, y una cuenta abierta nace sin pagos',
     path: ['payments']
+  })
+  .refine((o) => o.tabId === undefined || o.abierta === true, {
+    // Una ronda se suma a una cuenta, asi que nace abierta como la primera. Una
+    // venta cobrada colgada de una cuenta contaria su plata dos veces.
+    message: 'una ronda de una cuenta nace abierta, igual que la primera',
+    path: ['tabId']
+  })
+  .refine((o) => o.tabId !== o.id, {
+    message: 'una cuenta no puede ser una ronda de si misma',
+    path: ['tabId']
   });
 
 export type NuevaOrden = z.infer<typeof nuevaOrdenSchema>;

@@ -693,6 +693,10 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
         ? {}
         : { customerName: texto(leer(cabecera, 'customer_name')) }),
       ...(sinUnSoloPago ? { abierta: true } : {}),
+      /* LA CUENTA A LA QUE PERTENECE, si esta orden es otra ronda. Se copia de
+         la fila y no se deduce de nada: la primera ronda la tiene nula porque
+         la cuenta ES ella, y eso ya viene decidido desde la pantalla. */
+      ...(leer(cabecera, 'tab_id') == null ? {} : { tabId: texto(leer(cabecera, 'tab_id')) }),
       subtotal: entero(leer(cabecera, 'subtotal')),
       discountTotal: entero(leer(cabecera, 'discount_total')),
       taxTotal: 0,

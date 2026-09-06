@@ -192,6 +192,89 @@ export function repartirElCobro(
  * entre los primeros, que es la unica forma de que tres partes de ₡1 000 den
  * 334+333+333.
  */
+/** Una orden de la cuenta, con lo que le falta para estar saldada. */
+export interface OrdenPorCobrar {
+  id: string;
+  falta: Colones;
+}
+
+/** Los pagos que le tocan a una orden. Suman EXACTO su `falta`. */
+export interface CobroDeUnaOrden {
+  id: string;
+  pagos: PagoDelCobro[];
+}
+
+/**
+ * REPARTIR UN COBRO ENTRE LAS RONDAS DE UNA CUENTA.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * EL CLIENTE PAGA UNA VEZ; LA BASE COBRA ORDEN POR ORDEN.
+ *
+ * Una cuenta con tres rondas son TRES ordenes, cada una con su total y su
+ * ticket (ver `tabId` en el schema de la orden). `settle_order` cobra UNA, y
+ * exige `Σ pagos == total` de esa orden, exacto. Pero quien paga no paga por
+ * ronda: pone ₡20 000 sobre una cuenta de ₡18 500 y ya.
+ *
+ * Esto es la traduccion entre las dos cosas. Entra lo que el mostrador
+ * repartio entre metodos —lo APLICADO, sin vuelto— y sale que le toca a cada
+ * orden.
+ *
+ * SE PARTE UN PAGO SI HACE FALTA, y no es un problema: una tarjeta de ₡10 000
+ * que tapa ₡6 000 de la primera ronda y ₡4 000 de la segunda son dos filas de
+ * `order_payments` con el mismo metodo —y el mismo comprobante, si lo hay—,
+ * que es exactamente lo que paso en la vida real. Lo que NO se puede es
+ * redondear: cada orden tiene que quedar en su numero, al colon.
+ *
+ * EN ORDEN, Y EL ORDEN IMPORTA. Las rondas se llenan de la mas vieja a la mas
+ * nueva y los pagos se gastan en el orden en que se eligieron. Con eso el
+ * reparto es determinista: el mismo cobro dos veces da las mismas filas, que
+ * es lo que hace que un reintento se pueda comparar con lo que ya esta.
+ *
+ * SI LOS PAGOS NO ALCANZAN, las ultimas ordenes quedan cortas y esta funcion
+ * no protesta: no es su trabajo. Lo rechaza quien escribe —`cobrarCuenta`
+ * comprueba orden por orden contra la replica— y lo vuelve a rechazar
+ * `settle_order`. Aca inventar un pago que nadie hizo seria peor que devolver
+ * un reparto corto.
+ * ────────────────────────────────────────────────────────────────────────────
+ */
+export function repartirEntreLasOrdenes(
+  ordenes: readonly OrdenPorCobrar[],
+  pagos: readonly PagoDelCobro[]
+): CobroDeUnaOrden[] {
+  /* Copia con el monto mutable: lo que se va gastando. Los de afuera no se
+     tocan — el que llama sigue teniendo su lista para mostrarla. */
+  const porGastar = pagos.map((p) => ({ pago: p, queda: p.amount }));
+  let i = 0;
+
+  return ordenes.map((orden) => {
+    let falta = orden.falta;
+    const suyos: PagoDelCobro[] = [];
+
+    while (falta > 0 && i < porGastar.length) {
+      const actual = porGastar[i];
+      if (actual === undefined) break;
+      if (actual.queda <= 0) {
+        i += 1;
+        continue;
+      }
+
+      const toma = Math.min(actual.queda, falta);
+      suyos.push({
+        method: actual.pago.method,
+        amount: toma,
+        ...(actual.pago.referenceNumber === undefined
+          ? {}
+          : { referenceNumber: actual.pago.referenceNumber })
+      });
+      actual.queda -= toma;
+      falta -= toma;
+      if (actual.queda === 0) i += 1;
+    }
+
+    return { id: orden.id, pagos: suyos };
+  });
+}
+
 export function repartirEnPartesIguales(monto: Colones, entre: number): Colones[] {
   if (entre <= 0) return [];
   // Negativo significa que lo tecleado a mano ya se paso del total. No hay

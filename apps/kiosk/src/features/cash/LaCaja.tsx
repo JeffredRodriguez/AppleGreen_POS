@@ -1,9 +1,9 @@
 import { Panel } from '@agk/ui-glass';
 import {
-  cuentaAbiertaSchema,
   empleadoSchema,
   movimientoDeCajaSchema,
   nombreDelEmpleado,
+  rondaDeLaCuentaSchema,
   turnoDeCajaSchema,
   uuidV7
 } from '@agk/core';
@@ -43,7 +43,7 @@ export function LaCaja({ dia }: LaCajaProps) {
   const huerfanas = useConsulta('huerfanasDelDia', UN_NUMERO, [dia]);
   /* Las cuentas abiertas, para avisar antes de cerrar: despues del cierre esa
      plata ya no tiene por donde entrar (README 5.6). */
-  const cuentas = useConsulta('cuentasAbiertas', cuentaAbiertaSchema);
+  const cuentas = useConsulta('cuentasAbiertas', rondaDeLaCuentaSchema);
 
   if (turnos.estado === 'cargando') {
     return (

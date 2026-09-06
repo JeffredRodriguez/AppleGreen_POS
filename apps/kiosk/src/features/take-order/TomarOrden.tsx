@@ -8,10 +8,10 @@ import {
   uuidV7,
   varianteSchema
 } from '@agk/core';
-import type { NuevaOrden } from '@agk/core';
+import type { CuentaAbierta, NuevaOrden } from '@agk/core';
 import { escribir, useConsulta } from '../../shared/datos/index.js';
 import { Mostrador } from './Mostrador.js';
-import { clienteDeLaOrden, notaDeLaLinea } from './carrito.js';
+import { clienteDeLaOrden, notaDeLaLinea, ponerCliente } from './carrito.js';
 import type { Carrito, PagoDelCobro } from './carrito.js';
 import type { ResultadoDelCobro } from '../../shared/ui/index.js';
 import './tomarOrden.css';
@@ -39,9 +39,21 @@ export interface TomarOrdenProps {
    * la PC dice que son las dos.
    */
   ahora: () => Date;
+  /**
+   * LA CUENTA A LA QUE SE LE ESTA SUMANDO UNA RONDA, si hay una.
+   *
+   * Viene del shell porque se elige en Órdenes: "agregale algo a lo de don
+   * Beto". Con esto puesto, lo que se arme acá no se cobra — se escribe como
+   * una orden NUEVA que apunta a esa cuenta (README 5.24), con su ticket para
+   * la cocina y su lugar en el tablero, y la plata entra cuando se cobre la
+   * cuenta entera.
+   */
+  cuenta?: CuentaAbierta;
+  /** Salir del modo sin haber agregado nada. */
+  alSoltarLaCuenta?: () => void;
 }
 
-export function TomarOrden({ ahora }: TomarOrdenProps) {
+export function TomarOrden({ ahora, cuenta, alSoltarLaCuenta }: TomarOrdenProps) {
   const categorias = useConsulta('categorias', categoriaSchema);
   const productos = useConsulta('productos', productoSchema);
   /*
@@ -108,6 +120,30 @@ export function TomarOrden({ ahora }: TomarOrdenProps) {
            una nota, sin un descuento o sin el tipo de orden el día que a una
            de las dos le agreguen algo. */
         alAbrirCuenta={(carrito, ordenId) => mandarLaOrden(carrito, ordenId, [], true)}
+        /* Y SUMARLE UNA RONDA ES LA MISMA OTRA VEZ, con el id de la cuenta
+           adentro. Tres salidas, una sola función que arma la orden: el día
+           que el carrito gane un campo, lo ganan las tres. */
+        {...(cuenta === undefined
+          ? {}
+          : {
+              cuentaDestino: cuenta,
+              alSumarALaCuenta: (carrito: Carrito, ordenId: string) =>
+                mandarLaOrden(
+                  /* EL NOMBRE DE LA MESA VIAJA CON LA RONDA. Quien toma la
+                     segunda ronda ya sabe de quién es y no lo vuelve a
+                     escribir, pero el ticket que sale a la cocina sí lo
+                     necesita: "Marcela" es como se entrega. Solo si la ronda
+                     no traía uno propio — lo que la pantalla dice, manda. */
+                  cuenta.cliente !== null && clienteDeLaOrden(carrito) === undefined
+                    ? ponerCliente(carrito, cuenta.cliente)
+                    : carrito,
+                  ordenId,
+                  [],
+                  true,
+                  cuenta.id
+                )
+            })}
+        {...(alSoltarLaCuenta === undefined ? {} : { alSoltarLaCuenta })}
       />
     </div>
   );
@@ -131,7 +167,10 @@ async function mandarLaOrden(
   carrito: Carrito,
   ordenId: string,
   pagos: PagoDelCobro[],
-  abierta = false
+  abierta = false,
+  /* LA CUENTA A LA QUE SE SUMA, si esto es otra ronda. Una ronda nace abierta
+     como la primera: la plata de toda la mesa entra de una vez, al final. */
+  tabId?: string
 ): Promise<ResultadoDelCobro> {
   // El nombre se recorta acá y no al teclearlo: ver `ponerCliente`.
   const cliente = clienteDeLaOrden(carrito);
@@ -140,6 +179,7 @@ async function mandarLaOrden(
     orderType: carrito.tipo,
     ...(cliente === undefined ? {} : { customerName: cliente }),
     ...(abierta ? { abierta: true } : {}),
+    ...(tabId === undefined ? {} : { tabId }),
     items: carrito.lineas.map((l) => {
       const nota = notaDeLaLinea(l);
       return {

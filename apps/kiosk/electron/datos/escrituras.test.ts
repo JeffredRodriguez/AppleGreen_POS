@@ -1560,6 +1560,8 @@ describe('desactivar', () => {
 const CUENTA = '01930000-9999-7000-8000-000000000001';
 const PAGO_2 = '01930000-9999-7000-8000-000000000002';
 const TURNO_CUENTA = '01930000-9999-7000-8000-000000000003';
+/** La segunda ronda de la misma cuenta. */
+const OTRA_RONDA = '01930000-9999-7000-8000-000000000004';
 
 /** La respuesta de `SELECT total, status, shift_id FROM orders WHERE id = ?`. */
 const laOrden = (
@@ -1572,8 +1574,7 @@ const laOrden = (
 
 const cobro = {
   nombre: 'cobrarCuenta' as const,
-  id: CUENTA,
-  pagos: [{ id: PAGO_2, method: 'cash' as const, amount: 9900 }]
+  rondas: [{ id: CUENTA, pagos: [{ id: PAGO_2, method: 'cash' as const, amount: 9900 }] }]
 };
 
 describe('abrir una cuenta', () => {
@@ -1656,7 +1657,7 @@ describe('cobrar una cuenta abierta', () => {
 
     const r = await aplicar(
       db,
-      { ...cobro, pagos: [{ id: PAGO_2, method: 'cash' as const, amount: 5000 }] },
+      { ...cobro, rondas: [{ id: CUENTA, pagos: [{ id: PAGO_2, method: 'cash' as const, amount: 5000 }] }] },
       undefined,
       CONTEXTO
     );
@@ -1673,7 +1674,7 @@ describe('cobrar una cuenta abierta', () => {
 
     const r = await aplicar(
       db,
-      { ...cobro, pagos: [{ id: PAGO_2, method: 'cash' as const, amount: 10000 }] },
+      { ...cobro, rondas: [{ id: CUENTA, pagos: [{ id: PAGO_2, method: 'cash' as const, amount: 10000 }] }] },
       undefined,
       CONTEXTO
     );
@@ -1755,8 +1756,15 @@ describe('cobrar una cuenta abierta', () => {
 
   it('rechaza un cobro sin pagos antes de tocar la base', () => {
     expect(
-      escrituraSchema.safeParse({ nombre: 'cobrarCuenta', id: CUENTA, pagos: [] }).success
+      escrituraSchema.safeParse({
+        nombre: 'cobrarCuenta',
+        rondas: [{ id: CUENTA, pagos: [] }]
+      }).success
     ).toBe(false);
+    // Y sin ninguna ronda tampoco: no hay cuenta que cobrar.
+    expect(escrituraSchema.safeParse({ nombre: 'cobrarCuenta', rondas: [] }).success).toBe(
+      false
+    );
   });
 
   it('un cobro mixto escribe las dos filas', async () => {
@@ -1766,10 +1774,14 @@ describe('cobrar una cuenta abierta', () => {
       db,
       {
         nombre: 'cobrarCuenta',
-        id: CUENTA,
-        pagos: [
-          { id: PAGO_2, method: 'cash' as const, amount: 4000 },
-          { id: PAGO, method: 'card' as const, amount: 5900 }
+        rondas: [
+          {
+            id: CUENTA,
+            pagos: [
+              { id: PAGO_2, method: 'cash' as const, amount: 4000 },
+              { id: PAGO, method: 'card' as const, amount: 5900 }
+            ]
+          }
         ]
       },
       undefined,
@@ -1778,5 +1790,59 @@ describe('cobrar una cuenta abierta', () => {
 
     expect(r).toMatchObject({ ok: true });
     expect(inserts(hecho)).toEqual(['order_payments', 'order_payments']);
+  });
+
+  /**
+   * UNA CUENTA CON DOS RONDAS SE COBRA DE UNA VEZ.
+   *
+   * Cada ronda es una orden con su total, y `settle_order` cobra UNA exacta.
+   * El cliente paga una sola vez, asi que lo que llega aca ya viene repartido
+   * entre las rondas (`repartirEntreLasOrdenes`) y las dos se escriben juntas.
+   */
+  it('cobra las dos rondas de una cuenta', async () => {
+    const { db, hecho } = baseFalsa(laOrden());
+
+    const r = await aplicar(
+      db,
+      {
+        nombre: 'cobrarCuenta',
+        rondas: [
+          { id: CUENTA, pagos: [{ id: PAGO_2, method: 'cash' as const, amount: 9900 }] },
+          { id: OTRA_RONDA, pagos: [{ id: PAGO, method: 'cash' as const, amount: 9900 }] }
+        ]
+      },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toMatchObject({ ok: true });
+    expect(inserts(hecho)).toEqual(['order_payments', 'order_payments']);
+  });
+
+  /**
+   * Y SI UNA RONDA NO CUADRA, NO SE COBRA NINGUNA.
+   *
+   * Media cuenta cobrada es una mesa que ya se fue con plata sin registrar y
+   * una fila que nadie sabe cobrar. La transaccion es de la base; lo que este
+   * test fija es que la decision se tome —que el cobro entero se rechace— y
+   * no que la segunda ronda entre igual.
+   */
+  it('si una ronda no cuadra, el cobro entero se rechaza', async () => {
+    const { db } = baseFalsa(laOrden());
+
+    const r = await aplicar(
+      db,
+      {
+        nombre: 'cobrarCuenta',
+        rondas: [
+          { id: CUENTA, pagos: [{ id: PAGO_2, method: 'cash' as const, amount: 9900 }] },
+          { id: OTRA_RONDA, pagos: [{ id: PAGO, method: 'cash' as const, amount: 5000 }] }
+        ]
+      },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r.ok).toBe(false);
   });
 });

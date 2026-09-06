@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Boton, Cifra, Estado, Panel } from '@agk/ui-glass';
 import { MOTIVOS_DE_ANULACION, formatearColones } from '@agk/core';
-import type { CuentaAbierta } from '@agk/core';
+import type { CuentaAbierta, PagoDelCobro, RondaDeLaCuenta } from '@agk/core';
 import { PagoDeLaOrden } from '../../shared/ui/index.js';
 import type { ResultadoDelCobro } from '../../shared/ui/index.js';
 
@@ -26,6 +26,20 @@ import type { ResultadoDelCobro } from '../../shared/ui/index.js';
  * que ir a buscarla.
  * ────────────────────────────────────────────────────────────────────────────
  *
+ * ────────────────────────────────────────────────────────────────────────────
+ * UNA CUENTA SON VARIAS RONDAS, Y POR ESO SE VEN.
+ *
+ * "Don Beto pidió otra cerveza" no reescribe la orden de antes: esa ya salió a
+ * la cocina, ya tiene su ticket y ya está en los reportes. Lo que se hace es
+ * otra orden apuntando a la primera (README 5.24), como una comanda de
+ * restaurante — la mesa acumula rondas.
+ *
+ * Así que cada cuenta muestra su detalle: qué se pidió, en cuántas veces y por
+ * cuánto cada una. No es adorno, es lo único que hace usable la otra mitad —
+ * QUITAR algo de una cuenta es anular la ronda equivocada, con su motivo, y
+ * para eso hay que poder verla y distinguirla.
+ * ────────────────────────────────────────────────────────────────────────────
+ *
  * Solo dibuja: recibe la lista y devuelve intenciones. Es la misma costura que
  * `TableroDeOrdenes`, y sirve para lo mismo — mirarla en el banco sin levantar
  * Electron.
@@ -36,21 +50,25 @@ export interface LasCuentasProps {
   /**
    * Cobra la cuenta entera. Los pagos vienen ya repartidos por
    * `repartirElCobro`, así que lo que llega acá es lo APLICADO — el vuelto no
-   * es un pago y no entra a la orden (README 5.15).
+   * es un pago y no entra a la orden (README 5.15). Repartirlos entre las
+   * rondas es de quien escribe, no de acá.
    */
-  alCobrar: (
-    cuenta: CuentaAbierta,
-    pagos: { method: string; amount: number; referenceNumber?: string }[]
-  ) => Promise<ResultadoDelCobro>;
+  alCobrar: (cuenta: CuentaAbierta, pagos: PagoDelCobro[]) => Promise<ResultadoDelCobro>;
   /**
-   * DA LA CUENTA POR PERDIDA. Es la única salida que tiene una cuenta que no
-   * se va a cobrar, y por qué tiene que estar acá se explica abajo, en el
-   * botón.
+   * DA UNA RONDA POR PERDIDA. Es la única forma de sacar algo de una cuenta —
+   * una orden escrita no se edita (README 5.1)— y es la salida de la cuenta
+   * entera cuando su única ronda no se va a cobrar nunca.
    */
-  alAnular: (cuenta: CuentaAbierta, motivo: string) => void;
+  alAnular: (ronda: RondaDeLaCuenta, motivo: string) => void;
+  /**
+   * SUMARLE OTRA RONDA. Abre el mostrador con esta cuenta puesta: lo que se
+   * arme ahí va a ser una orden nueva, con su ticket para la cocina, apuntando
+   * a esta.
+   */
+  alAgregar: (cuenta: CuentaAbierta) => void;
 }
 
-export function LasCuentas({ cuentas, alCobrar, alAnular }: LasCuentasProps) {
+export function LasCuentas({ cuentas, alCobrar, alAnular, alAgregar }: LasCuentasProps) {
   /**
    * LA CUENTA QUE SE ESTA COBRANDO, o `null`.
    *
@@ -59,7 +77,7 @@ export function LasCuentas({ cuentas, alCobrar, alAnular }: LasCuentasProps) {
    * habría forma de saber cuál se está por confirmar.
    */
   const [cobrando, setCobrando] = useState<string | null>(null);
-  /** La cuenta a la que se le están pidiendo los motivos, o `null`. */
+  /** La RONDA a la que se le están pidiendo los motivos, o `null`. */
   const [anulando, setAnulando] = useState<string | null>(null);
 
   if (cuentas.length === 0) return null;
@@ -97,10 +115,22 @@ export function LasCuentas({ cuentas, alCobrar, alAnular }: LasCuentasProps) {
                       Beto"— porque el papel con el número se quedó en la
                       mesa. */}
                   <span className="cuenta-cliente">{cuenta.cliente ?? 'Sin nombre'}</span>
-                  <span className="cuenta-numero">{cuenta.numero}</span>
+                  <span className="cuenta-numero">
+                    {cuenta.numero}
+                    {cuenta.rondas.length > 1
+                      ? ` · ${String(cuenta.rondas.length)} rondas`
+                      : ''}
+                  </span>
                 </div>
 
                 <Cifra tamano="total">{formatearColones(cuenta.falta)}</Cifra>
+
+                {/* AGREGAR ES OTRA ORDEN, no editar esta. Lleva al mostrador
+                    con la cuenta puesta; lo que se arme ahí sale a la cocina
+                    con su propio ticket y se suma a este total. */}
+                <Boton variante="normal" onClick={() => alAgregar(cuenta)}>
+                  Agregar
+                </Boton>
 
                 <Boton
                   variante={cobrando === cuenta.id ? 'fantasma' : 'normal'}
@@ -111,52 +141,71 @@ export function LasCuentas({ cuentas, alCobrar, alAnular }: LasCuentasProps) {
                 >
                   {cobrando === cuenta.id ? 'Cancelar' : 'Cobrar'}
                 </Boton>
-
-                {/* LA UNICA SALIDA DE UNA CUENTA QUE NO SE VA A COBRAR, y
-                    tiene que estar EN ESTA LISTA.
-
-                    Una cuenta de un turno ya cerrado no se cobra nunca más:
-                    `settle_order` la rechaza y `open_shift` no la vuelve a
-                    adoptar —solo adopta las que no tienen turno—. Y como esta
-                    lista no filtra por día, la de ayer aparece acá y en ningún
-                    otro lado: el tablero mira `business_day = hoy`, así que su
-                    botón de anular no la alcanza.
-
-                    Sin esto, esa fila se queda para siempre, sumando a "Sin
-                    cobrar" una plata que ya no existe. */}
-                <Boton
-                  variante="peligro"
-                  onClick={() => {
-                    setCobrando(null);
-                    setAnulando(anulando === cuenta.id ? null : cuenta.id);
-                  }}
-                >
-                  Anular
-                </Boton>
               </div>
 
-              {/* Los mismos motivos y el mismo dibujo que el tablero: es la
-                  misma anulación, y verla distinta según dónde se tocó sería
-                  hacerla parecer otra cosa. */}
-              {anulando === cuenta.id ? (
-                <div className="orden-anular">
-                  <span>¿Por qué se anula?</span>
-                  <div className="orden-anular-motivos">
-                    {MOTIVOS_DE_ANULACION.map((motivo) => (
-                      <Boton
-                        key={motivo}
-                        variante="fantasma"
-                        onClick={() => {
-                          setAnulando(null);
-                          alAnular(cuenta, motivo);
-                        }}
-                      >
-                        {motivo}
-                      </Boton>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
+              {/* EL DETALLE: una línea por ronda, con lo suyo y su salida.
+
+                  Se dibuja siempre, también con una sola ronda. Con una es un
+                  renglón de más; con tres es la diferencia entre poder anular
+                  la equivocada y tener que anular la cuenta entera. Y que la
+                  forma no cambie según cuántas haya es lo que hace que el
+                  botón de anular esté siempre en el mismo sitio. */}
+              <ul className="cuenta-rondas">
+                {cuenta.rondas.map((ronda) => (
+                  <li className="cuenta-ronda" key={ronda.id}>
+                    <span className="cuenta-ronda-numero">{ronda.numero}</span>
+                    <Cifra tamano="tenue">{formatearColones(ronda.falta)}</Cifra>
+
+                    {/* LA UNICA FORMA DE SACAR ALGO DE UNA CUENTA.
+
+                        Una orden escrita no se edita (README 5.1): ya salió a
+                        la cocina, ya tiene ticket y ya está en los reportes.
+                        La ronda equivocada se ANULA, con su motivo, que es el
+                        rastro que el negocio necesita para saber cuánto se
+                        pierde y por qué.
+
+                        Y tiene que estar EN ESTA LISTA. Una cuenta de un turno
+                        ya cerrado no se cobra nunca más: `settle_order` la
+                        rechaza y `open_shift` no la vuelve a adoptar. Como
+                        esta lista no filtra por día, la de ayer aparece acá y
+                        en ningún otro lado —el tablero mira `business_day =
+                        hoy`—, así que sin esto la fila se queda para siempre
+                        sumando a "Sin cobrar" una plata que ya no existe. */}
+                    <Boton
+                      variante="peligro"
+                      onClick={() => {
+                        setCobrando(null);
+                        setAnulando(anulando === ronda.id ? null : ronda.id);
+                      }}
+                    >
+                      Anular
+                    </Boton>
+
+                    {/* Los mismos motivos y el mismo dibujo que el tablero: es
+                        la misma anulación, y verla distinta según dónde se
+                        tocó sería hacerla parecer otra cosa. */}
+                    {anulando === ronda.id ? (
+                      <div className="orden-anular">
+                        <span>¿Por qué se anula?</span>
+                        <div className="orden-anular-motivos">
+                          {MOTIVOS_DE_ANULACION.map((motivo) => (
+                            <Boton
+                              key={motivo}
+                              variante="fantasma"
+                              onClick={() => {
+                                setAnulando(null);
+                                alAnular(ronda, motivo);
+                              }}
+                            >
+                              {motivo}
+                            </Boton>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
 
               {/* EL MISMO PANEL DE COBRO DEL MOSTRADOR, no uno parecido. Los
                   métodos, la casilla del efectivo con su vuelto y el reparto

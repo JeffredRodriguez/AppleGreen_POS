@@ -1483,6 +1483,48 @@ La reconciliación diaria (5.19) **no** se tocó, y conviene decir por qué: com
 servidor —los mismos ids, los mismos totales, la misma cantidad de pagos— y una cuenta abierta
 está igual de impaga en los dos lados. Cuadra sola.
 
+#### Una cuenta son varias órdenes. Cada una es una ronda
+
+"Don Beto pidió otra cerveza" **no reescribe la orden de antes**, y esa es toda la decisión.
+
+Una orden se escribe completa y no se retoca (5.1): sus líneas viajan con ella en una
+transacción, y una línea suelta va al buzón. Eso no es una limitación que haya que rodear — es lo
+que hace que una venta escrita sea un documento y no un carrito. Cuando alguien pide de nuevo,
+esa orden ya salió a la cocina, ya tiene su ticket impreso y ya está en los reportes del día.
+
+Así que agregar es **una orden nueva** que apunta a la primera, con su número y su ticket. Es
+como funciona una comanda de restaurante: la mesa acumula rondas, no se tacha la primera.
+
+| | |
+|---|---|
+| **La liga** | `orders.tab_id`, el id de la PRIMERA orden. **Nula en la primera**, que ES la cuenta: así no hay que reescribirla para ligarla, que sería un UPDATE sobre una orden ya escrita |
+| **El grupo** | `coalesce(tab_id, id)`. La consulta saca una fila por ronda; junta `agruparLasCuentas`, que es puro y se prueba con un `expect` |
+| **Quién puede** | Solo una orden que nace SIN pagos. Una venta cobrada colgada de una cuenta contaría su plata dos veces — lo rechazan el schema del cliente y `create_order` |
+| **El cobro** | `settle_order` sigue cobrando UNA orden, exacta. Quien paga paga una vez, así que `repartirEntreLasOrdenes` reparte lo aplicado entre las rondas, partiendo un pago cuando cae en el medio |
+
+**Agrupar en SQL habría sido más corto y peor.** Se perdería el detalle de cada ronda, y ese
+detalle es lo que hace usable la otra mitad.
+
+#### Quitar es anular la ronda, y no hay otra
+
+No existe "sacarle un producto a una cuenta", y no es una funcionalidad pendiente: una orden
+escrita es un documento contable. La ronda equivocada **se anula**, con su motivo, que es el
+rastro que el negocio necesita para saber cuánto se pierde y por qué (5.16).
+
+Con rondas eso además es barato: se anula la ronda equivocada, no la cuenta entera. Y funciona
+con la caja cerrada, porque una cuenta sin pagos se salta el bloque del `payout` — lo fija un
+test, por la misma razón de siempre.
+
+Por eso el botón de anular vive **en cada ronda** y no en la cuenta: con una sola ronda es la
+salida de la cuenta entera, y con tres es la diferencia entre corregir un error y tirar la mesa.
+
+#### El mostrador en modo cuenta
+
+Elegida la cuenta en Órdenes, el mostrador cambia el pie entero: **no cobra**. Una barra arriba
+dice a qué mesa se está sumando, y abajo hay un solo botón. Cobrar una ronda suelta sería posible
+y no se ofrece — partiría en dos la plata de una mesa que se levanta junta, y el arqueo tendría
+que explicar por qué la mitad de una cuenta entró tres horas antes.
+
 ---
 
 ## 6. Cómo funciona el offline

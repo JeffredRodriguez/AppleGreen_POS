@@ -25,6 +25,8 @@ import {
   ListaDeCatalogo,
   ListaDePromociones
 } from '../src/features/products';
+import { agruparLasCuentas } from '@agk/core';
+import type { CuentaAbierta } from '@agk/core';
 import { Mostrador } from '../src/features/take-order';
 import { LasCuentas, TableroDeOrdenes } from '../src/features/orders';
 import { Caja } from '../src/features/cash';
@@ -362,14 +364,24 @@ const AHORA_DEL_BANCO = Date.parse('2026-09-02T18:00:00.000Z');
 const haceMinutos = (m: number): string =>
   new Date(AHORA_DEL_BANCO - m * 60_000).toISOString();
 
-/* DOS CUENTAS ABIERTAS: una con nombre y una sin él.
+/* DOS CUENTAS ABIERTAS, Y LA PRIMERA CON DOS RONDAS.
+
+   Las filas son RONDAS —una por orden, que es lo que sale de la replica— y se
+   juntan con `agruparLasCuentas`, la misma funcion que usa la pantalla de
+   verdad. Dibujarlas ya agrupadas a mano seria mirar un caso que el codigo no
+   produce.
+
+   La de Don Beto tiene dos: pidio, y despues pidio otra vez. Es el caso que la
+   lista tiene que saber mostrar —un total y su detalle— y donde se ve que
+   anular una ronda no se lleva la cuenta entera.
 
    La segunda existe para mirar el caso feo — una cuenta que nadie sabe de
    quién es —, que es el que el mostrador impide al abrirla pero que puede
    bajar de otra PC o de una version vieja. */
-const CUENTAS_DE_MUESTRA = [
+const RONDAS_DE_MUESTRA = [
   {
     id: '01930000-cccc-7000-8000-000000000001',
+    cuentaId: '01930000-cccc-7000-8000-000000000001',
     numero: 'K1-038',
     tipo: 'dine_in' as const,
     cliente: 'Don Beto',
@@ -379,7 +391,19 @@ const CUENTAS_DE_MUESTRA = [
     creadaEn: '2026-09-02T18:05:00.000Z'
   },
   {
+    id: '01930000-cccc-7000-8000-000000000003',
+    cuentaId: '01930000-cccc-7000-8000-000000000001',
+    numero: 'K1-044',
+    tipo: 'dine_in' as const,
+    cliente: 'Don Beto',
+    total: 2600,
+    pagado: 0,
+    falta: 2600,
+    creadaEn: '2026-09-02T18:52:00.000Z'
+  },
+  {
     id: '01930000-cccc-7000-8000-000000000002',
+    cuentaId: '01930000-cccc-7000-8000-000000000002',
     numero: 'K1-041',
     tipo: 'pickup' as const,
     cliente: null,
@@ -389,6 +413,8 @@ const CUENTAS_DE_MUESTRA = [
     creadaEn: '2026-09-02T18:40:00.000Z'
   }
 ];
+
+const CUENTAS_DE_MUESTRA = agruparLasCuentas(RONDAS_DE_MUESTRA);
 
 const ORDENES_DE_MUESTRA = [
   {
@@ -461,6 +487,11 @@ export function Banco() {
     hasta: '2026-09-02'
   });
   const [vista, setVista] = useState<ViewId>('take-order');
+  /* La cuenta a la que se le esta sumando una ronda, igual que en el shell de
+     la app: se elige en Ordenes y se arma en el mostrador. Sin esto el modo no
+     se podria mirar nunca, porque no hay forma de prenderlo desde una sola
+     pantalla. */
+  const [cuentaDelBanco, setCuentaDelBanco] = useState<CuentaAbierta | null>(null);
   const [exceso, setExceso] = useState<string | null>(null);
   const [hayRed, setHayRed] = useState(true);
   const [ejes, setEjes] = useState<Record<Eje, string>>({
@@ -619,6 +650,20 @@ export function Banco() {
                  opcional a proposito— y el banco no mostraria la mitad de las
                  salidas que tiene una orden. */
               alAbrirCuenta={() => Promise.resolve({ ok: true, numero: 'K1-043' })}
+              /* Y SUMA RONDAS A UNA CUENTA. El modo entero —la barra de
+                 arriba, el pie sin metodos de pago— solo existe con esto
+                 puesto, asi que sin cablearlo el banco no lo mostraria nunca.
+                 Se prende desde Ordenes, igual que en la app. */
+              {...(cuentaDelBanco === null
+                ? {}
+                : {
+                    cuentaDestino: cuentaDelBanco,
+                    alSumarALaCuenta: () => {
+                      setCuentaDelBanco(null);
+                      return Promise.resolve({ ok: true, numero: 'K1-045' });
+                    }
+                  })}
+              alSoltarLaCuenta={() => setCuentaDelBanco(null)}
             />
           ) : vista === 'dashboard' ? (
             <Tablero
@@ -683,11 +728,20 @@ export function Banco() {
             <>
               {/* LAS CUENTAS ABIERTAS, arriba del tablero y solo cuando hay.
                   Es el estado que hay que poder mirar: plata que anda afuera,
-                  una con nombre y una sin él. */}
+                  una con dos rondas y otra sin nombre. */}
               <LasCuentas
                 cuentas={CUENTAS_DE_MUESTRA}
                 alCobrar={() => Promise.resolve({ ok: true })}
                 alAnular={() => undefined}
+                /* El banco no navega: agregar una ronda lleva al mostrador, y
+                   eso lo decide el shell de la app. Acá el botón se ve y no
+                   hace nada, que es lo que se puede mirar sin la app entera. */
+                /* Lo mismo que hace el shell de la app: guarda la cuenta y
+                   se va al mostrador. Es la unica forma de mirar el modo. */
+                alAgregar={(cuenta) => {
+                  setCuentaDelBanco(cuenta);
+                  setVista('take-order');
+                }}
               />
               <TableroDeOrdenes
                 ordenes={ORDENES_DE_MUESTRA}

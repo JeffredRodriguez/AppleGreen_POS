@@ -256,6 +256,46 @@
   color: var(--txt-tenue);
 }
 
+/* LAS RONDAS DE LA CUENTA.
+
+   Una cuenta son varias órdenes: agregarle algo no reescribe la de antes,
+   escribe otra que apunta a la primera (README 5.24). El detalle se dibuja
+   siempre —también con una sola ronda— porque es donde vive la única forma de
+   sacar algo de una cuenta: anular la ronda equivocada.
+
+   Sangradas y en tenue: son el DETALLE de la fila de arriba, no filas
+   hermanas. El borde de la izquierda es lo que dice de quién cuelgan sin
+   gastar un renglón en decirlo. */
+.cuenta-rondas {
+  list-style: none;
+  margin: 6px 0 0 4px;
+  padding: 0 0 0 10px;
+  border-left: 1px solid var(--bor-sutil);
+  display: grid;
+  gap: 4px;
+}
+
+.cuenta-ronda {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cuenta-ronda-numero {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--txt-tenue);
+  /* Se lleva el espacio que sobre para que el monto y el botón queden
+     alineados entre rondas: una columna se lee de un vistazo, tres montos a
+     distinta altura no. */
+  flex: 1;
+  min-width: 0;
+}
+/* Los motivos de anulación ocupan la fila entera, debajo de su ronda. */
+.cuenta-ronda > .orden-anular {
+  flex-basis: 100%;
+}
+
 /* El cobro se despliega DEBAJO de su fila, no en un modal: la fila de arriba
    sigue diciendo de quién es la cuenta que se está cobrando. */
 .cuenta-cobro {

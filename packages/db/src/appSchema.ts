@@ -99,7 +99,15 @@ export const COLUMNAS: Record<string, Record<string, TipoLocal>> = {
     clock_offset_ms: 'integer',
     ticket_document: 'text', // jsonb alla, texto aca
     cancelled_by: 'text',
-    cancel_reason: 'text'
+    cancel_reason: 'text',
+    /**
+     * LA CUENTA A LA QUE PERTENECE ESTA RONDA: el id de la PRIMERA orden.
+     *
+     * Nula en la primera, que ES la cuenta. Agregar algo a una cuenta abierta
+     * es una orden NUEVA que apunta a esta —una orden escrita no se retoca
+     * (README 5.1)— y la lista agrupa por `coalesce(tab_id, id)`.
+     */
+    tab_id: 'text'
   },
   order_items: {
     order_id: 'text',

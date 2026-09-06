@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Boton } from '@agk/ui-glass';
 import { businessDayOf } from '@agk/core';
+import type { CuentaAbierta } from '@agk/core';
 import { Ajustes } from './Ajustes.js';
 import { Caja } from './Caja.js';
 import { Conexion } from './Conexion.js';
@@ -51,6 +52,22 @@ export function App() {
   const [hayRed, setHayRed] = useState(() => navigator.onLine);
   const [version, setVersion] = useState<string | undefined>(undefined);
   const [reloj, setReloj] = useState<EstadoDelReloj | undefined>(undefined);
+  /**
+   * LA CUENTA A LA QUE SE LE ESTA SUMANDO UNA RONDA, o `null`.
+   *
+   * ──────────────────────────────────────────────────────────────────────────
+   * VIVE ACA ARRIBA PORQUE CRUZA DOS VISTAS.
+   *
+   * Se elige en Órdenes —"agregale algo a lo de don Beto"— y se arma en el
+   * mostrador, que es la unica pantalla que sabe tomar una orden. Ninguna de
+   * las dos puede ser dueña del dato: Órdenes se desmonta al navegar, y el
+   * mostrador no tiene por que conocer la lista de cuentas.
+   *
+   * Es lo mismo que ya pasa con `dia` y con el reloj: lo que dos vistas
+   * comparten lo tiene el shell.
+   * ──────────────────────────────────────────────────────────────────────────
+   */
+  const [cuentaDestino, setCuentaDestino] = useState<CuentaAbierta | null>(null);
 
   // La version la sabe el proceso principal, no la UI. Corriendo en el
   // navegador (`pnpm app`) no hay ninguno y el pie del login la omite.
@@ -218,7 +235,11 @@ export function App() {
                 cuando el carrito cambia, no cuando se montó la pantalla — un
                 mostrador abierto ocho horas evaluaría toda la tarde con la hora
                 de la mañana. */}
-            <TomarOrden ahora={() => new Date(Date.now() - (reloj?.offsetMs ?? 0))} />
+            <TomarOrden
+              ahora={() => new Date(Date.now() - (reloj?.offsetMs ?? 0))}
+              {...(cuentaDestino === null ? {} : { cuenta: cuentaDestino })}
+              alSoltarLaCuenta={() => setCuentaDestino(null)}
+            />
           </div>
 
           {/* Ajustes nacio en F2 porque la reconciliacion necesitaba donde
@@ -233,7 +254,18 @@ export function App() {
                am (README 5.5): a las 11 de la noche del martes la orden sigue
                siendo del martes. Se calcula aca, donde ya se conoce el offset,
                y no adentro de la pantalla. */
-            <Ordenes dia={dia} />
+            <Ordenes
+              dia={dia}
+              /* Se elige acá y se arma en el mostrador: una cuenta se le suma
+                 desde donde se la ve, y la orden se toma donde se toman las
+                 órdenes. Navegar es parte de la acción — quedarse en Órdenes
+                 después de tocar "Agregar" dejaría a alguien buscando dónde
+                 seguir. */
+              alAgregarACuenta={(cuenta) => {
+                setCuentaDestino(cuenta);
+                setVista('take-order');
+              }}
+            />
           ) : vista === 'dashboard' ? (
             /* El pulso junta lo que las otras cuatro cuentan por separado, y
                los botones llevan a cada una: es la pantalla de entrada, y

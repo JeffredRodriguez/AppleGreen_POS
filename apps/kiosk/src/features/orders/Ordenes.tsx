@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Panel } from '@agk/ui-glass';
-import { cuentaAbiertaSchema, ordenDelTableroSchema, uuidV7 } from '@agk/core';
-import type { CuentaAbierta, OrdenDelTablero, OrderStatus } from '@agk/core';
+import {
+  agruparLasCuentas,
+  ordenDelTableroSchema,
+  repartirEntreLasOrdenes,
+  rondaDeLaCuentaSchema,
+  uuidV7
+} from '@agk/core';
+import type {
+  CuentaAbierta,
+  OrdenDelTablero,
+  OrderStatus,
+  PagoDelCobro,
+  RondaDeLaCuenta
+} from '@agk/core';
 import { escribir, reimprimir, useConsulta } from '../../shared/datos/index.js';
 import { LasCuentas } from './LasCuentas.js';
 import { TableroDeOrdenes } from './TableroDeOrdenes.js';
@@ -33,16 +45,24 @@ const LATIDO_MS = 30_000;
 export interface OrdenesProps {
   /** El día de negocio a mirar. Lo calcula quien monta la pantalla. */
   dia: string;
+  /**
+   * SUMARLE OTRA RONDA A UNA CUENTA: lleva al mostrador con ella puesta.
+   *
+   * Lo maneja el shell y no esta pantalla porque cruza dos vistas: acá se
+   * elige, allá se arma. Ausente = este Órdenes no ofrece agregar (el banco,
+   * que dibuja la pantalla sin shell).
+   */
+  alAgregarACuenta?: (cuenta: CuentaAbierta) => void;
 }
 
-export function Ordenes({ dia }: OrdenesProps) {
+export function Ordenes({ dia, alAgregarACuenta }: OrdenesProps) {
   const ordenes = useConsulta('ordenesDelDia', ordenDelTableroSchema, [dia]);
   /*
    * LAS CUENTAS NO LLEVAN EL DIA. Una orden de ayer ya no se prepara, pero una
    * cuenta de ayer si se cobra: el cliente vuelve. Ver `cuentasAbiertas` en
    * `electron/datos/consultas.ts`.
    */
-  const cuentas = useConsulta('cuentasAbiertas', cuentaAbiertaSchema);
+  const rondas = useConsulta('cuentasAbiertas', rondaDeLaCuentaSchema);
   const [aviso, setAviso] = useState('');
 
   /*
@@ -85,25 +105,37 @@ export function Ordenes({ dia }: OrdenesProps) {
     });
   };
 
-  const cobrarLaCuenta = async (
-    cuenta: CuentaAbierta,
-    pagos: { method: string; amount: number; referenceNumber?: string }[]
-  ) => {
+  const cobrarLaCuenta = async (cuenta: CuentaAbierta, pagos: PagoDelCobro[]) => {
     setAviso('');
     /*
+     * QUIEN PAGA PAGA UNA VEZ; LA BASE COBRA ORDEN POR ORDEN.
+     *
+     * Una cuenta son varias rondas y cada una es una orden con su total.
+     * `settle_order` cobra UNA, exacta, así que lo que el mostrador repartió
+     * entre métodos hay que volver a repartirlo entre las rondas —partiendo un
+     * pago cuando cae en el medio—. Eso lo hace `repartirEntreLasOrdenes`, que
+     * es aritmética de dinero y por eso vive en `@agk/core` con sus pruebas.
+     *
      * EL ID DE CADA PAGO LO PONE EL CLIENTE, y es la clave de idempotencia del
      * cobro (README 5.17): `settle_order` inserta con `on conflict do nothing`,
      * asi que reenviar el mismo cobro —se corto la red y el motor reintenta—
      * no cobra dos veces.
      */
+    const repartido = repartirEntreLasOrdenes(
+      cuenta.rondas.map((r) => ({ id: r.id, falta: r.falta })),
+      pagos
+    );
+
     const r = await escribir({
       nombre: 'cobrarCuenta',
-      id: cuenta.id,
-      pagos: pagos.map((p) => ({
-        id: uuidV7(),
-        method: p.method,
-        amount: p.amount,
-        ...(p.referenceNumber === undefined ? {} : { referenceNumber: p.referenceNumber })
+      rondas: repartido.map((ronda) => ({
+        id: ronda.id,
+        pagos: ronda.pagos.map((p) => ({
+          id: uuidV7(),
+          method: p.method,
+          amount: p.amount,
+          ...(p.referenceNumber === undefined ? {} : { referenceNumber: p.referenceNumber })
+        }))
       }))
     });
     if (!r.ok) return { ok: false as const, motivo: r.motivo };
@@ -112,13 +144,17 @@ export function Ordenes({ dia }: OrdenesProps) {
 
   return (
     <>
-      {cuentas.estado === 'listo' ? (
+      {rondas.estado === 'listo' ? (
         <LasCuentas
-          cuentas={cuentas.filas}
+          cuentas={agruparLasCuentas(rondas.filas)}
           alCobrar={cobrarLaCuenta}
-          alAnular={(cuenta, motivo) =>
-            hacer({ nombre: 'cambiarEstado', id: cuenta.id, estado: 'cancelled', motivo })
+          /* SE ANULA LA RONDA, no la cuenta. Es la única forma de sacar algo de
+             una cuenta —una orden escrita no se edita (README 5.1)— y con una
+             sola ronda es, además, la salida de la cuenta entera. */
+          alAnular={(ronda: RondaDeLaCuenta, motivo: string) =>
+            hacer({ nombre: 'cambiarEstado', id: ronda.id, estado: 'cancelled', motivo })
           }
+          alAgregar={(cuenta) => alAgregarACuenta?.(cuenta)}
         />
       ) : null}
 

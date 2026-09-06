@@ -34,12 +34,28 @@ export interface CobradaProps {
   /** El nombre con el que se llama la orden, si lo dieron. */
   cliente: string | undefined;
   vuelto: Colones;
+  /**
+   * QUE PASO, en dos palabras.
+   *
+   * Cobrar no es lo unico que termina una orden: tambien se abre una cuenta, y
+   * tambien se le suma una ronda a una que ya estaba. Las tres terminan en
+   * esta pantalla, y decir "Cobrado" sobre las otras dos es decir que entro
+   * plata que no entro — en una app de dinero eso no es redaccion.
+   */
+  hecho?: string;
   /** Cuántos segundos antes de volver al mostrador. */
   segundos?: number;
   alSeguir: () => void;
 }
 
-export function Cobrada({ numero, cliente, vuelto, segundos = 12, alSeguir }: CobradaProps) {
+export function Cobrada({
+  numero,
+  cliente,
+  vuelto,
+  hecho = 'Cobrado',
+  segundos = 12,
+  alSeguir
+}: CobradaProps) {
   const [restante, setRestante] = useState(segundos * 1000);
 
   /*
@@ -82,7 +98,7 @@ export function Cobrada({ numero, cliente, vuelto, segundos = 12, alSeguir }: Co
     <div className="cobrada">
       <Panel nivel="elevada">
         <section className="cobrada-cuerpo">
-          <span className="cobrada-hecho">Cobrado</span>
+          <span className="cobrada-hecho">{hecho}</span>
 
           {vuelto > 0 ? (
             <>

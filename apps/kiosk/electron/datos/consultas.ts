@@ -45,12 +45,12 @@ import {
   filaDeEmpleadoVendedorSchema,
   filaDeGrupoSchema,
   filaDeMovimientoSchema,
-  filaDeCuentaAbiertaSchema,
   filaDeOrdenSchema,
   filaDePagoSchema,
   filaDeProductoSchema,
   filaDeProductoVendidoSchema,
   filaDePromocionSchema,
+  filaDeRondaSchema,
   filaDeSumaSchema,
   filaDeTicketSchema,
   filaDeTurnoSchema,
@@ -205,16 +205,32 @@ export const CONSULTAS = {
    *
    * Lo mas VIEJO primero, al reves que el tablero: acá lo que urge es la
    * cuenta que lleva mas rato sin cobrarse.
+   *
+   * ------------------------------------------------------------------------
+   * SALE UNA FILA POR RONDA, NO POR CUENTA.
+   *
+   * Una cuenta son varias ordenes: agregarle algo a una cuenta abierta es una
+   * orden NUEVA que apunta a la primera, porque una orden escrita no se retoca
+   * (README 5.1 y 5.24). `coalesce(o.tab_id, o.id)` es la identidad de la
+   * cuenta — nula en la primera, que ES la cuenta.
+   *
+   * Y se juntan AFUERA, en `agruparLasCuentas`. Agrupando en el SQL se perderia
+   * el detalle de cada ronda, que hace falta para dos cosas concretas: anular
+   * una ronda sola, y repartir el cobro entre ellas —`settle_order` cobra UNA
+   * orden, exacta—. Con la agrupacion en una funcion pura estan las dos, y se
+   * prueba con un `expect`.
+   * ------------------------------------------------------------------------
    */
   cuentasAbiertas: {
     sql:
-      'SELECT o.id, o.device_id, o.seq, o.order_type, o.customer_name, o.total, ' +
+      'SELECT o.id, coalesce(o.tab_id, o.id) AS cuenta_id, o.device_id, o.seq, ' +
+      'o.order_type, o.customer_name, o.total, ' +
       'o.created_at, coalesce(sum(p.amount), 0) AS pagado ' +
       'FROM orders o LEFT JOIN order_payments p ON p.order_id = o.id ' +
       "WHERE o.status <> 'cancelled' " +
       'GROUP BY o.id HAVING coalesce(sum(p.amount), 0) < o.total ' +
       'ORDER BY o.created_at',
-    fila: filaDeCuentaAbiertaSchema
+    fila: filaDeRondaSchema
   },
 
   /*

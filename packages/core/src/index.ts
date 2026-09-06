@@ -106,16 +106,26 @@ export type {
   PaymentMethod
 } from './schemas/vocabulary.js';
 
-export { repartirElCobro, repartirEnPartesIguales } from './caja/cobro.js';
+export {
+  repartirElCobro,
+  repartirEnPartesIguales,
+  repartirEntreLasOrdenes
+} from './caja/cobro.js';
 export type {
+  CobroDeUnaOrden,
   CobroRepartido,
+  OrdenPorCobrar,
   PagoDelCobro,
   ParteDelCobro,
   PartePagada
 } from './caja/cobro.js';
 
-export { cuentaAbiertaSchema, filaDeCuentaAbiertaSchema } from './schemas/cuentas.js';
-export type { CuentaAbierta } from './schemas/cuentas.js';
+export {
+  agruparLasCuentas,
+  filaDeRondaSchema,
+  rondaDeLaCuentaSchema
+} from './schemas/cuentas.js';
+export type { CuentaAbierta, RondaDeLaCuenta } from './schemas/cuentas.js';
 
 export {
   createOrderPayloadSchema,

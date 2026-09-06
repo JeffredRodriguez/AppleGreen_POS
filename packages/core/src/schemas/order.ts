@@ -144,6 +144,35 @@ const ordenBase = z.object({
    */
   abierta: z.boolean().optional(),
 
+  /**
+   * LA CUENTA A LA QUE SE SUMA ESTA RONDA. El id de la PRIMERA orden.
+   *
+   * ──────────────────────────────────────────────────────────────────────────
+   * AGREGARLE ALGO A UNA CUENTA ES UNA ORDEN NUEVA, NO EDITAR LA VIEJA.
+   *
+   * Una orden se escribe completa y no se retoca (README 5.1): sus lineas
+   * viajan con ella, en una transaccion, y una linea suelta va al buzon. Eso no
+   * es una limitacion que haya que rodear — es lo que hace que una venta
+   * escrita sea un documento y no un carrito. La orden ya salio a la cocina,
+   * ya tiene su ticket impreso y ya esta en los reportes del dia.
+   *
+   * Asi que "don Beto pidio otra cerveza" no reescribe nada: es una orden mas,
+   * con su numero y su ticket, apuntando a la cuenta. Es como funciona una
+   * comanda de restaurante — la mesa acumula rondas, no se tacha la primera.
+   *
+   * LA PRIMERA RONDA NO LO TRAE. La cuenta ES esa orden, asi que su id alcanza
+   * como identidad y no hay que volver a escribirla para "ligarla" — un UPDATE
+   * sobre una orden ya escrita es exactamente lo que no se hace. La segunda
+   * ronda apunta a la primera, la tercera tambien, y la lista agrupa por
+   * `coalesce(tab_id, id)`.
+   *
+   * SOLO EN CUENTAS. Una venta cobrada no pertenece a ninguna cuenta: si
+   * pudiera traer `tabId`, una venta normal quedaria colgada de una cuenta
+   * ajena y su plata contada dos veces. Lo comprueban este schema y el RPC.
+   * ──────────────────────────────────────────────────────────────────────────
+   */
+  tabId: idSchema.optional(),
+
   items: z.array(orderItemSchema).min(1),
   payments: z.array(orderPaymentSchema),
   discounts: z.array(orderDiscountSchema)
@@ -207,7 +236,20 @@ export const createOrderPayloadSchema = ordenBase
             )
       ),
     { message: 'un line_total no es qty x (precio + variantes)', path: ['items'] }
-  );
+  )
+  .refine((o) => o.tabId === undefined || o.abierta === true, {
+    // Una venta cobrada no pertenece a ninguna cuenta. Colgada de una, su
+    // plata se contaria dos veces: una en la venta y otra en el total de la
+    // cuenta. El RPC lo vuelve a comprobar por su cuenta.
+    message: 'solo una cuenta abierta puede ser la ronda de otra',
+    path: ['tabId']
+  })
+  .refine((o) => o.tabId !== o.id, {
+    // Una cuenta no es ronda de si misma: eso haria que `coalesce(tab_id, id)`
+    // apuntara a la orden y a la vez la marcara como continuacion de algo.
+    message: 'una cuenta no puede ser una ronda de si misma',
+    path: ['tabId']
+  });
 
 /**
  * COBRAR UNA CUENTA QUE YA ESTABA ABIERTA.

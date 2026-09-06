@@ -11,7 +11,7 @@ import {
   filaDeProductoVendidoSchema,
   grupoDeVariantesSchema,
   movimientoDeCajaSchema,
-  cuentaAbiertaSchema,
+  rondaDeLaCuentaSchema,
   ordenDelTableroSchema,
   productoSchema,
   promocionDelMotorSchema,
@@ -445,6 +445,8 @@ describe('lo que sale del main entra en el schema del renderer', () => {
       consulta: 'cuentasAbiertas',
       cruda: {
         id: UUID,
+        // La primera ronda es su propia cuenta: `coalesce(tab_id, id)`.
+        cuenta_id: UUID,
         device_id: 'K1',
         seq: 42,
         order_type: 'dine_in',
@@ -453,7 +455,7 @@ describe('lo que sale del main entra en el schema del renderer', () => {
         pagado: 0,
         created_at: '2026-09-02T18:30:00.000Z'
       },
-      delRenderer: cuentaAbiertaSchema
+      delRenderer: rondaDeLaCuentaSchema
     },
     {
       consulta: 'ticketDeLaOrden',

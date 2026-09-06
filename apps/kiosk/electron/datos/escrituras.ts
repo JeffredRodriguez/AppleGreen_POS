@@ -123,8 +123,32 @@ export const escrituraSchema = z.discriminatedUnion('nombre', [
    */
   z.object({
     nombre: z.literal('cobrarCuenta'),
-    id: idSchema,
-    pagos: z.array(pagoNuevoSchema).min(1, 'un cobro sin pagos no cobra nada')
+    /**
+     * LAS RONDAS DE LA CUENTA, cada una con lo que le toca.
+     *
+     * Una cuenta son varias ordenes (README 5.24) y `settle_order` cobra UNA,
+     * exacta. Quien paga no paga por ronda: pone un billete sobre el total. El
+     * reparto entre rondas lo hace `repartirEntreLasOrdenes` del lado de la
+     * vista, y lo que llega aca es el resultado — por eso viene una lista y no
+     * un id suelto.
+     *
+     * LAS N EN LA MISMA TRANSACCION. Cobrar la mitad de una cuenta y que la
+     * otra mitad falle deja una mesa que ya se fue con plata sin registrar y
+     * una fila que nadie sabe cobrar. En la replica es todo o nada; arriba son
+     * N llamadas, cada una idempotente por los ids de sus pagos, que la cola
+     * reintenta hasta que entran.
+     */
+    rondas: z
+      .array(
+        z.object({
+          id: idSchema,
+          pagos: z.array(pagoNuevoSchema)
+        })
+      )
+      .min(1, 'una cuenta sin rondas no se cobra')
+      .refine((r) => r.some((una) => una.pagos.length > 0), {
+        message: 'un cobro sin pagos no cobra nada'
+      })
   }),
   z.object({
     nombre: z.literal('cambiarEstado'),
@@ -398,7 +422,7 @@ export async function aplicar(
       }
       return crearOrden(db, escritura.orden, contexto);
     case 'cobrarCuenta':
-      return cobrarCuenta(db, { id: escritura.id, pagos: escritura.pagos });
+      return cobrarCuenta(db, escritura.rondas);
     case 'cambiarEstado':
       if (contexto === undefined) {
         return { ok: false, motivo: 'No se pudo saber quién está en la caja.' };
@@ -756,6 +780,9 @@ async function crearOrden(
          tuviera que adivinarlo, un bug que dejara los pagos en cero se subiria
          como cuenta legitima. Ver la migracion `las_cuentas_abiertas`. */
       ...(nueva.abierta === true ? { abierta: true as const } : {}),
+      /* LA CUENTA A LA QUE SE SUMA, si esto es otra ronda. La primera no lo
+         trae: la cuenta ES esa orden (ver `tabId` en el schema). */
+      ...(nueva.tabId === undefined ? {} : { tabId: nueva.tabId }),
 
       subtotal: nueva.items.reduce((suma, i) => suma + precioDeLinea(i), 0),
       discountTotal: nueva.discounts.reduce((suma, d) => suma + d.amount, 0),
@@ -852,73 +879,77 @@ async function crearOrden(
 
 async function cobrarCuenta(
   db: BaseEscribible,
-  cuenta: { id: string; pagos: PagoNuevo[] }
+  rondas: readonly { id: string; pagos: PagoNuevo[] }[]
 ): Promise<ResultadoEscritura> {
   return db.writeTransaction(async (tx) => {
-    const filas = await tx.getAll<{ total: number; status: string; shift_id: string | null }>(
-      'SELECT total, status, shift_id FROM orders WHERE id = ?',
-      [cuenta.id]
-    );
-    const orden = filas[0];
-    if (orden === undefined) {
-      return { ok: false as const, motivo: 'Esa cuenta ya no está.' };
-    }
-    if (orden.status === 'cancelled') {
-      return { ok: false as const, motivo: 'Esa orden está anulada: no se cobra.' };
-    }
-
-    /* EL TURNO CERRADO. Es la regla de `add_cash_movement` y la de
-       `settle_order`: el arqueo que el dueño ya leyo no cambia de numero
-       (README 5.6). La consecuencia es una regla de mostrador sana — las
-       cuentas se cierran ANTES que la caja. */
-    if (orden.shift_id !== null) {
-      const turno = await tx.getAll<{ closed_at: string | null }>(
-        'SELECT closed_at FROM cash_shifts WHERE id = ?',
-        [orden.shift_id]
+    /* TODAS LAS RONDAS EN LA MISMA TRANSACCION. Media cuenta cobrada es una
+       mesa que ya se fue con plata sin registrar y una fila que nadie sabe
+       cobrar; en la replica esto es todo o nada. Arriba son N llamadas a
+       `settle_order`, cada una idempotente por los ids de sus pagos. */
+    for (const ronda of rondas) {
+      const filas = await tx.getAll<{ total: number; status: string; shift_id: string | null }>(
+        'SELECT total, status, shift_id FROM orders WHERE id = ?',
+        [ronda.id]
       );
-      if (turno[0]?.closed_at != null) {
+      const orden = filas[0];
+      if (orden === undefined) {
+        return { ok: false as const, motivo: 'Esa cuenta ya no está.' };
+      }
+      if (orden.status === 'cancelled') {
+        return { ok: false as const, motivo: 'Esa orden está anulada: no se cobra.' };
+      }
+
+      /* EL TURNO CERRADO. Es la regla de `add_cash_movement` y la de
+         `settle_order`: el arqueo que el dueño ya leyo no cambia de numero
+         (README 5.6). La consecuencia es una regla de mostrador sana — las
+         cuentas se cierran ANTES que la caja. */
+      if (orden.shift_id !== null) {
+        const turno = await tx.getAll<{ closed_at: string | null }>(
+          'SELECT closed_at FROM cash_shifts WHERE id = ?',
+          [orden.shift_id]
+        );
+        if (turno[0]?.closed_at != null) {
+          return {
+            ok: false as const,
+            motivo: 'Esa cuenta es de un turno ya cerrado. Su arqueo no se retoca.'
+          };
+        }
+      }
+
+      const yaPago = await tx.getAll<{ suma: number | null }>(
+        'SELECT sum(amount) AS suma FROM order_payments WHERE order_id = ?',
+        [ronda.id]
+      );
+      const puesto = yaPago[0]?.suma ?? 0;
+
+      /* IDEMPOTENCIA (README 5.17). Un reintento —la pantalla se recargo, se
+         toco dos veces— no puede cobrar dos veces. Si la ronda ya esta saldada
+         se pasa a la siguiente sin escribir: es el mismo trato que le da el
+         servidor a `alreadyExisted`. */
+      if (puesto >= orden.total) continue;
+
+      const nuevos = ronda.pagos.reduce((suma, p) => suma + p.amount, 0);
+
+      /* EXACTO, y no ">=". El vuelto no es un pago: lo que entra a
+         `order_payments` es lo APLICADO, no lo que el cliente puso en el
+         mostrador (README 5.15). Quien reparte entregado y aplicado es
+         `repartirElCobro`, y entre las rondas `repartirEntreLasOrdenes`. */
+      if (puesto + nuevos !== orden.total) {
         return {
           ok: false as const,
-          motivo: 'Esa cuenta es de un turno ya cerrado. Su arqueo no se retoca.'
+          motivo: `Una ronda quedaría en ₡${puesto + nuevos} y su total es ₡${orden.total}.`
         };
+      }
+
+      for (const pago of ronda.pagos) {
+        await tx.execute(
+          'INSERT INTO order_payments (id, order_id, method, amount, reference_number) VALUES (?, ?, ?, ?, ?)',
+          [pago.id, ronda.id, pago.method, pago.amount, pago.referenceNumber ?? null]
+        );
       }
     }
 
-    const yaPago = await tx.getAll<{ suma: number | null }>(
-      'SELECT sum(amount) AS suma FROM order_payments WHERE order_id = ?',
-      [cuenta.id]
-    );
-    const puesto = yaPago[0]?.suma ?? 0;
-
-    /* IDEMPOTENCIA (README 5.17). Un reintento —la pantalla se recargo, se
-       toco dos veces— no puede cobrar dos veces. Si la cuenta ya esta saldada
-       se responde que si, sin escribir: es el mismo trato que le da el
-       servidor a `alreadyExisted`. */
-    if (puesto >= orden.total) {
-      return { ok: true as const, id: cuenta.id };
-    }
-
-    const nuevos = cuenta.pagos.reduce((suma, p) => suma + p.amount, 0);
-
-    /* EXACTO, y no ">=". El vuelto no es un pago: lo que entra a
-       `order_payments` es lo APLICADO, no lo que el cliente puso en el
-       mostrador (README 5.15). Quien reparte entregado y aplicado es
-       `repartirElCobro`, del lado de la vista. */
-    if (puesto + nuevos !== orden.total) {
-      return {
-        ok: false as const,
-        motivo: `La cuenta quedaría en ₡${puesto + nuevos} y su total es ₡${orden.total}.`
-      };
-    }
-
-    for (const pago of cuenta.pagos) {
-      await tx.execute(
-        'INSERT INTO order_payments (id, order_id, method, amount, reference_number) VALUES (?, ?, ?, ?, ?)',
-        [pago.id, cuenta.id, pago.method, pago.amount, pago.referenceNumber ?? null]
-      );
-    }
-
-    return { ok: true as const, id: cuenta.id };
+    return { ok: true as const, id: rondas[0]?.id ?? '' };
   });
 }
 
@@ -942,8 +973,9 @@ async function escribirLaOrden(tx: Transaccion, orden: CreateOrderPayload): Prom
     `INSERT INTO orders (
        id, device_id, seq, order_source, order_type, status, customer_name,
        subtotal, discount_total, tax_total, total,
-       business_day, employee_id, shift_id, created_at, clock_offset_ms, ticket_document
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       business_day, employee_id, shift_id, created_at, clock_offset_ms, ticket_document,
+       tab_id
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       orden.id,
       orden.deviceId,
@@ -964,7 +996,9 @@ async function escribirLaOrden(tx: Transaccion, orden: CreateOrderPayload): Prom
       // En la replica el jsonb viaja como TEXTO. Sin este stringify la columna
       // guarda "[object Object]" y la orden sube con un ticket que no es un
       // ticket.
-      JSON.stringify(orden.ticketDocument)
+      JSON.stringify(orden.ticketDocument),
+      // NULO EN LA PRIMERA RONDA, que es la cuenta. Ver `tabId` en el schema.
+      orden.tabId ?? null
     ]
   );
 

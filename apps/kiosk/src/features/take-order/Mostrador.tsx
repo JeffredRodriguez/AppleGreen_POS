@@ -11,6 +11,7 @@ import {
 import type {
   Categoria,
   Colones,
+  CuentaAbierta,
   GrupoDeVariantes,
   Producto,
   Promotion,
@@ -111,6 +112,27 @@ export interface MostradorProps {
    * repetido dejaría dos comandas de lo mismo en la cocina.
    */
   alAbrirCuenta?: (carrito: Carrito, ordenId: string) => Promise<ResultadoDelCobro>;
+  /**
+   * LA CUENTA A LA QUE SE LE ESTA SUMANDO UNA RONDA, si hay una.
+   *
+   * ──────────────────────────────────────────────────────────────────────────
+   * CON ESTO PUESTO, EL MOSTRADOR NO COBRA.
+   *
+   * Lo que se arme va a ser una orden NUEVA que apunta a esa cuenta —una orden
+   * escrita no se edita (README 5.1)— y su plata entra cuando se cobre la
+   * cuenta entera, no ahora. Por eso el pie de la orden cambia entero: en vez
+   * de los métodos de pago hay un solo botón, y la salida es una.
+   *
+   * Cobrar una ronda suelta sería posible y no se ofrece: partiría en dos la
+   * plata de una mesa que se va a levantar junta, y el arqueo tendría que
+   * explicar por qué la mitad de una cuenta entró tres horas antes.
+   * ──────────────────────────────────────────────────────────────────────────
+   */
+  cuentaDestino?: CuentaAbierta;
+  /** Escribe la ronda. Mismo `ordenId` y misma idempotencia que las otras dos. */
+  alSumarALaCuenta?: (carrito: Carrito, ordenId: string) => Promise<ResultadoDelCobro>;
+  /** Salir del modo sin agregar nada. Lo maneja el shell, que es el dueño. */
+  alSoltarLaCuenta?: () => void;
 }
 
 export function Mostrador({
@@ -121,7 +143,10 @@ export function Mostrador({
   promociones = [],
   ahora = () => new Date(),
   alCobrar,
-  alAbrirCuenta
+  alAbrirCuenta,
+  cuentaDestino,
+  alSumarALaCuenta,
+  alSoltarLaCuenta
 }: MostradorProps) {
   const [carrito, ponerCarrito] = useState<Carrito>(carritoVacio());
   const [categoriaActiva, setCategoriaActiva] = useState<string | null>(null);
@@ -163,6 +188,12 @@ export function Mostrador({
   const [sacando, setSacando] = useState<string | null>(null);
   /** Si se esta preguntando por vaciar la orden entera. */
   const [vaciando, setVaciando] = useState(false);
+  /** Si se esta preguntando por sumarle esta ronda a la cuenta. */
+  const [sumando, setSumando] = useState(false);
+  /** Mientras se escribe la ronda. Igual que `ocupado` en el panel de cobro. */
+  const [sumandoAhora, setSumandoAhora] = useState(false);
+  /** Lo que salio mal al sumar la ronda, si algo salio mal. */
+  const [errorDeLaRonda, setErrorDeLaRonda] = useState('');
   /**
    * SI QUIEN COBRA YA CERRO EL CAMPO DEL NOMBRE.
    *
@@ -226,6 +257,15 @@ export function Mostrador({
     numero: string | undefined;
     cliente: string | undefined;
     vuelto: Colones;
+    /**
+     * QUE PASO, en dos palabras. Cobrar no es lo unico que termina una orden.
+     *
+     * La misma pantalla la usan las tres salidas, y decir "Cobrado" sobre una
+     * cuenta que se abrio —o sobre una ronda que se le sumo a otra— es decir
+     * que entro plata que no entro. En una app de dinero eso no es un detalle
+     * de redaccion.
+     */
+    hecho: string;
   } | null>(null);
 
   /**
@@ -335,6 +375,7 @@ export function Mostrador({
         numero={cobrada.numero}
         cliente={cobrada.cliente}
         vuelto={cobrada.vuelto}
+        hecho={cobrada.hecho}
         alSeguir={() => setCobrada(null)}
       />
     );
@@ -446,6 +487,25 @@ export function Mostrador({
       <section className="mostrador-orden">
         <Panel nivel="elevada">
           <div className="orden">
+            {/* SUMANDO A UNA CUENTA: se dice arriba de todo y no se puede no
+                verlo. Lo que se arme acá no se va a cobrar —va a la cuenta— y
+                confundir las dos cosas es mandar comida sin cobrarla, o cobrar
+                dos veces la misma mesa.
+
+                Con su salida al lado: quien entró por error tiene que poder
+                volver sin buscar el menú. */}
+            {cuentaDestino === undefined ? null : (
+              <div className="orden-en-cuenta">
+                <div className="orden-en-cuenta-que">
+                  <span>Sumando a la cuenta de</span>
+                  <strong>{cuentaDestino.cliente ?? cuentaDestino.numero}</strong>
+                </div>
+                <Boton variante="fantasma" onClick={() => alSoltarLaCuenta?.()}>
+                  Salir
+                </Boton>
+              </div>
+            )}
+
             <header className="orden-encabezado">
               <h2>Orden en curso</h2>
 
@@ -796,71 +856,107 @@ export function Mostrador({
              * El panel no sabe de la réplica ni del id de la orden: arma los
              * pagos y los entrega. Lo que se hace con ellos es de acá.
              */}
-            <PagoDeLaOrden
-              total={cuenta.total}
-              habilitado={sePuedeCobrar(carrito)}
-              /* Solo para poder preguntar "¿Abrir la cuenta de Marcela?" en vez
-                 de "¿Abrir la cuenta?", que obliga a acordarse de cuál. */
-              {...(clienteDeLaOrden(carrito) === undefined
-                ? {}
-                : { nombreDeLaCuenta: clienteDeLaOrden(carrito) ?? '' })}
-              alCobrar={async (pagos, vueltoTotal) => {
-                /* El id se fija en el primer intento y sobrevive a un fallo:
-                   reintentar el MISMO cobro no puede producir dos ventas. */
-                const id = idDelCobro ?? uuidV7();
-                if (idDelCobro === null) setIdDelCobro(id);
+            {/*
+             * EL PIE DE LA ORDEN CAMBIA ENTERO CUANDO SE LE SUMA A UNA CUENTA.
+             *
+             * No es que se apaguen los métodos de pago: es que acá no se cobra
+             * nada. Lo que se arma va a ser una orden nueva que apunta a esa
+             * cuenta, y su plata entra cuando se cobre la mesa entera. Dejar
+             * "Cobrar" visible y apagado invitaría a tocarlo; dejarlo vivo
+             * partiría en dos la plata de una mesa que se levanta junta.
+             */}
+            {cuentaDestino === undefined || alSumarALaCuenta === undefined ? (
+              <PagoDeLaOrden
+                total={cuenta.total}
+                habilitado={sePuedeCobrar(carrito)}
+                /* Solo para poder preguntar "¿Abrir la cuenta de Marcela?" en vez
+                   de "¿Abrir la cuenta?", que obliga a acordarse de cuál. */
+                {...(clienteDeLaOrden(carrito) === undefined
+                  ? {}
+                  : { nombreDeLaCuenta: clienteDeLaOrden(carrito) ?? '' })}
+                alCobrar={async (pagos, vueltoTotal) => {
+                  /* El id se fija en el primer intento y sobrevive a un fallo:
+                     reintentar el MISMO cobro no puede producir dos ventas. */
+                  const id = idDelCobro ?? uuidV7();
+                  if (idDelCobro === null) setIdDelCobro(id);
 
-                // El nombre se lee ANTES de vaciar: la pantalla de cobrada es
-                // lo único que queda, y es con lo que se llama la orden.
-                const cliente = clienteDeLaOrden(carrito);
-                const r = await alCobrar(carrito, id, pagos);
-                if (r.ok) {
-                  setCobrada({ numero: r.numero, cliente, vuelto: vueltoTotal });
-                  setCarrito(carritoVacio());
-                  setIdDelCobro(null);
-                  reiniciarElNombre();
-                }
-                return r;
-              }}
-              /*
-               * SIN NOMBRE NO HAY CUENTA, y es la única regla que esta función
-               * agrega al mostrador.
-               *
-               * Una cuenta abierta es plata que hay que ir a cobrar dentro de
-               * un rato, y para eso hay que poder decirle a alguien de quién
-               * es. "K1-042" no sirve: el papel se queda en la mesa. Cobrar sí
-               * se puede sin nombre —el cliente está enfrente— y por eso la
-               * regla es de la cuenta y no de la orden.
-               *
-               * SIN NOMBRE NO SE PASA LA FUNCION, así que el botón no existe.
-               * Antes se pasaba siempre y el panel lo dibujaba apagado con la
-               * regla escrita debajo: un control muerto y dos renglones de
-               * instrucciones fijos en el pie de la pantalla que más se usa. La
-               * regla ahora la dice la forma —se escribe el nombre y el botón
-               * aparece— y el panel de cobro no tiene que conocerla.
-               */
-              {...(alAbrirCuenta === undefined || clienteDeLaOrden(carrito) === undefined
-                ? {}
-                : {
-                    alAbrirCuenta: async () => {
-                      const id = idDelCobro ?? uuidV7();
-                      if (idDelCobro === null) setIdDelCobro(id);
+                  // El nombre se lee ANTES de vaciar: la pantalla de cobrada es
+                  // lo único que queda, y es con lo que se llama la orden.
+                  const cliente = clienteDeLaOrden(carrito);
+                  const r = await alCobrar(carrito, id, pagos);
+                  if (r.ok) {
+                    setCobrada({ numero: r.numero, cliente, vuelto: vueltoTotal, hecho: 'Cobrado' });
+                    setCarrito(carritoVacio());
+                    setIdDelCobro(null);
+                    reiniciarElNombre();
+                  }
+                  return r;
+                }}
+                /*
+                 * SIN NOMBRE NO HAY CUENTA, y es la única regla que esta función
+                 * agrega al mostrador.
+                 *
+                 * Una cuenta abierta es plata que hay que ir a cobrar dentro de
+                 * un rato, y para eso hay que poder decirle a alguien de quién
+                 * es. "K1-042" no sirve: el papel se queda en la mesa. Cobrar sí
+                 * se puede sin nombre —el cliente está enfrente— y por eso la
+                 * regla es de la cuenta y no de la orden.
+                 *
+                 * SIN NOMBRE NO SE PASA LA FUNCION, así que el botón no existe.
+                 * Antes se pasaba siempre y el panel lo dibujaba apagado con la
+                 * regla escrita debajo: un control muerto y dos renglones de
+                 * instrucciones fijos en el pie de la pantalla que más se usa. La
+                 * regla ahora la dice la forma —se escribe el nombre y el botón
+                 * aparece— y el panel de cobro no tiene que conocerla.
+                 */
+                {...(alAbrirCuenta === undefined || clienteDeLaOrden(carrito) === undefined
+                  ? {}
+                  : {
+                      alAbrirCuenta: async () => {
+                        const id = idDelCobro ?? uuidV7();
+                        if (idDelCobro === null) setIdDelCobro(id);
 
-                      const cliente = clienteDeLaOrden(carrito);
-                      const r = await alAbrirCuenta(carrito, id);
-                      if (r.ok) {
-                        /* La misma pantalla de siempre, con vuelto cero: no
-                           entró plata. Lo que importa acá es el número, que es
-                           con lo que se va a buscar la cuenta después. */
-                        setCobrada({ numero: r.numero, cliente, vuelto: 0 });
-                        setCarrito(carritoVacio());
-                        setIdDelCobro(null);
-                        reiniciarElNombre();
+                        const cliente = clienteDeLaOrden(carrito);
+                        const r = await alAbrirCuenta(carrito, id);
+                        if (r.ok) {
+                          /* La misma pantalla de siempre, con vuelto cero: no
+                             entró plata. Lo que importa acá es el número, que es
+                             con lo que se va a buscar la cuenta después. */
+                          setCobrada({
+                            numero: r.numero,
+                            cliente,
+                            vuelto: 0,
+                            /* NO dice "Cobrado": no entro un colon. Lo que
+                               paso es que la orden salio a la cocina y la
+                               plata queda para cuando el cliente se vaya. */
+                            hecho: 'Cuenta abierta'
+                          });
+                          setCarrito(carritoVacio());
+                          setIdDelCobro(null);
+                          reiniciarElNombre();
+                        }
+                        return r;
                       }
-                      return r;
-                    }
-                  })}
-            />
+                    })}
+              />
+            ) : (
+              <>
+                {errorDeLaRonda === '' ? null : (
+                  <Estado forma="barra" tono="error">
+                    <span>{errorDeLaRonda}</span>
+                  </Estado>
+                )}
+                <Boton
+                  variante="acento"
+                  peso="principal"
+                  ancho="completo"
+                  disabled={!sePuedeCobrar(carrito) || sumandoAhora}
+                  onClick={() => setSumando(true)}
+                >
+                  {sumandoAhora ? 'Agregando…' : 'Agregar a la cuenta'}
+                </Boton>
+              </>
+            )}
 
             {/* LAS DOS PREGUNTAS QUE SACAN ALGO DE LA ORDEN.
 
@@ -921,6 +1017,66 @@ export function Mostrador({
                   setCarrito((c) => vaciarLaOrden(c));
                   reiniciarElNombre();
                   setVaciando(false);
+                }}
+              />
+            )}
+
+            {/* Y LA TERCERA, que no saca nada: suma esta ronda a una cuenta.
+
+                Pregunta por lo mismo que las otras dos —lo que va a pasar no
+                se puede deshacer con un toque—: la ronda sale para la cocina y
+                se anula, no se borra. Y el número que importa está escrito: en
+                cuánto queda la mesa después de esto. */}
+            {!sumando || cuentaDestino === undefined || alSumarALaCuenta === undefined ? null : (
+              <Confirmacion
+                titulo={`¿Agregar a la cuenta de ${cuentaDestino.cliente ?? cuentaDestino.numero}?`}
+                ayuda="Sale para la cocina con su propio número. La plata entra cuando se cobre la cuenta entera."
+                resumen={[
+                  { que: 'Esta ronda', cuanto: formatearColones(cuenta.total) },
+                  {
+                    que: 'La cuenta pasa a',
+                    cuanto: formatearColones(cuentaDestino.falta + cuenta.total),
+                    destacado: true
+                  }
+                ]}
+                queHace="Agregar a la cuenta"
+                /* `acento` porque no saca nada: es la salida que se está
+                   pidiendo, igual que abrir una cuenta. */
+                tono="acento"
+                alCerrar={() => setSumando(false)}
+                alConfirmar={() => {
+                  setSumando(false);
+                  /* El mismo id en cada reintento, igual que al cobrar: dos
+                     toques no pueden dejar dos rondas de lo mismo en la
+                     cocina (README 5.17). */
+                  const id = idDelCobro ?? uuidV7();
+                  if (idDelCobro === null) setIdDelCobro(id);
+
+                  const cliente = clienteDeLaOrden(carrito);
+                  setSumandoAhora(true);
+                  setErrorDeLaRonda('');
+                  void alSumarALaCuenta(carrito, id).then((r) => {
+                    setSumandoAhora(false);
+                    if (!r.ok) {
+                      setErrorDeLaRonda(r.motivo);
+                      return;
+                    }
+                    setCobrada({
+                      numero: r.numero,
+                      /* El nombre de la mesa si la ronda no traia uno propio:
+                         es el mismo que se le escribio a la orden. */
+                      cliente: cliente ?? cuentaDestino.cliente ?? undefined,
+                      vuelto: 0,
+                      hecho: 'Anotado en la cuenta'
+                    });
+                    setCarrito(carritoVacio());
+                    setIdDelCobro(null);
+                    reiniciarElNombre();
+                    /* Se sale del modo: la ronda ya está. Quedarse adentro
+                       haría que la siguiente orden se le sumara a la misma
+                       mesa sin que nadie lo pidiera. */
+                    alSoltarLaCuenta?.();
+                  });
                 }}
               />
             )}

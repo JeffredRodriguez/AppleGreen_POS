@@ -251,6 +251,45 @@
   height: 100%;
 }
 
+/* SUMANDO A UNA CUENTA: la barra que dice que acá no se va a cobrar.
+
+   Es el aviso más importante que puede tener esta columna: lo que se arme va a
+   una mesa que paga después, y confundirlo con una venta es mandar comida sin
+   cobrarla o cobrar dos veces la misma cuenta. Por eso va arriba de todo, con
+   el color de aviso —el mismo que usa la caja para "cobrá antes de cerrar"— y
+   con su salida al lado.
+
+   El fondo es `color-mix` sobre el token de aviso y no un color escrito: con
+   el token a secas serían letras amarillas sobre el panel, que grita; con la
+   mezcla es una barra teñida que se lee sin robarle la vista al total. */
+.orden-en-cuenta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in oklab, var(--avi) 40%, transparent);
+  border-radius: var(--r-control);
+  background: color-mix(in oklab, var(--avi) 12%, transparent);
+}
+.orden-en-cuenta-que {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.orden-en-cuenta-que > span {
+  font-size: 11px;
+  color: var(--txt-tenue);
+}
+.orden-en-cuenta-que > strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--txt-fuerte);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Lo que va a la derecha del título: el nombre puesto, y el basurero. */
 .orden-encabezado-acciones {
   display: flex;

@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { repartirElCobro, repartirEnPartesIguales } from './cobro.js';
+import {
+  repartirElCobro,
+  repartirEnPartesIguales,
+  repartirEntreLasOrdenes
+} from './cobro.js';
 import type { ParteDelCobro } from './cobro.js';
 
 /**
  * EL COBRO REPARTIDO.
  *
  * Lo demas de `repartirElCobro` se prueba en `carrito.test.ts`, que es donde
- * estaba cuando la funcion vivia en la rebanada. Aca van las dos cosas que se
+ * estaba cuando la funcion vivia en la rebanada. Aca van las tres cosas que se
  * agregaron despues y que son de dinero: que lo tecleado de mas se DENUNCIE en
- * vez de recortarse en silencio, y el relleno rapido del reparto.
+ * vez de recortarse en silencio, el relleno rapido del reparto, y el reparto
+ * de un cobro entre las rondas de una cuenta.
  */
 
 describe('lo tecleado de mas no desaparece', () => {
@@ -165,5 +170,103 @@ describe('el relleno rapido del reparto', () => {
     ]);
     expect(r.falta).toBe(0);
     expect(r.deMas).toBe(0);
+  });
+});
+
+describe('el cobro repartido entre las rondas de una cuenta', () => {
+  const CUENTA = [
+    { id: 'ronda-1', falta: 6000 },
+    { id: 'ronda-2', falta: 4000 },
+    { id: 'ronda-3', falta: 2500 }
+  ];
+
+  /** Cada orden tiene que quedar en SU numero: `settle_order` lo exige exacto. */
+  it('cada ronda recibe exactamente lo que le falta', () => {
+    const repartido = repartirEntreLasOrdenes(CUENTA, [{ method: 'cash', amount: 12500 }]);
+
+    expect(repartido.map((r) => r.id)).toEqual(['ronda-1', 'ronda-2', 'ronda-3']);
+    for (const [i, r] of repartido.entries()) {
+      const suma = r.pagos.reduce((s, p) => s + p.amount, 0);
+      expect(suma, r.id).toBe(CUENTA[i]?.falta);
+    }
+  });
+
+  /**
+   * UN PAGO SE PARTE ENTRE DOS RONDAS, y son dos filas del mismo metodo.
+   *
+   * Es lo que de verdad pasa: una tarjeta tapa el final de una ronda y el
+   * principio de la siguiente. Redondear para no partirla dejaria una orden
+   * con un colon de mas y otra con uno de menos, y las dos se rechazan.
+   */
+  it('parte un pago entre dos rondas cuando cae en el medio', () => {
+    const repartido = repartirEntreLasOrdenes(CUENTA, [
+      { method: 'card', amount: 10000 },
+      { method: 'cash', amount: 2500 }
+    ]);
+
+    expect(repartido[0]?.pagos).toEqual([{ method: 'card', amount: 6000 }]);
+    expect(repartido[1]?.pagos).toEqual([{ method: 'card', amount: 4000 }]);
+    expect(repartido[2]?.pagos).toEqual([{ method: 'cash', amount: 2500 }]);
+  });
+
+  /** El comprobante viaja con cada pedazo: es el mismo SINPE. */
+  it('el comprobante acompaña a los dos pedazos', () => {
+    const repartido = repartirEntreLasOrdenes(CUENTA.slice(0, 2), [
+      { method: 'sinpe', amount: 10000, referenceNumber: '55512345' }
+    ]);
+
+    expect(repartido[0]?.pagos[0]?.referenceNumber).toBe('55512345');
+    expect(repartido[1]?.pagos[0]?.referenceNumber).toBe('55512345');
+  });
+
+  /** Varios metodos sobre una sola ronda entran los dos, sin juntarse. */
+  it('una ronda puede recibir dos metodos', () => {
+    const repartido = repartirEntreLasOrdenes([{ id: 'sola', falta: 5000 }], [
+      { method: 'card', amount: 3000 },
+      { method: 'cash', amount: 2000 }
+    ]);
+
+    expect(repartido[0]?.pagos).toEqual([
+      { method: 'card', amount: 3000 },
+      { method: 'cash', amount: 2000 }
+    ]);
+  });
+
+  /**
+   * SI NO ALCANZA, LA ULTIMA QUEDA CORTA Y NO SE INVENTA NADA.
+   *
+   * No es el trabajo de esta funcion protestar: lo rechaza `cobrarCuenta`
+   * contra la replica y lo vuelve a rechazar `settle_order`. Inventar un pago
+   * que nadie hizo, para que "cuadre", seria el peor de los dos errores.
+   */
+  it('con pagos que no alcanzan, la ultima ronda queda corta', () => {
+    const repartido = repartirEntreLasOrdenes(CUENTA, [{ method: 'cash', amount: 7000 }]);
+
+    expect(repartido[0]?.pagos).toEqual([{ method: 'cash', amount: 6000 }]);
+    expect(repartido[1]?.pagos).toEqual([{ method: 'cash', amount: 1000 }]);
+    expect(repartido[2]?.pagos).toEqual([]);
+  });
+
+  /** Lo que sobra no se le cuelga a nadie: la cuenta ya quedo saldada. */
+  it('lo que sobra no se reparte', () => {
+    const repartido = repartirEntreLasOrdenes([{ id: 'sola', falta: 1000 }], [
+      { method: 'cash', amount: 5000 }
+    ]);
+
+    expect(repartido[0]?.pagos).toEqual([{ method: 'cash', amount: 1000 }]);
+  });
+
+  it('sin rondas no reparte, y sin pagos tampoco', () => {
+    expect(repartirEntreLasOrdenes([], [{ method: 'cash', amount: 100 }])).toEqual([]);
+    expect(repartirEntreLasOrdenes([{ id: 'a', falta: 100 }], [])).toEqual([
+      { id: 'a', pagos: [] }
+    ]);
+  });
+
+  /** No toca la lista que recibe: quien la mostro sigue teniendo sus montos. */
+  it('no modifica los pagos que le dan', () => {
+    const pagos = [{ method: 'cash' as const, amount: 12500 }];
+    repartirEntreLasOrdenes(CUENTA, pagos);
+    expect(pagos).toEqual([{ method: 'cash', amount: 12500 }]);
   });
 });
