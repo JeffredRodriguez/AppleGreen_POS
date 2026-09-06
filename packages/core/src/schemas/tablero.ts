@@ -139,10 +139,25 @@ export const filaDeTicketSchema = z
  * UPDATE no nace ningun id nuevo, asi que sin esto un reintento de la cola
  * anularia dos veces —y devolveria la plata dos veces—.
  *
- * `payoutId` viaja SIEMPRE en una anulacion aunque no siempre se use: si la
- * orden se pago en efectivo, el servidor escribe con el un `cash_movement` de
- * tipo `payout`. Generarlo del lado del cliente es lo que hace que el reintento
- * de esa devolucion tambien sea idempotente.
+ * `payoutId` es OPCIONAL, y exigirlo siempre costo doce rechazos en el buzon.
+ *
+ * Va cuando la orden se pago en efectivo: el servidor escribe con el un
+ * `cash_movement` de tipo `payout`, y generarlo del lado del cliente es lo que
+ * hace que el reintento de esa devolucion sea idempotente. Una orden que no
+ * cobro un colon —una cuenta abierta, una pagada con tarjeta— no devuelve
+ * nada, y por eso no trae id: `escrituras.ts` escribe la fila del payout solo
+ * `if (efectivo > 0)`, y el RPC lo pide solo cuando `v_efectivo > 0`.
+ *
+ * Pedirlo SIEMPRE dejaba a las dos puntas de acuerdo y a este schema en el
+ * medio rechazando anulaciones legitimas: la orden quedaba anulada en la
+ * replica, el cambio no subia nunca, y el rechazo caia en el buzon sin una
+ * palabra en pantalla. Quien cobra volvia a tocar Anular, y volvia a pasar lo
+ * mismo — doce veces sobre dos ordenes sin un colon cobrado.
+ *
+ * ACA NO SE PUEDE COMPROBAR. Este objeto no sabe cuanto se pago en efectivo:
+ * eso lo dicen las filas de `order_payments`, que estan en la base. La regla la
+ * sostiene el RPC, que si las puede mirar, y de que el id viaje cuando SI hay
+ * devolucion se encarga `agrupar`, que lo saca de la devolucion misma.
  */
 export const cambioDeEstadoPayloadSchema = z
   .object({
@@ -157,10 +172,6 @@ export const cambioDeEstadoPayloadSchema = z
   .refine((c) => c.status !== 'cancelled' || c.reason !== undefined, {
     message: 'una anulación sin motivo no deja rastro',
     path: ['reason']
-  })
-  .refine((c) => c.status !== 'cancelled' || c.payoutId !== undefined, {
-    message: 'falta el id del movimiento de caja de la devolución',
-    path: ['payoutId']
   });
 
 export type CambioDeEstadoPayload = z.infer<typeof cambioDeEstadoPayloadSchema>;

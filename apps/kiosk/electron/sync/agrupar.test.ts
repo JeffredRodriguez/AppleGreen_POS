@@ -361,6 +361,43 @@ describe('cambiar el estado de una orden', () => {
     });
   });
 
+  /**
+   * ANULAR LO QUE NO COBRO EFECTIVO — el caso que estuvo roto.
+   *
+   * El payout existe solo si hay efectivo que devolver: `escrituras.ts` escribe
+   * esa fila `if (efectivo > 0)` y el RPC la pide solo `if v_efectivo > 0`. O
+   * sea que una cuenta abierta, o una pagada con tarjeta, se anula SIN
+   * payoutId — y el schema lo exigia siempre, asi que rechazaba la tanda.
+   *
+   * Lo que se veia: la orden quedaba anulada en la pantalla, el cambio no subia
+   * NUNCA, y el rechazo caia en el buzon en silencio. Doce de esos, sobre dos
+   * ordenes, antes de que alguien mirara el buzon.
+   *
+   * El test de `anulacionReal` no lo agarraba porque llama al RPC derecho: se
+   * salta este schema, que es justo donde estaba el defecto.
+   */
+  it('anular una orden que no cobro efectivo sale igual, sin payout', () => {
+    const { trabajos, rechazos } = agrupar([
+      parche({
+        status: 'cancelled',
+        cancelled_by: ID.empleado,
+        cancel_reason: 'Cuenta incobrable'
+      }),
+      rastro('cancelled')
+    ]);
+
+    expect(rechazos).toEqual([]);
+    expect(trabajos).toHaveLength(1);
+    const [trabajo] = trabajos;
+    if (trabajo?.tipo !== 'rpc') throw new Error('deberia ser un rpc');
+    expect(trabajo.funcion).toBe('change_order_status');
+    expect(trabajo.payload).toMatchObject({
+      status: 'cancelled',
+      reason: 'Cuenta incobrable'
+    });
+    expect(trabajo.payload).not.toHaveProperty('payoutId');
+  });
+
   it('una anulacion sin motivo no cumple el contrato', () => {
     const { trabajos, rechazos } = agrupar([parche({ status: 'cancelled' }), rastro('cancelled')]);
 
