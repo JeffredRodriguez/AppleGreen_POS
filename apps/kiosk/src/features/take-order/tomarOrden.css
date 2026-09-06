@@ -221,6 +221,18 @@
   color: var(--txt-fuerte);
   border-color: var(--bor-encuentro);
 }
+/* SIN NOMBRE, EL MISMO BOTON INVITA A PONERLO.
+
+   Es la puerta de vuelta que faltaba: el lápiz necesitaba un nombre que
+   corregir, así que cerrar el campo en blanco dejaba la orden sin ninguna
+   forma de nombrarla — y por eso el campo se reabría solo mientras no hubiera
+   nombre, que es la excepción que arrastraba el bug de la primera letra.
+
+   Punteado y tenue porque es opcional: una orden sin nombre se cobra igual. */
+.orden-cliente-puesto[data-vacio='si'] {
+  border-style: dashed;
+  color: var(--txt-tenue);
+}
 .orden-cliente-puesto:focus-visible {
   outline: 2px solid var(--bor-foco);
   outline-offset: 2px;
@@ -435,6 +447,21 @@
 .orden-linea-cantidad .boton,
 .orden-linea > .boton {
   padding: 0 8px;
+}
+
+/* EL BASURERO DE LA LINEA. Del tamaño del que vacía la orden entera, porque es
+   el mismo gesto sobre otro alcance; lo que cambia es dónde está y qué dice su
+   pregunta. Tenue en reposo y rojo al acercarse: sacar una línea no se invita,
+   se permite. */
+.orden-linea-sacar {
+  display: inline-flex;
+}
+.orden-linea-sacar > svg {
+  width: 15px;
+  height: 15px;
+}
+.orden-linea > .boton:hover .orden-linea-sacar {
+  color: var(--err);
 }
 
 .orden-linea-que {

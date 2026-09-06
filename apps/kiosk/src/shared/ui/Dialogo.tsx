@@ -92,6 +92,21 @@ export function Dialogo({
 }
 
 /**
+ * UN RENGLON DEL RESUMEN: qué y cuánto.
+ *
+ * Existe porque las tres preguntas de la orden se contestan mirando NUMEROS, y
+ * un número dentro de una frase se lee al final o no se lee. "Se van 2 líneas
+ * por ₡8 500, y el nombre de Marcela" es una oración correcta que hay que leer
+ * entera para encontrar los ₡8 500; en dos columnas el ojo va derecho al monto.
+ */
+export interface RenglonDelResumen {
+  que: string;
+  cuanto: string;
+  /** El renglón que decide. Va más fuerte, y como mucho hay uno. */
+  destacado?: boolean;
+}
+
+/**
  * LA PREGUNTA DE UNA SOLA RESPUESTA: sí o no.
  *
  * ────────────────────────────────────────────────────────────────────────────
@@ -100,18 +115,33 @@ export function Dialogo({
  * Cada diálogo son dos toques en vez de uno, con gente esperando. Vale la pena
  * cuando deshacer cuesta más que confirmar, y sacar una línea de la orden es
  * ese caso: el error no se ve —la orden es una lista que se mira de reojo— y se
- * descubre en la cocina o en el vuelto.
+ * descubre en la cocina, o en el vuelto.
  *
  * Por eso confirma con ENTER. El diálogo abre con el foco adentro, así que la
  * respuesta rápida es una tecla y no apuntarle a un botón chico. Quien va con
  * prisa paga un toque, no una pausa.
  * ────────────────────────────────────────────────────────────────────────────
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * COMO SE ESCRIBE UNA DE ESTAS. Las tres piezas hacen falta y son distintas:
+ *
+ *   TITULO   la pregunta, nombrando la cosa. "¿Sacar daada de la orden?", no
+ *            "¿Estás seguro?" — que no dice de qué, y obliga a mirar atrás
+ *            para saber qué se contesta.
+ *   RESUMEN  los números, en dos columnas. Lo que cambia, y en cuánto queda.
+ *   QUE HACE el verbo en el botón. "Sacar de la orden", nunca "Aceptar":
+ *            leyendo solo el botón se tiene que entender qué va a pasar.
+ * ────────────────────────────────────────────────────────────────────────────
  */
 export interface ConfirmacionProps {
   titulo: string;
   ayuda?: string;
+  /** Los números de la decisión. Vacío si no hay ninguno que ayude. */
+  resumen?: readonly RenglonDelResumen[];
   /** El verbo, no "Aceptar": el botón dice qué va a pasar. */
   queHace: string;
+  /** `peligro` saca algo; `acento` es una salida normal, como abrir la cuenta. */
+  tono?: 'peligro' | 'acento';
   alConfirmar: () => void;
   alCerrar: () => void;
 }
@@ -119,7 +149,9 @@ export interface ConfirmacionProps {
 export function Confirmacion({
   titulo,
   ayuda,
+  resumen = [],
   queHace,
+  tono = 'peligro',
   alConfirmar,
   alCerrar
 }: ConfirmacionProps) {
@@ -133,13 +165,25 @@ export function Confirmacion({
           <Boton variante="fantasma" onClick={alCerrar}>
             Cancelar
           </Boton>
-          {/* `peligro` y no `acento`: el acento es UNO por pantalla y es
-              Cobrar. Lo que se confirma acá saca algo de la orden. */}
-          <Boton variante="peligro" autoFocus onClick={alConfirmar}>
+          {/* `peligro` y no `acento` cuando se saca algo: el acento es UNO por
+              pantalla y es Cobrar. Abrir una cuenta no saca nada, así que ahí
+              sí va el acento — es la acción que se está pidiendo. */}
+          <Boton variante={tono} autoFocus onClick={alConfirmar}>
             {queHace}
           </Boton>
         </>
       }
-    />
+    >
+      {resumen.length === 0 ? null : (
+        <dl className="dialogo-resumen">
+          {resumen.map((r) => (
+            <div key={r.que} data-destacado={r.destacado === true ? 'si' : 'no'}>
+              <dt>{r.que}</dt>
+              <dd>{r.cuanto}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </Dialogo>
   );
 }

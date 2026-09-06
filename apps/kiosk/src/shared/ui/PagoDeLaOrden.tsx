@@ -4,6 +4,10 @@ import { Boton, Campo, Cifra, Estado, Panel } from '@agk/ui-glass';
 import { formatearColones, repartirElCobro, repartirEnPartesIguales } from '@agk/core';
 import type { Colones, PagoDelCobro, ParteDelCobro, PaymentMethod } from '@agk/core';
 import { IconoEfectivo, IconoMixto, IconoSinpe, IconoTarjeta } from './iconosDePago.js';
+// Del archivo y no del `index.js` de al lado: por el index se pasaria por el
+// modulo que exporta este mismo archivo, que es un ciclo — de los que
+// `depcruise` rechaza, y con razon.
+import { Confirmacion } from './Dialogo.js';
 // La hoja del componente la trae el componente. Ver el comentario de main.tsx.
 import './pago.css';
 
@@ -92,13 +96,23 @@ export interface PagoDeLaOrdenProps {
    * cuentas (cobrar una que YA está abierta, por ejemplo).
    */
   alAbrirCuenta?: () => Promise<ResultadoDelCobro>;
+  /**
+   * A NOMBRE DE QUIEN QUEDA LA CUENTA, para poder preguntarlo por su nombre.
+   *
+   * Solo se usa en el texto de la confirmación: "¿Abrir la cuenta de Marcela?"
+   * es una pregunta que se contesta sin mirar atrás, y "¿Abrir la cuenta?" no
+   * —hay que acordarse de qué orden es—. El panel no lo necesita para nada más
+   * y por eso es opcional: sin nombre, la pregunta es la genérica.
+   */
+  nombreDeLaCuenta?: string;
 }
 
 export function PagoDeLaOrden({
   total,
   habilitado,
   alCobrar,
-  alAbrirCuenta
+  alAbrirCuenta,
+  nombreDeLaCuenta
 }: PagoDeLaOrdenProps) {
   /**
    * LOS METODOS ELEGIDOS, EN EL ORDEN EN QUE SE DIBUJAN.
@@ -145,6 +159,16 @@ export function PagoDeLaOrden({
   const [aMano, setAMano] = useState<Metodo[]>([]);
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  /**
+   * SI SE ESTA PREGUNTANDO POR ABRIR LA CUENTA.
+   *
+   * Abrir una cuenta manda comida a la cocina que nadie pagó todavía, y no
+   * tiene botón de deshacer: la única salida es anularla, que es otra pantalla
+   * y otro motivo escrito. El botón vive pegado a "Cobrar" —el que se usa cien
+   * veces al día— así que el toque equivocado no es raro, es cuestión de
+   * tiempo. Es exactamente el caso que justifica preguntar.
+   */
+  const [abriendoCuenta, setAbriendoCuenta] = useState(false);
 
   const partes: ParteDelCobro[] = metodos.map((m) => ({
     metodo: m,
@@ -549,21 +573,46 @@ export function PagoDeLaOrden({
        * ──────────────────────────────────────────────────────────────────────
        */}
       {alAbrirCuenta === undefined || !habilitado ? null : (
-        <Boton
-          variante="fantasma"
-          ancho="completo"
-          disabled={ocupado}
-          onClick={() => {
-            setOcupado(true);
-            setError('');
-            void alAbrirCuenta().then((r) => {
-              setOcupado(false);
-              if (!r.ok) setError(r.motivo);
-            });
-          }}
-        >
-          Abrir cuenta
-        </Boton>
+        <>
+          <Boton
+            variante="fantasma"
+            ancho="completo"
+            disabled={ocupado}
+            onClick={() => setAbriendoCuenta(true)}
+          >
+            Abrir cuenta
+          </Boton>
+
+          {!abriendoCuenta ? null : (
+            <Confirmacion
+              titulo={
+                nombreDeLaCuenta === undefined || nombreDeLaCuenta === ''
+                  ? '¿Abrir la cuenta?'
+                  : `¿Abrir la cuenta de ${nombreDeLaCuenta}?`
+              }
+              ayuda="La comida sale para la cocina y la orden queda sin cobrar. Se cobra después, en Órdenes."
+              resumen={[
+                { que: 'Queda sin cobrar', cuanto: formatearColones(total), destacado: true }
+              ]}
+              queHace="Abrir la cuenta"
+              /* `acento` y no `peligro`: abrir una cuenta no saca nada de
+                 ningún lado, es una de las dos salidas normales de una orden.
+                 El rojo acá diría "esto está mal" sobre algo que se hace todos
+                 los días. */
+              tono="acento"
+              alCerrar={() => setAbriendoCuenta(false)}
+              alConfirmar={() => {
+                setAbriendoCuenta(false);
+                setOcupado(true);
+                setError('');
+                void alAbrirCuenta().then((r) => {
+                  setOcupado(false);
+                  if (!r.ok) setError(r.motivo);
+                });
+              }}
+            />
+          )}
+        </>
       )}
 
       {eligiendo ? (

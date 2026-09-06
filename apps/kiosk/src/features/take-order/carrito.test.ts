@@ -681,12 +681,33 @@ describe('el campo del nombre', () => {
     expect(seEscribeElNombre(ponerCliente(conUnaLinea(), 'wade'), ABIERTO)).toBe(true);
   });
 
-  /** Borrarlo entero devuelve el campo al estado de "todavia no hay nombre". */
-  it('vaciado se queda abierto AUNQUE lo hayan cerrado', () => {
-    const borrado = ponerCliente(ponerCliente(conUnaLinea(), 'wade'), '');
-    expect(seEscribeElNombre(borrado, CERRADO)).toBe(true);
-    // Y en blanco es lo mismo que vacio: `clienteDeLaOrden` recorta.
-    expect(seEscribeElNombre(ponerCliente(conUnaLinea(), '   '), CERRADO)).toBe(true);
+  /**
+   * EL MISMO BUG, POR LA OTRA PUERTA.
+   *
+   * El arreglo anterior saco la bandera de "estoy escribiendo" y puso "ya lo
+   * cerre", que ninguna tecla toca. Pero quedo una segunda condicion —"y
+   * ademas se abre si todavia no hay nombre"— y esa SI la mueve una tecla.
+   *
+   * El camino: nombre puesto, lapiz, borrarlo entero, salir del campo. Ahi
+   * `cerrado` es verdadero y el campo sigue abierto por no haber nombre. La
+   * primera letra pone un nombre, la excepcion deja de aplicar, y el campo se
+   * desmonta encima de quien esta tecleando. "Marcela" otra vez en "M".
+   *
+   * Escribir no puede cerrar el campo. Con `cerrado` en cualquiera de sus dos
+   * valores, agregar letras no cambia la respuesta.
+   */
+  it('escribir tampoco lo cierra despues de haberlo cerrado vacio', () => {
+    const vacio = ponerCliente(ponerCliente(conUnaLinea(), 'wade'), '');
+    for (const cerrado of [ABIERTO, CERRADO]) {
+      const antes = seEscribeElNombre(vacio, cerrado);
+      expect(seEscribeElNombre(ponerCliente(vacio, 'M'), cerrado), `cerrado=${String(cerrado)}`).toBe(
+        antes
+      );
+      expect(
+        seEscribeElNombre(ponerCliente(vacio, 'Marcela'), cerrado),
+        `cerrado=${String(cerrado)}`
+      ).toBe(antes);
+    }
   });
 });
 

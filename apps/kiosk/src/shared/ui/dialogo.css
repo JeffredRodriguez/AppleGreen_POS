@@ -16,6 +16,32 @@
   padding: 12px;
 }
 
+/* ENTRA, NO APARECE.
+
+   Un panel que se materializa encima de la orden se lee como un salto: no
+   queda claro si tapó algo, ni de dónde salió. Con el velo subiendo y el panel
+   acercándose 8px, el ojo entiende que ES una capa sobre lo de atrás — que es
+   exactamente lo que hay que entender para contestar sin mirar dos veces.
+
+   Sin librería: son dos `@keyframes` de CSS, y la duración sale de `--t-medio`,
+   que ya vale 0ms cuando el sistema pide menos movimiento (primitivos.css). O
+   sea que respetar esa preferencia no cuesta ni una línea acá.
+
+   El desplazamiento es de 8px y la escala de 0.98: lo justo para que se lea la
+   dirección. Más grande es una animación que hay que esperar, y esto se abre
+   con alguien esperando del otro lado del mostrador. */
+@keyframes dialogo-entra-el-velo {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dialogo-entra-el-panel {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
 .dialogo-velo {
   position: absolute;
   inset: 0;
@@ -23,11 +49,17 @@
   padding: 0;
   background: var(--velo);
   cursor: pointer;
+  animation: dialogo-entra-el-velo var(--t-medio) var(--curva);
 }
 
 .dialogo > .panel {
   position: relative;
   width: min(22rem, 100%);
+  /* La sombra es lo que lo despega de la orden. Grande y suave, como el
+     cristal del cromo, pero sin blur: acá no hay material que mostrar, hay una
+     capa que flotar. */
+  box-shadow: 0 16px 40px var(--cri-sombra);
+  animation: dialogo-entra-el-panel var(--t-medio) var(--curva);
 }
 /* El descuento lleva una grilla de montos adentro y a 22rem los botones salen
    de a uno por fila. Es el único que pide más ancho, y lo pide él. */
@@ -46,15 +78,71 @@
 }
 .dialogo-cuerpo h3 {
   font-family: var(--fuente-titulo);
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: 0;
+  line-height: 1.25;
   color: var(--txt-fuerte);
+  /* La pregunta nombra la cosa —"¿Sacar Casado con pollo de la orden?"— así
+     que se parte en dos renglones seguido, y partida por la mitad de una
+     palabra sería ilegible. */
+  overflow-wrap: anywhere;
 }
 .dialogo-ayuda {
   font-size: 13px;
+  line-height: 1.4;
   color: var(--txt-tenue);
+  /* Pegada al título: es la misma frase en dos tamaños, no otra sección. */
+  margin-top: -6px;
 }
+
+/* EL RESUMEN: qué cambia y en cuánto queda, en dos columnas.
+
+   Un número dentro de una frase se lee al final o no se lee. "Se van 2 líneas
+   por ₡8 500" hay que leerlo entero para encontrar el monto; en dos columnas
+   el ojo baja por la derecha y los ve todos.
+
+   Va sobre `--sup-base` —más oscuro que el panel elevado que lo contiene— para
+   que se lea como una ficha metida adentro y no como más texto. */
+.dialogo-resumen {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-control);
+  background: var(--sup-base);
+  font-size: 13px;
+}
+.dialogo-resumen > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.dialogo-resumen dt {
+  color: var(--txt-tenue);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dialogo-resumen dd {
+  color: var(--txt);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* EL RENGLON QUE DECIDE. Como mucho hay uno, y es el que contesta la pregunta:
+   en cuánto queda la orden después de esto. Separado por una línea porque es
+   una conclusión y no un dato más. */
+.dialogo-resumen > div[data-destacado='si'] {
+  padding-top: 6px;
+  border-top: 1px solid var(--bor-sutil);
+}
+.dialogo-resumen > div[data-destacado='si'] dt {
+  color: var(--txt);
+}
+.dialogo-resumen > div[data-destacado='si'] dd {
+  color: var(--dinero);
+  font-weight: 600;
+}
+
 .dialogo-acciones {
   display: flex;
   justify-content: end;

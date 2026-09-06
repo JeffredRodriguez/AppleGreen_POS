@@ -296,6 +296,18 @@ export function Mostrador({
   const laLineaQueSeSaca = carrito.lineas.find((l) => l.id === sacando);
 
   /*
+   * EN CUANTO QUEDA LA ORDEN SI SE HACE ESTO.
+   *
+   * El número que contesta la pregunta, y no se puede sacar restando: sacar
+   * una línea también se lleva sus descuentos, y puede DESARMAR una promoción
+   * —el 2x1 que dejó de tener par vuelve a cobrarse entero— así que el total
+   * de después no es el de antes menos la línea. Se calcula con el mismo
+   * `conLasPromos` que usa `setCarrito`, o sea con el resultado de verdad.
+   */
+  const comoQuedaria = (c: Carrito): number =>
+    totales(conLasPromos(c, promociones, categoriaDelProducto, ahora())).total;
+
+  /*
    * LA FOTO DE LA LINEA SE BUSCA, NO SE CONGELA.
    *
    * El nombre y el precio SI se congelan al agregar —son lo que se vendió— pero
@@ -443,18 +455,35 @@ export function Mostrador({
                   pasa al tocarlo, y el nombre entero es zona de toque para que
                   no haya que apuntarle a un icono de 16px. */}
               <div className="orden-encabezado-acciones">
-                {seEscribeElNombre(carrito, nombreCerrado) ||
-                clienteDeLaOrden(carrito) === undefined ? null : (
+                {/*
+                 * CERRADO SIN NOMBRE TAMBIEN TIENE PUERTA DE VUELTA.
+                 *
+                 * Antes solo estaba el lápiz, y el lápiz necesita un nombre que
+                 * corregir. Cerrar el campo en blanco dejaba la orden sin
+                 * ninguna forma de nombrarla, y por eso el campo se abría solo
+                 * mientras no hubiera nombre — la excepción que arrastraba el
+                 * bug de la primera letra (ver `seEscribeElNombre`).
+                 *
+                 * Con esta puerta, cerrar en blanco es una salida legítima: la
+                 * cabecera dice "Ponerle nombre" y el campo puede quedarse
+                 * cerrado sin dejar a nadie encerrado.
+                 */}
+                {seEscribeElNombre(carrito, nombreCerrado) || carrito.lineas.length === 0 ? null : (
                   <button
                     type="button"
                     className="orden-cliente-puesto"
-                    aria-label={`Corregir el nombre: ${clienteDeLaOrden(carrito) ?? ''}`}
+                    data-vacio={clienteDeLaOrden(carrito) === undefined ? 'si' : 'no'}
+                    aria-label={
+                      clienteDeLaOrden(carrito) === undefined
+                        ? 'Ponerle un nombre a la orden'
+                        : `Corregir el nombre: ${clienteDeLaOrden(carrito) ?? ''}`
+                    }
                     onClick={() => {
                       setNombreCerrado(false);
                       setFocoEnElNombre(true);
                     }}
                   >
-                    <span>{clienteDeLaOrden(carrito)}</span>
+                    <span>{clienteDeLaOrden(carrito) ?? 'Ponerle nombre'}</span>
                     <span className="orden-cliente-lapiz" aria-hidden="true">
                       <IconoLapiz />
                     </span>
@@ -619,12 +648,23 @@ export function Mostrador({
 
                     <Cifra>{formatearColones(totalDeLaLinea(l))}</Cifra>
 
+                    {/* UN BASURERO Y NO UNA ×. La × es la de cerrar: está en
+                        cada ventana, cada aviso y cada modal de esta app, y
+                        significa "salir de acá". Sobre una línea de la orden
+                        decía "quitar esto" con el dibujo de "dejalo como
+                        está", que son cosas distintas y una es irreversible.
+
+                        El de la cabecera es el mismo dibujo porque es el mismo
+                        gesto sobre otro alcance: uno saca una línea, el otro
+                        vacía la orden. Lo que se saca lo dice cada pregunta. */}
                     <Boton
                       variante="fantasma"
                       onClick={() => setSacando(l.id)}
                       aria-label={`Sacar ${l.nombre}`}
                     >
-                      ×
+                      <span className="orden-linea-sacar" aria-hidden="true">
+                        <IconoBasurero />
+                      </span>
                     </Boton>
                   </li>
                 ))}
@@ -759,6 +799,11 @@ export function Mostrador({
             <PagoDeLaOrden
               total={cuenta.total}
               habilitado={sePuedeCobrar(carrito)}
+              /* Solo para poder preguntar "¿Abrir la cuenta de Marcela?" en vez
+                 de "¿Abrir la cuenta?", que obliga a acordarse de cuál. */
+              {...(clienteDeLaOrden(carrito) === undefined
+                ? {}
+                : { nombreDeLaCuenta: clienteDeLaOrden(carrito) ?? '' })}
               alCobrar={async (pagos, vueltoTotal) => {
                 /* El id se fija en el primer intento y sobrevive a un fallo:
                    reintentar el MISMO cobro no puede producir dos ventas. */
@@ -825,10 +870,23 @@ export function Mostrador({
                 habría una por línea en el árbol. */}
             {laLineaQueSeSaca === undefined ? null : (
               <Confirmacion
-                titulo={`¿Sacar ${laLineaQueSeSaca.nombre}?`}
-                ayuda={`${String(laLineaQueSeSaca.cantidad)} × ${formatearColones(
-                  precioDeUnaUnidad(laLineaQueSeSaca)
-                )} · ${formatearColones(totalDeLaLinea(laLineaQueSeSaca))}`}
+                /* LA PREGUNTA NOMBRA EL PRODUCTO. "¿Estás seguro?" obliga a
+                   mirar atrás para saber qué se está contestando, y atrás está
+                   el velo. */
+                titulo={`¿Sacar ${laLineaQueSeSaca.nombre} de la orden?`}
+                resumen={[
+                  {
+                    que: `${String(laLineaQueSeSaca.cantidad)} × ${formatearColones(
+                      precioDeUnaUnidad(laLineaQueSeSaca)
+                    )}`,
+                    cuanto: `−${formatearColones(totalDeLaLinea(laLineaQueSeSaca))}`
+                  },
+                  {
+                    que: 'La orden queda en',
+                    cuanto: formatearColones(comoQuedaria(quitar(carrito, laLineaQueSeSaca.id))),
+                    destacado: true
+                  }
+                ]}
                 queHace="Sacar de la orden"
                 alCerrar={() => setSacando(null)}
                 alConfirmar={() => {
@@ -840,18 +898,24 @@ export function Mostrador({
 
             {!vaciando ? null : (
               <Confirmacion
-                titulo="¿Vaciar la orden?"
-                /* CUANTO SE PIERDE, EN NUMEROS. "Se van todas las líneas" es
-                   lo mismo que dice el botón; el conteo y el total son lo que
-                   deja ver si esta es la orden que se quería tirar. */
-                ayuda={`Se van ${String(carrito.lineas.length)} ${
-                  carrito.lineas.length === 1 ? 'línea' : 'líneas'
-                } por ${formatearColones(cuenta.total)}${
-                  clienteDeLaOrden(carrito) === undefined
-                    ? ''
-                    : `, y el nombre de ${clienteDeLaOrden(carrito) ?? ''}`
-                }.`}
-                queHace="Vaciar"
+                titulo="¿Vaciar la orden entera?"
+                ayuda="Se sacan todos los productos y el nombre. No se puede deshacer."
+                /* CUANTO SE PIERDE, EN NUMEROS. "Se van todas las líneas" es lo
+                   mismo que dice el botón; el conteo, el total y el nombre son
+                   lo que deja ver si esta es la orden que se quería tirar. */
+                resumen={[
+                  {
+                    que:
+                      carrito.lineas.length === 1
+                        ? '1 producto'
+                        : `${String(carrito.lineas.length)} productos`,
+                    cuanto: formatearColones(cuenta.total)
+                  },
+                  ...(clienteDeLaOrden(carrito) === undefined
+                    ? []
+                    : [{ que: 'A nombre de', cuanto: clienteDeLaOrden(carrito) ?? '' }])
+                ]}
+                queHace="Vaciar la orden"
                 alCerrar={() => setVaciando(false)}
                 alConfirmar={() => {
                   setCarrito((c) => vaciarLaOrden(c));

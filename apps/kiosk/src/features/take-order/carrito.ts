@@ -160,23 +160,42 @@ export function clienteDeLaOrden(carrito: Carrito): string | undefined {
  * SI EL CAMPO DEL NOMBRE TIENE QUE ESTAR ABIERTO.
  *
  * Vivia escrita adentro del JSX y ahi se rompio sin que nadie lo viera, asi
- * que salio a donde se pueda romper con un `expect`. Son tres partes:
+ * que salio a donde se pueda romper con un `expect`. Son dos partes:
  *
  *   - sin lineas no hay orden que nombrar, asi que no se dibuja;
- *   - `cerrado` es que quien cobra YA LO CERRO —Enter, Escape o salirse—;
- *   - y aunque lo haya cerrado, mientras no haya nombre se queda abierto: si
- *     se cerrara igual, no habria por donde escribirlo la primera vez.
+ *   - `cerrado` es que quien cobra YA LO CERRO —Enter, Escape o salirse—.
  *
  * EL PARAMETRO DICE "LO CERRE" Y NO "LO ESTOY ESCRIBIENDO", que es la vuelta
  * que arregla el bug de raiz. Con la lectura vieja habia que ENCENDER algo en
  * cada tecla para que el campo no se cerrara solo al aparecer el nombre —y esa
  * linea se borra sin que ningun test se entere—. Asi, escribir no toca este
- * parametro: la primera letra llega con `cerrado === false` igual que la
- * ultima, y no hay forma de que una tecla cierre el campo.
+ * parametro: la primera letra llega con el mismo `cerrado` que la ultima.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * Y NO MIRA EL NOMBRE. ESA ERA LA SEGUNDA PUERTA DEL MISMO BUG.
+ *
+ * Habia una tercera condicion: "aunque lo haya cerrado, mientras no haya
+ * nombre se queda abierto". Estaba para que el campo nunca fuera inalcanzable
+ * —el lapiz de la cabecera solo aparece si YA hay un nombre, asi que cerrarlo
+ * en blanco lo dejaba sin puerta de vuelta— y arrastraba el bug entero de
+ * regreso: era una condicion que una TECLA mueve.
+ *
+ * El camino real, el que aparecio probando: nombre puesto, lapiz, borrarlo
+ * entero, salir del campo. Ahi `cerrado` es verdadero y el campo sigue abierto
+ * por la excepcion. La primera letra pone un nombre, la excepcion deja de
+ * aplicar, y el campo se desmonta encima de quien esta tecleando. "Marcela"
+ * otra vez en "M".
+ *
+ * Lo que hay que arreglar no es esta funcion: es que la puerta de vuelta
+ * dependiera de que hubiera un nombre. La cabecera ahora ofrece "Ponerle
+ * nombre" cuando no lo hay, asi que cerrar en blanco es una salida legitima y
+ * esta funcion puede ser lo que dice su nombre — abierto hasta que alguien lo
+ * cierre, y nada mas.
+ * ────────────────────────────────────────────────────────────────────────────
  */
 export function seEscribeElNombre(carrito: Carrito, cerrado: boolean): boolean {
   if (carrito.lineas.length === 0) return false;
-  return !cerrado || clienteDeLaOrden(carrito) === undefined;
+  return !cerrado;
 }
 
 /* ==========================================================================
