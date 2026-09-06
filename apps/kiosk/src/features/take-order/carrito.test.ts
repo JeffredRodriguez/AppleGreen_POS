@@ -25,7 +25,8 @@ import {
   seEscribeElNombre,
   TIPOS_DEL_MOSTRADOR,
   totalDeLaLinea,
-  totales
+  totales,
+  vaciarLaOrden
 } from './carrito.js';
 import type { Carrito, ParteDelCobro, VarianteElegida } from './carrito.js';
 import type { PaymentMethod, Promotion } from '@agk/core';
@@ -772,6 +773,54 @@ describe('para comer aqui o para llevar', () => {
    */
   it('el mostrador ofrece dos, y ninguno es delivery', () => {
     expect(TIPOS_DEL_MOSTRADOR.map((t) => t.valor)).toEqual(['dine_in', 'pickup']);
+  });
+});
+
+/* ==========================================================================
+   VACIAR LA ORDEN.
+   ========================================================================== */
+
+describe('vaciar la orden', () => {
+  const conTodo = (): Carrito => {
+    const nuevo = contador();
+    const uno = agregar(carritoVacio('pickup'), { ...cafe, cantidad: 2 }, nuevo);
+    const dos = agregar(uno, { productoId: 'p-2', nombre: 'Batido', precioUnitario: 2500 }, nuevo);
+    const conNombre = ponerCliente(dos, 'Marcela');
+    const r = aplicarDescuento(conNombre, { kind: 'percent', value: 10, reason: 'promo' }, nuevo);
+    if (!r.ok) throw new Error('el descuento deberia entrar');
+    return r.carrito;
+  };
+
+  it('se van las lineas, los descuentos y el nombre', () => {
+    const vacia = vaciarLaOrden(conTodo());
+    expect(vacia.lineas).toEqual([]);
+    expect(vacia.descuentos).toEqual([]);
+    expect(clienteDeLaOrden(vacia)).toBe(undefined);
+    expect(vacia).not.toHaveProperty('cliente');
+  });
+
+  /**
+   * PARA LLEVAR SE QUEDA, y es la unica cosa que se queda.
+   *
+   * Es de la persona que esta enfrente y no de lo que pidio: quien vacia
+   * porque se equivoco de producto sigue teniendo al mismo cliente delante.
+   * Volver a elegir "para llevar" seria cobrarle el error a quien no lo hizo.
+   */
+  it('el tipo se queda como estaba', () => {
+    expect(vaciarLaOrden(conTodo()).tipo).toBe('pickup');
+    expect(vaciarLaOrden(carritoVacio('dine_in')).tipo).toBe('dine_in');
+  });
+
+  /** Vaciar lo vacio no es un error: es lo mismo que ya habia. */
+  it('sobre una orden vacia no hace nada', () => {
+    expect(vaciarLaOrden(carritoVacio())).toEqual(carritoVacio());
+  });
+
+  it('no toca el carrito que recibe', () => {
+    const antes = conTodo();
+    vaciarLaOrden(antes);
+    expect(antes.lineas).toHaveLength(2);
+    expect(clienteDeLaOrden(antes)).toBe('Marcela');
   });
 });
 

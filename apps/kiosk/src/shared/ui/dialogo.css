@@ -1,0 +1,63 @@
+/* ============================================================================
+   EL DIALOGO DE LA ORDEN.
+
+   Cubre la columna de la orden y no la ventana: `absolute` y no `fixed`, que
+   en una vista lo rechaza `check-shells` porque posicionarse contra la ventana
+   es cromo. El contenedor de la orden es `sticky`, o sea que ya es un elemento
+   posicionado y sirve de referencia sin agregarle nada.
+   ============================================================================ */
+
+.dialogo {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+}
+
+.dialogo-velo {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: var(--velo);
+  cursor: pointer;
+}
+
+.dialogo > .panel {
+  position: relative;
+  width: min(22rem, 100%);
+}
+/* El descuento lleva una grilla de montos adentro y a 22rem los botones salen
+   de a uno por fila. Es el único que pide más ancho, y lo pide él. */
+.dialogo > .panel:has(.dialogo-cuerpo[data-tamano='ancho']) {
+  width: min(26rem, 100%);
+}
+
+.dialogo-cuerpo {
+  display: grid;
+  gap: 12px;
+}
+/* El contenedor recibe el foco al abrir. Sin esto Chromium le dibuja el anillo
+   a una caja de 22rem, que se lee como un error y no como "estás acá". */
+.dialogo-cuerpo:focus {
+  outline: none;
+}
+.dialogo-cuerpo h3 {
+  font-family: var(--fuente-titulo);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+}
+.dialogo-ayuda {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+.dialogo-acciones {
+  display: flex;
+  justify-content: end;
+  gap: 8px;
+  padding-top: 4px;
+}

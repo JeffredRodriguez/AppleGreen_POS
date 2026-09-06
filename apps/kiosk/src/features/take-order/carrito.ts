@@ -332,6 +332,23 @@ export function quitar(carrito: Carrito, lineaId: string): Carrito {
   };
 }
 
+/**
+ * EMPEZAR DE NUEVO: se van las lineas, los descuentos y el nombre.
+ *
+ * Sacar una por una lo que ya no va cuesta un toque por linea mas uno de
+ * confirmar cada uno, y el caso real no es "me sobra una": es la orden del
+ * cliente anterior que quedo a medias, o la que se armo entera equivocada.
+ *
+ * LO QUE SE QUEDA ES EL TIPO. Para comer aqui o para llevar es de la persona
+ * que esta enfrente y no de lo que pidio: quien vacia la orden porque se
+ * equivoco de producto sigue teniendo al mismo cliente delante, y volver a
+ * elegir "para llevar" seria hacerle pagar dos veces por un error que no fue
+ * suyo. El nombre SI se va, porque el nombre es de la orden.
+ */
+export function vaciarLaOrden(carrito: Carrito): Carrito {
+  return carritoVacio(carrito.tipo);
+}
+
 /* ==========================================================================
    LOS TOTALES.
    ========================================================================== */

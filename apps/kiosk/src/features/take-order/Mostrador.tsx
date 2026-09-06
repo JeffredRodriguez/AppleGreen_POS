@@ -36,7 +36,8 @@ import {
   sePuedeCobrar,
   seEscribeElNombre,
   totalDeLaLinea,
-  totales
+  totales,
+  vaciarLaOrden
 } from './carrito.js';
 import type {
   Carrito,
@@ -45,8 +46,8 @@ import type {
   VarianteElegida
 } from './carrito.js';
 import { Cobrada } from './Cobrada.js';
-import { IconoLapiz } from './iconos.js';
-import { PagoDeLaOrden } from '../../shared/ui/index.js';
+import { IconoBasurero, IconoLapiz, IconoMas } from './iconos.js';
+import { Confirmacion, PagoDeLaOrden } from '../../shared/ui/index.js';
 import type { ResultadoDelCobro } from '../../shared/ui/index.js';
 import { Descuento } from './Descuento.js';
 import { EleccionDeVariantes } from './EleccionDeVariantes.js';
@@ -138,6 +139,30 @@ export function Mostrador({
   const [buscado, setBuscado] = useState('');
   /** La linea cuya nota se esta escribiendo, si hay una. */
   const [notando, setNotando] = useState<string | null>(null);
+  /**
+   * LO QUE SE VA A SACAR DE LA ORDEN, ESPERANDO EL SI.
+   *
+   * ──────────────────────────────────────────────────────────────────────────
+   * POR QUE SACAR UNA LINEA PREGUNTA, SI ES UN TOQUE.
+   *
+   * Porque el error no se ve. La orden es una lista que se mira de reojo
+   * mientras se habla con quien pide, y la × vive pegada al monto de la linea,
+   * en una fila de 2px de separacion: el dedo que apunta al monto y cae en la
+   * × saca un producto sin dejar rastro. Eso se descubre en la cocina, o
+   * peor, en el vuelto.
+   *
+   * Un toque de mas cuesta un segundo. Un producto que no se cobro cuesta el
+   * producto.
+   *
+   * `null` es "no hay nada preguntando". Guarda el id y no la linea entera
+   * porque la linea puede cambiar mientras el dialogo esta abierto —el `+` de
+   * otra fila, una promo que se recalcula— y lo que hay que sacar es esa
+   * linea, no la copia de como estaba.
+   * ──────────────────────────────────────────────────────────────────────────
+   */
+  const [sacando, setSacando] = useState<string | null>(null);
+  /** Si se esta preguntando por vaciar la orden entera. */
+  const [vaciando, setVaciando] = useState(false);
   /**
    * SI QUIEN COBRA YA CERRO EL CAMPO DEL NOMBRE.
    *
@@ -263,6 +288,12 @@ export function Mostrador({
     : enElMenu.filter((p) => activa === null || p.categoriaId === activa);
 
   const cuenta = totales(carrito);
+
+  /* LA LINEA POR LA QUE SE ESTA PREGUNTANDO. Se busca cada vez y no se guarda
+     una copia: si mientras el diálogo está abierto esa línea se fue por otro
+     camino, `find` devuelve `undefined` y la pregunta desaparece sola en vez
+     de ofrecer sacar algo que ya no está. */
+  const laLineaQueSeSaca = carrito.lineas.find((l) => l.id === sacando);
 
   /*
    * LA FOTO DE LA LINEA SE BUSCA, NO SE CONGELA.
@@ -411,37 +442,81 @@ export function Mostrador({
                   botón porque su único gesto es corregirlo: el lápiz dice qué
                   pasa al tocarlo, y el nombre entero es zona de toque para que
                   no haya que apuntarle a un icono de 16px. */}
-              {seEscribeElNombre(carrito, nombreCerrado) ||
-              clienteDeLaOrden(carrito) === undefined ? null : (
-                <button
-                  type="button"
-                  className="orden-cliente-puesto"
-                  aria-label={`Corregir el nombre: ${clienteDeLaOrden(carrito) ?? ''}`}
-                  onClick={() => {
-                    setNombreCerrado(false);
-                    setFocoEnElNombre(true);
-                  }}
-                >
-                  <span>{clienteDeLaOrden(carrito)}</span>
-                  <span className="orden-cliente-lapiz" aria-hidden="true">
-                    <IconoLapiz />
-                  </span>
-                </button>
-              )}
+              <div className="orden-encabezado-acciones">
+                {seEscribeElNombre(carrito, nombreCerrado) ||
+                clienteDeLaOrden(carrito) === undefined ? null : (
+                  <button
+                    type="button"
+                    className="orden-cliente-puesto"
+                    aria-label={`Corregir el nombre: ${clienteDeLaOrden(carrito) ?? ''}`}
+                    onClick={() => {
+                      setNombreCerrado(false);
+                      setFocoEnElNombre(true);
+                    }}
+                  >
+                    <span>{clienteDeLaOrden(carrito)}</span>
+                    <span className="orden-cliente-lapiz" aria-hidden="true">
+                      <IconoLapiz />
+                    </span>
+                  </button>
+                )}
+
+                {/* VACIAR LA ORDEN. Aparece con la primera línea y se va con la
+                    última: un basurero sobre una orden vacía es un botón que no
+                    puede hacer nada, y ocupa el mismo sitio que el nombre.
+
+                    Es un icono sin palabra porque comparte la línea con el
+                    título; y va en la cabecera —no al pie, entre los botones de
+                    cobrar— porque pertenece a la orden entera, no al cobro. */}
+                {carrito.lineas.length === 0 ? null : (
+                  <button
+                    type="button"
+                    className="orden-vaciar"
+                    aria-label="Vaciar la orden"
+                    onClick={() => setVaciando(true)}
+                  >
+                    <IconoBasurero />
+                  </button>
+                )}
+              </div>
             </header>
 
             {/* PARA COMER AQUÍ O PARA LLEVAR. Se elige antes de agregar nada,
                 que es cuando la persona lo dice, y sale impreso en el ticket.
                 Hasta ahora el mostrador mandaba siempre "para comer aquí". */}
-            <div className="orden-tipo" role="tablist" aria-label="Cómo se lleva">
+            {/*
+             * PARA COMER AQUI O PARA LLEVAR, COMO UN CONTROL DE DOS POSICIONES.
+             *
+             * ────────────────────────────────────────────────────────────────
+             * ANTES SE VEIA UNA SOLA OPCION, Y ESE ERA EL PROBLEMA.
+             *
+             * Eran dos `Boton`, el elegido en `normal` y el otro en `fantasma`
+             * —sin borde y con el texto tenue—. Sobre el panel oscuro eso no se
+             * lee como "la otra opción": se lee como una palabra apagada al
+             * lado de un botón, o directamente como un título. Quien no sabía
+             * que "Para llevar" existía no tenía cómo enterarse.
+             *
+             * Un control de dos posiciones dibuja el CARRIL entero: se ve que
+             * hay dos casillas, que una está tomada y que la otra está libre.
+             * La forma dice cuántas opciones hay antes de leer una palabra.
+             *
+             * `role="group"` con `aria-pressed` y no el `role="tablist"` que
+             * había: no eran pestañas —nada cambia de panel— y un tablist sin
+             * hijos `role="tab"` le miente al lector de pantalla. Dos botones
+             * que se pueden presionar es lo que esto es.
+             * ────────────────────────────────────────────────────────────────
+             */}
+            <div className="orden-tipo" role="group" aria-label="Cómo se lleva">
               {TIPOS_DEL_MOSTRADOR.map((t) => (
-                <Boton
+                <button
                   key={t.valor}
-                  variante={carrito.tipo === t.valor ? 'normal' : 'fantasma'}
+                  type="button"
+                  className="orden-tipo-opcion"
+                  aria-pressed={carrito.tipo === t.valor}
                   onClick={() => setCarrito((c) => ponerTipo(c, t.valor))}
                 >
                   {t.texto}
-                </Boton>
+                </button>
               ))}
             </div>
 
@@ -462,7 +537,17 @@ export function Mostrador({
                     <div className="orden-linea-cantidad">
                       <Boton
                         variante="normal"
-                        onClick={() => setCarrito((c) => cambiarCantidad(c, l.id, l.cantidad - 1))}
+                        /* BAJAR DE UNO ES SACAR LA LINEA, asi que pregunta lo
+                           mismo que la ×. `cambiarCantidad` con cero ya llamaba
+                           a `quitar` —el − era una segunda puerta al mismo
+                           borrado— y sin esto quedaba la puerta sin timbre. */
+                        onClick={() => {
+                          if (l.cantidad <= 1) {
+                            setSacando(l.id);
+                            return;
+                          }
+                          setCarrito((c) => cambiarCantidad(c, l.id, l.cantidad - 1));
+                        }}
                         aria-label={`Quitar uno de ${l.nombre}`}
                       >
                         −
@@ -518,6 +603,15 @@ export function Mostrador({
                           data-tiene={l.notas === undefined ? 'no' : 'si'}
                           onClick={() => setNotando(l.id)}
                         >
+                          {/* EL MAS SOLO CUANDO NO HAY NOTA. Vacío, esto es una
+                              invitación y el signo dice qué gesto es; con la
+                              nota escrita lo que importa es leerla, y un icono
+                              al lado del texto de cocina compite con él. */}
+                          {l.notas === undefined ? (
+                            <span className="orden-linea-nota-mas" aria-hidden="true">
+                              <IconoMas />
+                            </span>
+                          ) : null}
                           {l.notas ?? 'Agregar una nota'}
                         </button>
                       )}
@@ -527,7 +621,7 @@ export function Mostrador({
 
                     <Boton
                       variante="fantasma"
-                      onClick={() => setCarrito((c) => quitar(c, l.id))}
+                      onClick={() => setSacando(l.id)}
                       aria-label={`Sacar ${l.nombre}`}
                     >
                       ×
@@ -692,14 +786,17 @@ export function Mostrador({
                * es. "K1-042" no sirve: el papel se queda en la mesa. Cobrar sí
                * se puede sin nombre —el cliente está enfrente— y por eso la
                * regla es de la cuenta y no de la orden.
+               *
+               * SIN NOMBRE NO SE PASA LA FUNCION, así que el botón no existe.
+               * Antes se pasaba siempre y el panel lo dibujaba apagado con la
+               * regla escrita debajo: un control muerto y dos renglones de
+               * instrucciones fijos en el pie de la pantalla que más se usa. La
+               * regla ahora la dice la forma —se escribe el nombre y el botón
+               * aparece— y el panel de cobro no tiene que conocerla.
                */
-              {...(alAbrirCuenta === undefined
+              {...(alAbrirCuenta === undefined || clienteDeLaOrden(carrito) === undefined
                 ? {}
                 : {
-                    motivoSinCuenta:
-                      clienteDeLaOrden(carrito) === undefined
-                        ? 'Escribí el nombre del cliente para poder abrirle una cuenta.'
-                        : '',
                     alAbrirCuenta: async () => {
                       const id = idDelCobro ?? uuidV7();
                       if (idDelCobro === null) setIdDelCobro(id);
@@ -719,6 +816,50 @@ export function Mostrador({
                     }
                   })}
             />
+
+            {/* LAS DOS PREGUNTAS QUE SACAN ALGO DE LA ORDEN.
+
+                Van al final del panel y no pegadas al botón que las abre: son
+                hermanas del `<Panel>`, se dibujan encima de la columna entera
+                y da igual desde qué fila se pidieron. Escritas junto a la ×
+                habría una por línea en el árbol. */}
+            {laLineaQueSeSaca === undefined ? null : (
+              <Confirmacion
+                titulo={`¿Sacar ${laLineaQueSeSaca.nombre}?`}
+                ayuda={`${String(laLineaQueSeSaca.cantidad)} × ${formatearColones(
+                  precioDeUnaUnidad(laLineaQueSeSaca)
+                )} · ${formatearColones(totalDeLaLinea(laLineaQueSeSaca))}`}
+                queHace="Sacar de la orden"
+                alCerrar={() => setSacando(null)}
+                alConfirmar={() => {
+                  setCarrito((c) => quitar(c, laLineaQueSeSaca.id));
+                  setSacando(null);
+                }}
+              />
+            )}
+
+            {!vaciando ? null : (
+              <Confirmacion
+                titulo="¿Vaciar la orden?"
+                /* CUANTO SE PIERDE, EN NUMEROS. "Se van todas las líneas" es
+                   lo mismo que dice el botón; el conteo y el total son lo que
+                   deja ver si esta es la orden que se quería tirar. */
+                ayuda={`Se van ${String(carrito.lineas.length)} ${
+                  carrito.lineas.length === 1 ? 'línea' : 'líneas'
+                } por ${formatearColones(cuenta.total)}${
+                  clienteDeLaOrden(carrito) === undefined
+                    ? ''
+                    : `, y el nombre de ${clienteDeLaOrden(carrito) ?? ''}`
+                }.`}
+                queHace="Vaciar"
+                alCerrar={() => setVaciando(false)}
+                alConfirmar={() => {
+                  setCarrito((c) => vaciarLaOrden(c));
+                  reiniciarElNombre();
+                  setVaciando(false);
+                }}
+              />
+            )}
           </div>
         </Panel>
       </section>

@@ -239,15 +239,104 @@
   height: 100%;
 }
 
-/* Cómo se lleva. Dos botones, no un desplegable: son dos, se ven los dos, y
-   se cambia con un toque. */
-.orden-tipo {
+/* Lo que va a la derecha del título: el nombre puesto, y el basurero. */
+.orden-encabezado-acciones {
   display: flex;
+  align-items: center;
   gap: 6px;
 }
-.orden-tipo .boton {
-  flex: 1;
+
+/* VACIAR LA ORDEN.
+
+   Tenue en reposo y ROJO al acercarse: en reposo es un icono más en una
+   cabecera que ya tiene el nombre del cliente, y lo que hace no se invita —se
+   permite—. El color de error aparece con el puntero encima, que es el
+   instante en que importa saber qué clase de botón es este.
+
+   El área de toque es de `--d-toque` aunque el dibujo mida 16px: es un botón
+   destructivo pegado al nombre del cliente, y errarle no puede ser fácil por
+   el lado equivocado. */
+.orden-vaciar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--d-toque);
+  height: var(--d-toque);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--txt-tenue);
+  cursor: pointer;
+  transition: color var(--t-rapido) var(--curva),
+              border-color var(--t-rapido) var(--curva);
+}
+.orden-vaciar > svg {
+  width: 16px;
+  height: 16px;
+}
+.orden-vaciar:hover {
+  color: var(--err);
+  border-color: var(--err);
+}
+.orden-vaciar:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 2px;
+}
+
+/* CÓMO SE LLEVA: un control de dos posiciones, con el carril dibujado.
+
+   Antes eran dos botones y el no elegido iba en `fantasma` —sin borde, texto
+   tenue—, así que sobre el panel oscuro se veía UNO: "Para llevar" se leía
+   como un rótulo apagado, no como la otra mitad de una decisión.
+
+   El carril es lo que arregla eso, y es la única pieza que hacía falta: una
+   caja hundida (`--sup-base`, más oscura que el panel que la contiene) con dos
+   casillas adentro. Se ve que hay dos, que una está tomada y que la otra está
+   libre, antes de leer una palabra.
+
+   La elegida sube a `--sup-elevada` —el mismo nivel del panel— así que parece
+   salir del carril, y suma borde y peso. Se distingue por MÁS, no porque la
+   otra desaparezca. */
+.orden-tipo {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-control);
+  background: var(--sup-base);
+}
+.orden-tipo-opcion {
+  font: inherit;
+  font-size: 13px;
+  min-height: calc(var(--d-toque) - 10px);
   padding: 0 8px;
+  border: 1px solid transparent;
+  /* Un pelo menos que el carril: dos radios iguales, uno dentro del otro,
+     dejan la esquina de adentro flotando fuera de la de afuera. */
+  border-radius: calc(var(--r-control) - 3px);
+  background: transparent;
+  color: var(--txt);
+  cursor: pointer;
+  transition: color var(--t-rapido) var(--curva),
+              background-color var(--t-rapido) var(--curva),
+              border-color var(--t-rapido) var(--curva);
+}
+.orden-tipo-opcion:hover {
+  background: var(--sup-panel);
+  color: var(--txt-fuerte);
+}
+.orden-tipo-opcion[aria-pressed='true'] {
+  background: var(--sup-elevada);
+  border-color: var(--bor-encuentro);
+  color: var(--txt-fuerte);
+  font-weight: 600;
+}
+.orden-tipo-opcion:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 1px;
 }
 
 .orden-vacia {
@@ -269,19 +358,23 @@
    quede mas chico.
 
    POR QUE 10rem, MEDIDO Y NO ESTIMADO. Una línea no tiene un alto fijo: son
-   68px con tres renglones de texto y 87px con cuatro. El cuarto renglon
+   70px con tres renglones de texto y 90px con cuatro. El cuarto renglon
    aparece por dos motivos distintos que dan lo mismo — una variante elegida
    ("Pequeño") o un nombre largo que se parte en dos ("Producto sin
    categoría")—. En una orden de verdad se mezclan, asi que no hay un numero
    que muestre "exactamente dos" siempre.
 
    160px es el que se porta bien en los dos extremos: con dos líneas cortas
-   (138px) entran las dos y asoman 22px de la tercera, que es el borde que
-   dice que hay mas sin tener que encontrar la barra; con dos largas (176px)
-   se ve la primera y el 80% de la segunda, que tambien se lee como dos. Y lo
+   (143px) entran las dos y asoman 17px de la tercera, que es el borde que
+   dice que hay mas sin tener que encontrar la barra; con dos largas (182px)
+   se ve la primera y el 78% de la segunda, que tambien se lee como dos. Y lo
    que NO puede pasar en ningun caso es que entren tres enteras: tres cortas ya
-   miden 208px. Ese era el problema — el tope viejo, 16rem, daba justo para
+   miden 213px. Ese era el problema — el tope viejo, 16rem, daba justo para
    3,6 líneas.
+
+   Las medidas se volvieron a tomar cuando "Agregar una nota" paso de texto
+   subrayado a etiqueta con borde: 2px por linea, que no mueve ninguna de las
+   tres conclusiones.
 
    `overscroll-behavior` para que llegar al final de la lista no siga
    scrolleando la página detrás — con el panel pegado arriba, eso se siente
@@ -362,24 +455,59 @@
   color: var(--txt-tenue);
 }
 
-/* LA NOTA PARA LA COCINA. Cerrada parece texto —subrayado punteado, como algo
-   que se puede escribir— y no un botón más en una lista que ya tiene cuatro. */
+/* LA NOTA PARA LA COCINA, EN DOS ESTADOS QUE NO SE PARECEN.
+
+   VACIA es una invitación, y tiene que verse tocable: un signo de más y un
+   borde. Antes era texto tenue con un subrayado punteado —pensado para no
+   parecer un botón más en una fila que ya tiene cuatro— y salió al revés: no
+   parecía nada. Nadie toca lo que no se ve que se toca.
+
+   ESCRITA es la nota, y ahí lo que importa es LEERLA: se va el signo, sube el
+   color y el borde pasa a punteado, que es lo que sigue diciendo "esto se
+   puede cambiar" sin competir con lo que dice.
+
+   El borde es `--r-ajustado`: una etiqueta chica dentro de una fila, no un
+   control de la escala de botones (DESIGN_RULES regla 15). */
 .orden-linea-nota-abrir {
   justify-self: start;
   font: inherit;
   font-size: 12px;
-  padding: 0;
-  border: 0;
-  border-bottom: 1px dashed var(--bor-encuentro);
-  background: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 7px;
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-ajustado);
+  background: transparent;
   color: var(--txt-tenue);
   text-align: left;
   cursor: pointer;
-  max-width: 100%;
   overflow-wrap: anywhere;
+  transition: color var(--t-rapido) var(--curva),
+              border-color var(--t-rapido) var(--curva);
+}
+.orden-linea-nota-abrir:hover {
+  color: var(--txt-fuerte);
+  border-color: var(--bor-encuentro);
+}
+.orden-linea-nota-abrir:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 1px;
 }
 .orden-linea-nota-abrir[data-tiene='si'] {
   color: var(--txt);
+  border-style: dashed;
+}
+/* No se encoge: es lo que dice que esto es un control, y con una nota larga
+   sería lo primero que el recorte se comería. */
+.orden-linea-nota-mas {
+  display: inline-flex;
+  flex: none;
+}
+.orden-linea-nota-mas > svg {
+  width: 11px;
+  height: 11px;
 }
 .orden-linea-nota {
   font: inherit;
@@ -426,25 +554,87 @@
 /* --- El descuento --------------------------------------------------------
    Cada botón es un descuento entero con su monto ya calculado escrito
    encima: lo que se ve antes de tocar es exactamente lo que va a pasar.
+
+   CERRADO ES UNA ETIQUETA, NO UN BOTON DE ANCHO COMPLETO. Antes ocupaba un
+   renglón entero entre el nombre y el total, con el mismo peso visual que
+   "Cobrar", para algo que pasa en una de cada muchas órdenes. Ahora se apoya
+   a la derecha, justo encima del subtotal —que es el número que se mira
+   cuando se piensa en descontar— y no le quita sitio a nada.
    -------------------------------------------------------------------------- */
-.descuento {
-  display: grid;
-  gap: 10px;
-  padding: 10px;
-  border: 1px solid var(--bor-encuentro);
-  border-radius: var(--r-control);
-  background: var(--sup-base);
+.descuento-abrir {
+  display: flex;
+  justify-content: end;
+  margin-bottom: -4px;
+}
+.descuento-atajo {
+  font: inherit;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  /* `--r-ajustado` y no el radio de control: es una etiqueta, y la escala de
+     radios se usa con intención (DESIGN_RULES regla 15). */
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-ajustado);
+  background: transparent;
+  color: var(--txt-tenue);
+  cursor: pointer;
+  transition: color var(--t-rapido) var(--curva),
+              border-color var(--t-rapido) var(--curva);
+}
+.descuento-atajo:hover {
+  color: var(--txt-fuerte);
+  border-color: var(--bor-encuentro);
+}
+.descuento-atajo:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 2px;
+}
+.descuento-atajo-icono {
+  display: inline-flex;
+}
+.descuento-atajo-icono > svg {
+  width: 13px;
+  height: 13px;
 }
 
 .descuento-sobre,
-.descuento-rapidos,
-.descuento-acciones {
+.descuento-rapidos {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.descuento-acciones {
-  justify-content: end;
+
+/* SOBRE QUE VA EL DESCUENTO: pastillas, no botones.
+   Son una lista de cosas para elegir UNA, y con la forma de botón competían
+   con los montos de abajo —que son las acciones de verdad—. La pastilla dice
+   "esto es un filtro", que es lo que es. */
+.descuento-chip {
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-pastilla);
+  background: transparent;
+  color: var(--txt-tenue);
+  cursor: pointer;
+  transition: color var(--t-rapido) var(--curva),
+              border-color var(--t-rapido) var(--curva),
+              background-color var(--t-rapido) var(--curva);
+}
+.descuento-chip:hover {
+  color: var(--txt);
+  border-color: var(--bor-encuentro);
+}
+.descuento-chip[aria-pressed='true'] {
+  background: var(--sup-panel);
+  border-color: var(--acc);
+  color: var(--txt-fuerte);
+}
+.descuento-chip:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 2px;
 }
 
 /* Los rápidos son botones de dos pisos: qué es arriba, cuánto abajo. */

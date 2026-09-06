@@ -45,3 +45,44 @@ export const IconoLapiz = () => (
     <path d="M13.5 6.5l4 4" />
   </svg>
 );
+
+/**
+ * EL BASURERO: vaciar la orden entera.
+ *
+ * Va solo, sin palabra al lado, porque vive en la cabecera de la orden — donde
+ * el título ya ocupa la línea. Un basurero es de los pocos dibujos que no
+ * necesitan etiqueta: la tapa y el cuerpo se reconocen a cualquier tamaño. El
+ * `aria-label` del botón dice lo que hace, que es lo que lee quien no lo ve.
+ */
+export const IconoBasurero = () => (
+  <svg {...base}>
+    <path d="M4 7h16" />
+    <path d="M10 4h4" />
+    <path d="M6 7l1 12.5A1.5 1.5 0 0 0 8.5 21h7a1.5 1.5 0 0 0 1.5-1.5L18 7" />
+    <path d="M10 11v6M14 11v6" />
+  </svg>
+);
+
+/**
+ * LA ETIQUETA DEL DESCUENTO.
+ *
+ * Reemplaza al botón de ancho completo que decía "Aplicar un descuento" en
+ * medio de la orden. Es el dibujo de una etiqueta de precio con su agujero, que
+ * es lo que se le cuelga a algo para decir cuánto cuesta — y acá, cuánto menos.
+ */
+export const IconoEtiqueta = () => (
+  <svg {...base}>
+    <path d="M3.5 12.8V4.5a1 1 0 0 1 1-1h8.3a1 1 0 0 1 .7.3l7 7a1 1 0 0 1 0 1.4l-8.3 8.3a1 1 0 0 1-1.4 0l-7-7a1 1 0 0 1-.3-.7z" />
+    <path d="M7.5 7.5h.01" />
+  </svg>
+);
+
+/**
+ * SUMAR UNA NOTA. Un signo de mas, del mismo trazo que los demas, para que
+ * "Agregar una nota" se vea como un control y no como texto tenue suelto.
+ */
+export const IconoMas = () => (
+  <svg {...base}>
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+);

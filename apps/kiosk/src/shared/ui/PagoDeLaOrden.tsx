@@ -92,22 +92,13 @@ export interface PagoDeLaOrdenProps {
    * cuentas (cobrar una que YA está abierta, por ejemplo).
    */
   alAbrirCuenta?: () => Promise<ResultadoDelCobro>;
-  /**
-   * POR QUE NO SE PUEDE ABRIR TODAVIA. Vacío significa que sí se puede.
-   *
-   * Es un texto y no un booleano porque un botón apagado sin motivo es un
-   * botón roto: quien lo mira no tiene forma de saber que le falta escribir el
-   * nombre, y lo que hace es tocarlo otra vez.
-   */
-  motivoSinCuenta?: string;
 }
 
 export function PagoDeLaOrden({
   total,
   habilitado,
   alCobrar,
-  alAbrirCuenta,
-  motivoSinCuenta = ''
+  alAbrirCuenta
 }: PagoDeLaOrdenProps) {
   /**
    * LOS METODOS ELEGIDOS, EN EL ORDEN EN QUE SE DIBUJAN.
@@ -174,12 +165,39 @@ export function PagoDeLaOrden({
    */
   const conCasillas = mixto || metodos[0] === 'cash';
 
-  const elegirSolo = (m: Metodo): void => {
-    setMetodos([m]);
-    setMixto(false);
+  /** Volver a como estaba antes de elegir nada. */
+  const olvidarLosMontos = (): void => {
     setMontos({});
     setAMano([]);
     setError('');
+  };
+
+  /**
+   * TOCAR ELIGE, VOLVER A TOCAR DESELECCIONA.
+   *
+   * ──────────────────────────────────────────────────────────────────────────
+   * NO HAY OTRA FORMA DE VOLVER A "TODAVIA NO DIJE COMO PAGA".
+   *
+   * La lista arranca vacía a propósito —el método se dice, no se hereda— pero
+   * hasta acá ese estado era irrecuperable: tocado un método, los cuatro
+   * botones quedaban encendiéndose entre ellos y no había ninguno que
+   * apagara. Quien tocaba "Tarjeta" por error tenía que elegir otro, no
+   * ninguno.
+   *
+   * Y el estado vacío no es decorativo: con él no se dibuja la casilla del
+   * efectivo ni su vuelto, así que deshacer un toque devuelve el pie de la
+   * orden a su alto corto en vez de dejar dos renglones puestos.
+   *
+   * Deseleccionar TIRA LOS MONTOS. Lo tecleado pertenecía al método que ya no
+   * está elegido; guardarlo para el próximo sería reaparecer con un número que
+   * nadie escribió ahora.
+   * ──────────────────────────────────────────────────────────────────────────
+   */
+  const elegirSolo = (m: Metodo): void => {
+    const yaEstaba = !mixto && metodos.length === 1 && metodos[0] === m;
+    setMetodos(yaEstaba ? [] : [m]);
+    setMixto(false);
+    olvidarLosMontos();
   };
 
   /**
@@ -275,34 +293,65 @@ export function PagoDeLaOrden({
         </p>
       ) : (
         <>
+          {/*
+           * LOS CUATRO SE VEN COMO BOTONES, ELEGIDOS O NO.
+           *
+           * Antes el no elegido iba en `fantasma` —sin borde y con el texto
+           * tenue—, así que de los cuatro se veía UNO: los otros tres se leían
+           * como rótulos apagados y no como algo que se pueda tocar. Es el
+           * mismo error que "Para llevar" en el encabezado de la orden.
+           *
+           * Ahora los cuatro son `normal` y quien manda es `aria-pressed`, que
+           * además es lo que un lector de pantalla necesita para decir
+           * "presionado". El elegido se marca en el CSS con el borde de acento
+           * y la barra de abajo — se distingue por MAS, no porque los otros
+           * desaparezcan.
+           */}
           <div className="pago-formas" role="group" aria-label="Cobrar con">
-            {METODOS.map((m) => (
-              <Boton
-                key={m.valor}
-                variante={!mixto && metodos[0] === m.valor ? 'normal' : 'fantasma'}
-                ancho="completo"
-                disabled={!habilitado}
-                onClick={() => elegirSolo(m.valor)}
-              >
-                {/* Icono ARRIBA del texto y no al lado: son cuatro botones en
-                    una fila estrecha, y en línea el texto se partiría. El
-                    `aria-hidden` es porque el icono repite lo que dice el
-                    texto de abajo. */}
-                <span className="metodo-icono" aria-hidden="true">
-                  <m.icono />
-                </span>
-                {m.texto}
-              </Boton>
-            ))}
+            {METODOS.map((m) => {
+              const puesto = !mixto && metodos[0] === m.valor;
+              return (
+                <Boton
+                  key={m.valor}
+                  variante="normal"
+                  ancho="completo"
+                  aria-pressed={puesto}
+                  disabled={!habilitado}
+                  onClick={() => elegirSolo(m.valor)}
+                >
+                  {/* Icono ARRIBA del texto y no al lado: son cuatro botones en
+                      una fila estrecha, y en línea el texto se partiría. El
+                      `aria-hidden` es porque el icono repite lo que dice el
+                      texto de abajo. */}
+                  <span className="metodo-icono" aria-hidden="true">
+                    <m.icono />
+                  </span>
+                  {m.texto}
+                </Boton>
+              );
+            })}
             {/* MIXTO ES EL CUARTO BOTON Y NO UN ENLACE CHIQUITO ABAJO: repartir
                 una cuenta pasa todos los días —"mil en efectivo y el resto con
                 tarjeta"— y esconderlo es lo que obligaba a saber el truco de
-                cambiar de pestaña a media carga. */}
+                cambiar de pestaña a media carga.
+
+                Tocarlo con el reparto ya puesto lo apaga, igual que los otros
+                tres. Volver a abrir el modal para desmarcar todo sería pedir
+                tres toques para deshacer uno. */}
             <Boton
-              variante={mixto ? 'normal' : 'fantasma'}
+              variante="normal"
               ancho="completo"
+              aria-pressed={mixto}
               disabled={!habilitado}
-              onClick={() => setEligiendo(true)}
+              onClick={() => {
+                if (!mixto) {
+                  setEligiendo(true);
+                  return;
+                }
+                setMetodos([]);
+                setMixto(false);
+                olvidarLosMontos();
+              }}
             >
               <span className="metodo-icono" aria-hidden="true">
                 <IconoMixto />
@@ -478,30 +527,43 @@ export function PagoDeLaOrden({
        *
        * Con el carrito vacío no se dibuja, igual que el resto: no hay orden
        * que abrir.
+       *
+       * ──────────────────────────────────────────────────────────────────────
+       * O ESTA, O NO ESTA. No hay botón apagado con su explicación debajo.
+       *
+       * Antes, sin nombre, el botón se quedaba gris y debajo aparecía "Escribí
+       * el nombre del cliente para poder abrirle una cuenta". Dos renglones
+       * permanentes —un control muerto y una frase de instrucciones— en el pie
+       * de la pantalla que más se usa, y para una salida que se toma en una de
+       * cada muchas órdenes.
+       *
+       * Quién puede abrir cuenta lo decide QUIEN USA este panel: el mostrador
+       * pasa `alAbrirCuenta` solo cuando la orden tiene nombre. Acá adentro la
+       * regla no se conoce, y está bien que no se conozca — este panel cobra,
+       * no sabe qué hace falta para fiar.
+       *
+       * Lo que se pierde es que la regla se lea sola, y lo que la sostiene en
+       * su lugar es el campo del nombre, que está tres renglones más arriba: se
+       * escribe el nombre y el botón aparece, que es la relación que la frase
+       * intentaba explicar con palabras.
+       * ──────────────────────────────────────────────────────────────────────
        */}
       {alAbrirCuenta === undefined || !habilitado ? null : (
-        <>
-          <Boton
-            variante="fantasma"
-            ancho="completo"
-            disabled={ocupado || motivoSinCuenta !== ''}
-            onClick={() => {
-              setOcupado(true);
-              setError('');
-              void alAbrirCuenta().then((r) => {
-                setOcupado(false);
-                if (!r.ok) setError(r.motivo);
-              });
-            }}
-          >
-            Abrir cuenta
-          </Boton>
-          {/* EL MOTIVO, PEGADO AL BOTON QUE NO SE PUEDE TOCAR. Sin esto, "sin
-              nombre no hay cuenta" es una regla que solo conoce el código. */}
-          {motivoSinCuenta === '' ? null : (
-            <p className="pago-nota">{motivoSinCuenta}</p>
-          )}
-        </>
+        <Boton
+          variante="fantasma"
+          ancho="completo"
+          disabled={ocupado}
+          onClick={() => {
+            setOcupado(true);
+            setError('');
+            void alAbrirCuenta().then((r) => {
+              setOcupado(false);
+              if (!r.ok) setError(r.motivo);
+            });
+          }}
+        >
+          Abrir cuenta
+        </Boton>
       )}
 
       {eligiendo ? (

@@ -51,6 +51,27 @@
   font-size: 11px;
 }
 
+/* EL ELEGIDO SE MARCA POR MAS, NO PORQUE LOS OTROS SE APAGUEN.
+
+   Antes el no elegido iba en `fantasma` —sin borde y con el texto tenue— así
+   que de los cuatro se veía uno solo: los otros tres se leían como rótulos
+   apagados, no como algo que se pueda tocar. Ahora los cuatro son botones y
+   el elegido suma borde de acento, el fondo del nivel elevado y el peso.
+
+   Se escriben las PERILLAS del botón (`--boton-*`) y no `border-color` a
+   secas: son el contrato del componente, y por ahí es por donde el tema puede
+   cambiarlas sin tocar esta regla. */
+.pago-formas .boton[aria-pressed='true'] {
+  --boton-borde: var(--acc);
+  --boton-fondo: var(--sup-elevada);
+  --boton-texto: var(--txt-fuerte);
+  --boton-peso: 600;
+}
+/* El icono también, que es lo que se mira primero en un botón de dos pisos. */
+.pago-formas .boton[aria-pressed='true'] .metodo-icono {
+  color: var(--acc);
+}
+
 .pago-casillas {
   display: grid;
   gap: 8px;
