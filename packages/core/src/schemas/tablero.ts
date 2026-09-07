@@ -43,6 +43,22 @@ export interface OrdenDelTablero {
   creadaEn: string;
   /** Por que se anulo, si se anulo. */
   motivoDeAnulacion: string | null;
+  /**
+   * LA CUENTA A LA QUE PERTENECE: `coalesce(tab_id, id)`, o sea su propio id
+   * cuando no cuelga de ninguna (README 5.24).
+   *
+   * Nunca es nulo, y eso es a proposito: con nulos habria que preguntarse en
+   * cada comparacion si dos nulos son la misma cuenta o dos cuentas distintas.
+   * Con el propio id, una orden suelta es una cuenta de una sola ronda y la
+   * comparacion es siempre la misma.
+   */
+  cuenta: string;
+  /**
+   * CUANTO SE COBRO YA. Una orden normal nace pagada entera; una ronda de
+   * cuenta abierta nace en cero. Es lo que deja ver en el tablero la fila que
+   * mas se olvida: la que ya se cobro y todavia no se entrego.
+   */
+  pagado: number;
 }
 
 export const filaDeOrdenSchema = z
@@ -55,7 +71,9 @@ export const filaDeOrdenSchema = z
     customer_name: z.string().nullable(),
     total: z.number().int(),
     created_at: z.string(),
-    cancel_reason: z.string().nullable()
+    cancel_reason: z.string().nullable(),
+    cuenta_id: idSchema,
+    pagado: z.number().int()
   })
   .transform(
     (f): OrdenDelTablero => ({
@@ -66,7 +84,9 @@ export const filaDeOrdenSchema = z
       cliente: f.customer_name,
       total: f.total,
       creadaEn: f.created_at,
-      motivoDeAnulacion: f.cancel_reason
+      motivoDeAnulacion: f.cancel_reason,
+      cuenta: f.cuenta_id,
+      pagado: f.pagado
     })
   );
 
@@ -101,7 +121,9 @@ export const ordenDelTableroSchema: z.ZodType<OrdenDelTablero, OrdenDelTablero> 
   cliente: z.string().nullable(),
   total: z.number().int(),
   creadaEn: z.string(),
-  motivoDeAnulacion: z.string().nullable()
+  motivoDeAnulacion: z.string().nullable(),
+  cuenta: idSchema,
+  pagado: z.number().int()
 });
 
 /** Lo que devuelve `ticketDeLaOrden` una vez transformado. */
@@ -219,8 +241,13 @@ export const cambioDeEstadoPayloadSchema = z
   .object({
     id: idSchema,
     orderId: idSchema,
-    /** `pending` no es un destino: una orden nace ahi (README 5.20). */
-    status: z.enum(['preparing', 'ready', 'delivered', 'cancelled']),
+    /**
+     * `pending` SI ES UN DESTINO desde F6. Una orden nace ahi, pero tambien se
+     * vuelve: quien toca "Empezar" en la tarjeta equivocada tiene que poder
+     * devolverla, y la unica alternativa era anularla — contar una perdida y
+     * devolver la plata por un toque de mas (README 5.20).
+     */
+    status: z.enum(['pending', 'preparing', 'ready', 'delivered', 'cancelled']),
     changedAt: instanteSchema,
     /**
      * QUIEN LO HIZO, y no quien tiene la sesion abierta.

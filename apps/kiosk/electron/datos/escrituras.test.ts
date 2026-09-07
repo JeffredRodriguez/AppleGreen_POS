@@ -870,9 +870,12 @@ describe('cambiar el estado de una orden', () => {
   /**
    * LA MISMA PUERTA QUE EL SERVIDOR. Sin esto, el rechazo del RPC aparece en el
    * buzon a las once de la noche en vez de en la pantalla, ahora.
+   *
+   * El unico salto prohibido es salir de `cancelled`: anular mueve plata y no
+   * tiene vuelta (README 5.12 y 5.20).
    */
-  it('un salto que la tabla de transiciones no permite se frena aca', async () => {
-    const { db, hecho } = conEstado('ready');
+  it('una orden anulada no revive', async () => {
+    const { db, hecho } = conEstado('cancelled');
 
     const r = await aplicar(
       db,
@@ -883,6 +886,46 @@ describe('cambiar el estado de una orden', () => {
 
     expect(r.ok).toBe(false);
     expect(hecho.some((h) => h.sql.startsWith('UPDATE'))).toBe(false);
+  });
+
+  /**
+   * VOLVER ATRAS SI SE PUEDE, y es la razon por la que la tabla cambio: quien
+   * toco "Empezar" en la tarjeta equivocada no tenia como arreglarlo.
+   */
+  it('de lista se vuelve a en preparacion', async () => {
+    const { db, hecho } = conEstado('ready');
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'preparing', porQuien: OTRO_EMPLEADO },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: true, id: ORDEN });
+    const parche = hecho.find((h) => h.sql === 'UPDATE orders SET status = ? WHERE id = ?');
+    expect(parche?.params).toContain('preparing');
+  });
+
+  /**
+   * Y SE PUEDE SALTAR HASTA `delivered`. Es el caso de la cuenta que se cobra
+   * con tres rondas en `pending`: se entregaron las tres juntas cuando el
+   * cliente se levanto, y hacerlas pasar por dos estados mas serian seis toques
+   * para escribir un rastro que no ocurrio asi.
+   */
+  it('de pendiente se entrega directo', async () => {
+    const { db, hecho } = conEstado('pending');
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'delivered', porQuien: OTRO_EMPLEADO },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: true, id: ORDEN });
+    const parche = hecho.find((h) => h.sql === 'UPDATE orders SET status = ? WHERE id = ?');
+    expect(parche?.params).toContain('delivered');
   });
 
   it('tocar dos veces el mismo boton lo dice, en vez de encolar dos cambios', async () => {
@@ -1102,18 +1145,18 @@ describe('cambiar el estado de una orden', () => {
     expect(parche?.params).toContain('delivered');
   });
 
-  /** Y una entregada no vuelve: `delivered` solo va a `cancelled` (README 5.20). */
-  it('una entregada no vuelve a estar lista', async () => {
+  /** Tocar dos veces el mismo destino no escribe un rastro de algo que no paso. */
+  it('pasar al estado en que ya esta no hace nada', async () => {
     const { db, hecho } = conEstado('delivered');
 
     const r = await aplicar(
       db,
-      { nombre: 'cambiarEstado', id: ORDEN, estado: 'ready', porQuien: OTRO_EMPLEADO },
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'delivered', porQuien: OTRO_EMPLEADO },
       undefined,
       CONTEXTO
     );
 
-    expect(r.ok).toBe(false);
+    expect(r).toEqual({ ok: false, motivo: 'Esa orden ya está así.' });
     expect(hecho.some((h) => h.sql.startsWith('UPDATE'))).toBe(false);
   });
 });

@@ -28,16 +28,40 @@ describe('la tabla de transiciones', () => {
     expect(canTransition('delivered', 'cancelled', 'employee')).toBe(true);
   });
 
-  it('no deja saltarse un paso', () => {
-    expect(canTransition('pending', 'ready', 'employee')).toBe(false);
-    expect(canTransition('preparing', 'delivered', 'employee')).toBe(false);
+  /**
+   * SALTARSE UN PASO ES LEGAL, y tiene un caso concreto: la cuenta que se cobra
+   * con tres rondas todavia en `pending`. Se entregaron las tres juntas cuando
+   * el cliente se levanto; obligarlas a pasar por `preparing` y `ready` serian
+   * seis toques para escribir un rastro que no ocurrio asi.
+   */
+  it('deja saltarse un paso', () => {
+    expect(canTransition('pending', 'ready', 'employee')).toBe(true);
+    expect(canTransition('pending', 'delivered', 'employee')).toBe(true);
+    expect(canTransition('preparing', 'delivered', 'employee')).toBe(true);
   });
 
-  it('no deja retroceder', () => {
-    expect(canTransition('ready', 'preparing', 'employee')).toBe(false);
-    expect(canTransition('preparing', 'pending', 'employee')).toBe(false);
-    // Y una entregada no vuelve al tablero: ya se la llevaron.
-    expect(canTransition('delivered', 'ready', 'employee')).toBe(false);
+  /**
+   * Y RETROCEDER TAMBIEN, que es la razon por la que esto cambio.
+   *
+   * Quien toca "Empezar" en la orden equivocada —dos tarjetas seguidas, un
+   * mostrador lleno— no tenia NINGUNA forma de arreglarlo: la orden quedaba en
+   * preparacion para siempre, o habia que anularla y devolver la plata por un
+   * toque de mas. Son estados de COCINA, no de dinero.
+   */
+  it('deja volver atras, que es como se corrige un toque de mas', () => {
+    expect(canTransition('ready', 'preparing', 'employee')).toBe(true);
+    expect(canTransition('preparing', 'pending', 'employee')).toBe(true);
+    expect(canTransition('delivered', 'pending', 'employee')).toBe(true);
+  });
+
+  /** Los cuatro vivos van a los otros tres, y a anular. Ni uno menos. */
+  it('desde un estado vivo se llega a todos los demas', () => {
+    const VIVOS: OrderStatus[] = ['pending', 'preparing', 'ready', 'delivered'];
+    for (const desde of VIVOS) {
+      for (const hasta of [...VIVOS, 'cancelled' as OrderStatus]) {
+        expect(canTransition(desde, hasta, 'employee')).toBe(desde !== hasta);
+      }
+    }
   });
 
   it('no deja quedarse en el mismo estado', () => {

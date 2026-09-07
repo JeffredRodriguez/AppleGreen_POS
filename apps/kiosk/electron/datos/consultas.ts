@@ -182,10 +182,33 @@ export const CONSULTAS = {
    *
    * Lo mas nuevo primero: en el mostrador se mira la ultima.
    */
+  /*
+   * EL TABLERO DEL DIA.
+   *
+   * Trae dos cosas que no son de la orden sino de su CUENTA, y las dos existen
+   * por el mismo agujero: una cuenta son varias ordenes (README 5.24), caen
+   * repartidas entre las columnas, y al cobrarla quedan rondas ya pagadas
+   * esperando en Pendiente sin nada que las distinga de las que no se cobraron.
+   * Es la fila que se olvida — el cliente pago, se fue, y su comida sigue ahi.
+   *
+   *   `cuenta_id`  `coalesce(tab_id, id)`, o sea su propio id cuando no cuelga
+   *                de ninguna. Nunca nulo: con nulos habria que preguntarse en
+   *                cada comparacion si dos nulos son la misma cuenta.
+   *
+   *   `pagado`     la suma de sus pagos. Una orden normal nace pagada entera;
+   *                una ronda de cuenta abierta nace en cero.
+   *
+   * El `LEFT JOIN` + `GROUP BY` es el mismo de `cuentasAbiertas`, y por lo
+   * mismo: sin el `left`, una orden sin pagos —toda ronda de cuenta— se caeria
+   * de la lista y el tablero no la mostraria nunca.
+   */
   ordenesDelDia: {
     sql:
-      'SELECT id, device_id, seq, order_type, status, customer_name, total, created_at, ' +
-      'cancel_reason FROM orders WHERE business_day = ? ORDER BY created_at DESC',
+      'SELECT o.id, o.device_id, o.seq, o.order_type, o.status, o.customer_name, o.total, ' +
+      'o.created_at, o.cancel_reason, coalesce(o.tab_id, o.id) AS cuenta_id, ' +
+      'coalesce(sum(p.amount), 0) AS pagado ' +
+      'FROM orders o LEFT JOIN order_payments p ON p.order_id = o.id ' +
+      'WHERE o.business_day = ? GROUP BY o.id ORDER BY o.created_at DESC',
     fila: filaDeOrdenSchema,
     parametros: conForma(businessDaySchema)
   },

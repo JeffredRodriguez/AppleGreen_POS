@@ -26,14 +26,34 @@ import type { Empleado } from '@agk/core';
  * ────────────────────────────────────────────────────────────────────────────
  */
 export interface QuienLoHizoProps {
+  /**
+   * LA PREGUNTA. Casi siempre es la misma, y por eso tiene valor por omisión —
+   * pero el cobro de una cuenta pregunta otra cosa ("¿quién las entregó?") con
+   * exactamente la misma lista, y dos copias de este diálogo es cómo una de las
+   * dos se queda sin arreglar.
+   */
+  pregunta?: string;
   /** Qué se va a hacer, para que la pregunta tenga contexto. */
   titulo: string;
   empleados: readonly Empleado[];
+  /**
+   * Qué dice el botón que NO contesta. "Cancelar" cuando se puede no hacer
+   * nada; "Todavía no" cuando la pregunta admite esa respuesta y significa algo
+   * distinto de arrepentirse.
+   */
+  textoDeCierre?: string;
   alElegir: (empleadoId: string) => void;
   alCerrar: () => void;
 }
 
-export function QuienLoHizo({ titulo, empleados, alElegir, alCerrar }: QuienLoHizoProps) {
+export function QuienLoHizo({
+  pregunta = '¿Quién la movió?',
+  titulo,
+  empleados,
+  textoDeCierre = 'Cancelar',
+  alElegir,
+  alCerrar
+}: QuienLoHizoProps) {
   /*
    * Solo quien trabaja hoy. Un empleado dado de baja no puede figurar como
    * autor de algo de esta tarde —lo rechazan la escritura local y el RPC—, así
@@ -45,12 +65,12 @@ export function QuienLoHizo({ titulo, empleados, alElegir, alCerrar }: QuienLoHi
 
   return (
     <Dialogo
-      titulo="¿Quién la movió?"
+      titulo={pregunta}
       ayuda={titulo}
       alCerrar={alCerrar}
       acciones={
         <Boton variante="fantasma" onClick={alCerrar}>
-          Cancelar
+          {textoDeCierre}
         </Boton>
       }
     >

@@ -1179,11 +1179,8 @@ Los estados no se asignan, se **transicionan**. Una tabla de transiciones válid
 `@agk/core`, y la misma regla replicada como restricción en el servidor:
 
 ```
-pending    → preparing, cancelled
-preparing  → ready, cancelled
-ready      → delivered, cancelled
-delivered  → cancelled
-cancelled  → (ninguno)
+pending, preparing, ready, delivered  →  cualquiera de los otros tres, o cancelled
+cancelled                             →  (ninguno)
 ```
 
 `canTransition(from, to, role)` es la única puerta. Sin esto, un evento de sync fuera de orden
@@ -1191,6 +1188,38 @@ puede revivir una orden anulada, y nadie entiende por qué reapareció en el tab
 
 Cinco estados no justifican una librería de máquinas de estado: una tabla tipada y una
 función pura alcanzan, y se prueban con `expect`.
+
+#### Los cuatro estados vivos se mueven libremente. Eso también llegó después
+
+Hasta F6 esto era un camino de una sola mano — `pending → preparing → ready → delivered`, sin
+vuelta atrás — con el argumento de que los estados cuentan lo que pasó y lo que pasó no se
+deshace.
+
+Usándolo se ve el problema. Quien toca "Empezar" en la orden equivocada —dos tarjetas
+seguidas, un mostrador lleno— **no tenía ninguna forma de arreglarlo**: la orden quedaba en
+preparación para siempre, o había que anularla, o sea contarla como pérdida y devolver la
+plata por un toque de más. El tablero empujaba a mentir el rastro o a mentir la caja.
+
+Moverse entre los cuatro no cuesta nada: son estados **de cocina, no de dinero**. Nadie cobra
+ni devuelve por pasar de "lista" a "en preparación", y el historial guarda las dos vueltas —
+más honesto que un camino perfecto que nadie pudo corregir. Saltarse pasos también es legal, y
+tiene su caso: la cuenta que se cobra con tres rondas todavía en `pending` se entregó de una
+vez cuando el cliente se levantó.
+
+**`cancelled` sigue siendo el final**, y no es una inconsistencia:
+
+- **anular mueve plata.** Sale un `payout` del cajón (§5.12), y volver atrás tendría que
+  volver a cobrar — una operación que no existe y que ninguna pantalla debería poder hacer de
+  un toque.
+- **es lo único que esta tabla tiene que hacer imposible.** El caso para el que se escribió es
+  exactamente ese: un `preparing` emitido antes de la anulación que llega después.
+
+O sea que se abre el movimiento sin consecuencias y sigue cerrado con llave lo que las tiene.
+
+El botón de la tarjeta ofrece **un solo destino**, el del camino normal, porque un botón no
+puede ofrecer cuatro. Ese camino se escribe aparte, en `tablero.ts`, y **no es una segunda
+copia de la tabla**: cada paso que ofrece pasa antes por `canTransition`, y lo fija un test.
+Lo demás —volver atrás, saltar— se hace arrastrando.
 
 #### `delivered` llegó después, y arregló un error que el tablero empujaba
 
@@ -1202,9 +1231,8 @@ para evitar, y la pantalla lo estaba pidiendo.
 `ready` dice "la cocina terminó"; `delivered` dice "el cliente se la llevó". Son dos hechos
 distintos y el segundo no tenía dónde escribirse.
 
-**Se puede anular una entregada**, y por eso `delivered → cancelled` está en la tabla. Se
-descubre después: la comida salió mal, el cliente vuelve. Prohibirlo dejaría ese error sin
-ninguna salida contable.
+**Se puede anular una entregada.** Se descubre después: la comida salió mal, el cliente
+vuelve. Prohibirlo dejaría ese error sin ninguna salida contable.
 
 **No tocó ningún reporte.** Los cinco filtran por `status <> 'cancelled'`, nunca por
 `= 'ready'`; `close_shift` ni siquiera mira el estado y `settle_order` solo bloquea las
@@ -1218,15 +1246,30 @@ mostrador cada columna queda del ancho de un dedo.
 
 El argumento sigue siendo cierto; lo que cambió es que ahora hay con qué. Las columnas **hacen
 scroll por dentro** —así la llena no estira el tablero ni empuja a las demás fuera de la
-pantalla— y las dos que solo acumulan, entregadas y anuladas, **nacen cerradas**, ocupando un
-renglón. El ancho se reparte entre las tres que piden algo.
+pantalla— y las cinco entran en **cuatro huecos**: pendiente, en preparación y lista se llevan
+uno cada una, y entregada y anulada comparten el cuarto, una encima de la otra. Son las dos que
+solo acumulan; darle una franja entera a cada una era gastar la mitad del tablero en lo que ya
+está resuelto.
 
 | | |
 |---|---|
-| **Dos caminos** | El botón manda al estado siguiente —el 90 % de los movimientos— y arrastrar lleva a cualquier columna. Los dos preguntan quién la movió: un camino que no preguntara sería el que todos usan para saltarse la pregunta |
-| **A anuladas no se arrastra** | Es la única columna que no recibe. Anular pide motivo tipificado y devuelve el efectivo del cajón; un gesto de un dedo que puede hacerse sin querer no es la puerta para eso |
+| **Dos caminos** | El botón manda al paso siguiente del camino normal —el 90 % de los movimientos— y arrastrar lleva a cualquier columna, incluso hacia atrás. Los dos preguntan quién la movió: un camino que no preguntara sería el que todos usan para saltarse la pregunta |
+| **A anuladas no se arrastra** | Es la única columna que no recibe, y tampoco dice "Soltá acá" durante el gesto. Anular pide motivo tipificado y devuelve el efectivo del cajón; un gesto de un dedo que puede hacerse sin querer no es la puerta para eso |
 | **Sin librería de drag & drop** | `DESIGN_RULES` no admite librerías de animación y `check-shells` rechaza `position: fixed` en una vista, que es como casi todas sacan la tarjeta del flujo. Quedaron eventos de puntero, un umbral de 8 px y cuatro comparaciones contra el rectángulo de cada columna |
 | **Se arrastra un fantasma** | La tarjeta vive dentro de una columna con `overflow`, así que moverla la recortaría contra su propio borde. La copia se dibuja en la raíz del tablero, posicionada contra él y no contra la ventana |
+
+**Lo que se abre, se abre en un diálogo.** La primera versión desplegaba el ticket y el
+recorrido *adentro* de la tarjeta, y en una columna que mide un cuarto del tablero eso se veía
+mal de tres formas: el ticket —48 columnas de monoespaciada— traía su propia barra horizontal,
+el recorrido cortaba los nombres en "Ja…", y los botones quedaban debajo del borde de la
+columna, **así que anular no se podía**. La tarjeta se quedó con lo que se mira de lejos y todo
+lo demás vive en diálogos, que los dibuja el tablero: abiertos desde una tarjeta quedarían
+recortados contra su propia columna.
+
+Y **anular está en la tarjeta**, no escondido detrás de "Ver": es la salida de un error, y los
+errores se descubren mirando el tablero. Va en fantasma y no en rojo —cinco botones de peligro
+en una columna hacen que el tablero se lea como una alarma—; el rojo aparece en el diálogo, que
+es donde se decide.
 
 ### 5.21 El catálogo y sus fotos
 
@@ -1611,6 +1654,27 @@ test, por la misma razón de siempre.
 
 Por eso el botón de anular vive **en cada ronda** y no en la cuenta: con una sola ronda es la
 salida de la cuenta entera, y con tres es la diferencia entre corregir un error y tirar la mesa.
+
+#### Cobrar no es entregar, y el tablero no lo decía
+
+`settle_order` escribe los pagos y **no toca el estado de ninguna ronda**. Es correcto: la
+plata y la cocina son dos cosas. Lo que faltaba era decirlo.
+
+Pasó de verdad, probándolo: una cuenta de cuatro rondas, se entregó una, se cobró la cuenta
+entera, y las otras tres se quedaron en Pendiente **sin nada que las distinguiera** de las que
+todavía no se cobraron. El cliente pagó, se fue, y su comida seguía en el tablero.
+
+Dos cosas lo arreglan, y las dos hacían falta:
+
+- **Se pregunta al cobrar**, una sola vez y con la lista de siempre: *"Se cobró la cuenta de
+  Don Beto, y quedan 3 órdenes sin entregar. ¿Quién las entregó?"*. Elegir a la persona las
+  marca entregadas —de ahí que saltarse pasos tenga que ser legal (§5.20)—; **"Todavía no"** las
+  deja donde están. Solo aparece si de verdad falta algo: un diálogo que sale siempre se cierra
+  sin leer, y el día que importe también.
+- **La tarjeta dice de qué cuenta es.** `ordenesDelDia` trae `coalesce(tab_id, id)` y la suma
+  de sus pagos, así que el tablero puede marcar las hermanas repartidas entre las columnas —y
+  teñir de aviso las que ya se cobraron y no han salido—. Con una sola ronda no se marca nada:
+  una etiqueta que llevan todas no distingue a ninguna.
 
 #### El mostrador en modo cuenta
 

@@ -464,8 +464,13 @@ const ORDENES_DE_MUESTRA = [
     cliente: null,
     total: 4950,
     creadaEn: haceMinutos(2),
-    motivoDeAnulacion: null
+    motivoDeAnulacion: null,
+    cuenta: 'ffffffff-0000-7000-8000-000000000001',
+    pagado: 4950
   },
+    /* DOS RONDAS DE LA MISMA CUENTA, ya cobrada y todavia sin entregar: es
+       el estado que hay que poder mirar, porque es el que se olvida. La
+       cuenta es el id de ESTA, que fue la primera ronda. */
   {
     id: 'ffffffff-0000-7000-8000-000000000002',
     numero: '3',
@@ -474,7 +479,9 @@ const ORDENES_DE_MUESTRA = [
     cliente: 'Doña Marta, la del abarrote de la esquina',
     total: 12300,
     creadaEn: haceMinutos(23),
-    motivoDeAnulacion: null
+    motivoDeAnulacion: null,
+    cuenta: 'ffffffff-0000-7000-8000-000000000002',
+    pagado: 12300
   },
   {
     id: 'ffffffff-0000-7000-8000-000000000003',
@@ -484,7 +491,9 @@ const ORDENES_DE_MUESTRA = [
     cliente: null,
     total: 3800,
     creadaEn: haceMinutos(12),
-    motivoDeAnulacion: null
+    motivoDeAnulacion: null,
+    cuenta: 'ffffffff-0000-7000-8000-000000000002',
+    pagado: 3800
   },
   {
     id: 'ffffffff-0000-7000-8000-000000000004',
@@ -494,7 +503,9 @@ const ORDENES_DE_MUESTRA = [
     cliente: 'Jafet',
     total: 2400,
     creadaEn: haceMinutos(75),
-    motivoDeAnulacion: null
+    motivoDeAnulacion: null,
+    cuenta: 'ffffffff-0000-7000-8000-000000000004',
+    pagado: 2400
   },
   {
     id: 'ffffffff-0000-7000-8000-000000000005',
@@ -504,7 +515,9 @@ const ORDENES_DE_MUESTRA = [
     cliente: null,
     total: 1500,
     creadaEn: haceMinutos(120),
-    motivoDeAnulacion: 'Se cayó o se dañó'
+    motivoDeAnulacion: 'Se cayó o se dañó',
+    cuenta: 'ffffffff-0000-7000-8000-000000000005',
+    pagado: 0
   },
   /* Dos entregadas, para que la columna guardada tenga un número que mirar y
      no diga "ninguna todavía" — que es el único estado en el que esa columna
@@ -517,7 +530,9 @@ const ORDENES_DE_MUESTRA = [
     cliente: 'Don Beto',
     total: 5600,
     creadaEn: haceMinutos(95),
-    motivoDeAnulacion: null
+    motivoDeAnulacion: null,
+    cuenta: 'ffffffff-0000-7000-8000-000000000006',
+    pagado: 5600
   },
   {
     id: 'ffffffff-0000-7000-8000-000000000007',
@@ -527,7 +542,9 @@ const ORDENES_DE_MUESTRA = [
     cliente: null,
     total: 2100,
     creadaEn: haceMinutos(40),
-    motivoDeAnulacion: null
+    motivoDeAnulacion: null,
+    cuenta: 'ffffffff-0000-7000-8000-000000000007',
+    pagado: 2100
   }
 ];
 

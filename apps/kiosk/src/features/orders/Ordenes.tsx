@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Panel } from '@agk/ui-glass';
 import {
   agruparLasCuentas,
+  comoSeLlamaLaCuenta,
   empleadoSchema,
   ordenDelTableroSchema,
   repartirEntreLasOrdenes,
@@ -16,6 +17,7 @@ import type {
   RondaDeLaCuenta
 } from '@agk/core';
 import { escribir, reimprimir, useConsulta } from '../../shared/datos/index.js';
+import { faltanPorEntregar } from './tablero.js';
 import { HistorialDeLaOrden } from './HistorialDeLaOrden.js';
 import { LasCuentas } from './LasCuentas.js';
 import { QuienLoHizo } from './QuienLoHizo.js';
@@ -83,9 +85,34 @@ export function Ordenes({ dia, alAgregarACuenta }: OrdenesProps) {
    * el mismo que usa el tablero: dos copias del mismo diálogo es cómo uno de
    * los dos se queda sin arreglar.
    */
-  const [anulandoRonda, setAnulandoRonda] = useState<{ ronda: RondaDeLaCuenta; motivo: string } | null>(
-    null
-  );
+  const [anulandoRonda, setAnulandoRonda] = useState<{
+    ronda: RondaDeLaCuenta;
+    motivo: string;
+  } | null>(null);
+  /**
+   * LO QUE QUEDÓ SIN ENTREGAR DESPUÉS DE COBRAR UNA CUENTA.
+   *
+   * ────────────────────────────────────────────────────────────────────────
+   * COBRAR NO ES ENTREGAR, y hasta acá el tablero no lo decía.
+   *
+   * Una cuenta son varias órdenes (README 5.24), cada una con su estado. Al
+   * cobrar la cuenta, `settle_order` escribe los pagos y **no toca ninguno de
+   * esos estados** — que es correcto: la plata y la cocina son dos cosas.
+   *
+   * Lo que faltaba era decirlo. El cliente paga, se va, y sus rondas se quedan
+   * en Pendiente sin nada que las distinga de las que todavía no se cobraron.
+   * Pasó de verdad: cuatro rondas, una entregada, tres olvidadas en la
+   * columna.
+   *
+   * Así que se pregunta, una sola vez y con la lista de siempre: elegir a la
+   * persona marca las que faltan como entregadas; "Todavía no" las deja donde
+   * están, y el tablero las señala con la etiqueta de su cuenta.
+   * ────────────────────────────────────────────────────────────────────────
+   */
+  const [entregarLaCuenta, setEntregarLaCuenta] = useState<{
+    comoSeLlama: string;
+    faltan: OrdenDelTablero[];
+  } | null>(null);
 
   /*
    * El reloj entra como estado y no se lee en cada render: sin esto, "hace 12
@@ -175,6 +202,25 @@ export function Ordenes({ dia, alAgregarACuenta }: OrdenesProps) {
       }))
     });
     if (!r.ok) return { ok: false as const, motivo: r.motivo };
+
+    /*
+     * COBRADA, ¿Y ENTREGADA? Se pregunta solo si de verdad falta algo: una
+     * cuenta cuyas rondas ya salieron no tiene nada que contestar, y un diálogo
+     * que aparece siempre se cierra sin leer — y el día que importe también.
+     *
+     * Se mira contra `ordenes.filas`, que es el tablero de HOY. Una cuenta de
+     * ayer que se cobra hoy no tiene sus rondas ahí, y entonces no se pregunta:
+     * es correcto, porque esas ya se entregaron cuando el cliente comió.
+     *
+     * `cuenta.id` es el id de la primera ronda, que es exactamente lo que la
+     * consulta pone en el `cuenta_id` de cada orden. Por eso `faltanPorEntregar`
+     * —que es puro y tiene sus pruebas— sirve tal cual.
+     */
+    const faltan = faltanPorEntregar(ordenes.filas, cuenta.id);
+    if (faltan.length > 0) {
+      setEntregarLaCuenta({ comoSeLlama: comoSeLlamaLaCuenta(cuenta), faltan });
+    }
+
     return { ok: true as const };
   };
 
@@ -213,6 +259,28 @@ export function Ordenes({ dia, alAgregarACuenta }: OrdenesProps) {
           });
         }}
       />
+
+      {entregarLaCuenta === null ? null : (
+        <QuienLoHizo
+          pregunta="¿Ya se entregaron?"
+          titulo={`Se cobró ${entregarLaCuenta.comoSeLlama}, y ${
+            entregarLaCuenta.faltan.length === 1
+              ? 'queda 1 orden sin entregar'
+              : `quedan ${String(entregarLaCuenta.faltan.length)} órdenes sin entregar`
+          }: ${entregarLaCuenta.faltan.map((o) => o.numero).join(', ')}.`}
+          textoDeCierre="Todavía no"
+          empleados={gente}
+          alCerrar={() => setEntregarLaCuenta(null)}
+          alElegir={(porQuien) => {
+            const { faltan } = entregarLaCuenta;
+            setEntregarLaCuenta(null);
+            /* Una escritura por orden, no una sola: `change_order_status`
+               mueve UNA, con su propia clave de idempotencia. Es la misma
+               forma que tiene el cobro de repartirse entre las rondas. */
+            for (const orden of faltan) cambiarEstado(orden.id, 'delivered', porQuien);
+          }}
+        />
+      )}
 
       {anulandoRonda === null ? null : (
         <QuienLoHizo

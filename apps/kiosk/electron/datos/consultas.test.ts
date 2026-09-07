@@ -438,7 +438,9 @@ describe('lo que sale del main entra en el schema del renderer', () => {
         customer_name: null,
         total: 4950,
         created_at: '2026-09-02T18:30:00.000Z',
-        cancel_reason: null
+        cancel_reason: null,
+        cuenta_id: UUID,
+        pagado: 4950
       },
       delRenderer: ordenDelTableroSchema
     },

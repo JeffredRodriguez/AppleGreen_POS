@@ -54,27 +54,42 @@
      adentro de una vista. */
   position: relative;
   display: grid;
-  /* LAS CINCO DEL MISMO ANCHO, aunque dos estén cerradas.
-     Darles menos a las guardadas dejaba más lugar a las tres que piden algo, y
-     se rompía al abrirlas: la columna angosta partía «Orden 7» en dos
-     renglones. Y sobre todo, el ancho de las tres de trabajo cambiaría cada vez
-     que alguien abre y cierra una — el tablero se aprende con el ojo, y uno que
-     se reacomoda solo hay que volver a leerlo cada vez. */
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  /* CUATRO HUECOS PARA CINCO COLUMNAS. Pendiente, en preparación y lista se
+     llevan uno cada una; entregada y anulada comparten el cuarto, una encima de
+     la otra. Son las dos que solo acumulan: darle una franja entera a cada una
+     era gastar la mitad del tablero en lo que ya está resuelto.
+
+     Del mismo ancho las cuatro, y no más angosta la de guardadas: el ancho de
+     las tres de trabajo no puede cambiar cada vez que alguien abre o cierra una
+     — el tablero se aprende con el ojo, y uno que se reacomoda solo hay que
+     volver a leerlo cada vez. */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   align-items: start;
+}
+
+/* Las dos guardadas, apiladas dentro de su hueco. */
+.tablero-guardadas {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-width: 0;
 }
 
 .tablero-columna[data-abierta='si'] {
   align-self: stretch;
 }
 
-@media (max-width: 1100px) {
-  /* Con poco ancho, cinco columnas del ancho de un dedo no se leen. Las tres
-     que piden algo arriba, las dos que solo acumulan abajo — que además es el
-     orden en el que importan. */
+@media (max-width: 1000px) {
+  /* Con poco ancho, cuatro columnas del ancho de un dedo no se leen. Las tres
+     que piden algo arriba, las guardadas abajo — que además es el orden en el
+     que importan. */
   .tablero {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .tablero-guardadas {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -253,6 +268,27 @@ button.tablero-columna-cabeza {
   color: var(--err);
 }
 
+/* LA ETIQUETA DE LA CUENTA. Dice de cuántas órdenes es, para reconocer las
+   hermanas repartidas entre las columnas — y cuando la cuenta ya se cobró y
+   esta ronda no salió, dice eso, que es lo urgente. */
+.orden-tarjeta-cuenta {
+  font-size: 12px;
+  color: var(--txt-tenue);
+  border-left: 2px solid var(--bor-encuentro);
+  padding-left: 7px;
+}
+.orden-tarjeta-cuenta[data-urgente='si'] {
+  color: var(--avi);
+  border-left-color: var(--avi);
+}
+
+/* Y la tarjeta entera se marca: es la fila que se olvida —el cliente pagó, se
+   fue, y su comida sigue acá—, así que tiene que verse desde lejos y no al
+   leer la etiqueta. */
+.orden-tarjeta[data-falta-entregar='si'] {
+  border-color: var(--avi);
+}
+
 /* El motivo de la anulada es lo único que esa columna tiene para decir. */
 .orden-tarjeta-motivo {
   margin: 0;
@@ -260,22 +296,28 @@ button.tablero-columna-cabeza {
   color: var(--txt);
 }
 
-.orden-tarjeta-acciones,
-.orden-tarjeta-mas {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
+/* LOS BOTONES EN DOS RENGLONES, SIEMPRE LOS MISMOS.
+   Los tres en fila entran justo, y "justo" significa que se acomodan solos de
+   otra forma en cuanto la ventana cambia — y un tablero cuyos botones se mueven
+   de lugar hay que volver a leerlo cada vez. El del camino normal arriba y
+   ancho, que es el que se toca; los otros dos abajo, del mismo tamaño.
+
+   El alto del toque no se toca: es una pantalla táctil y `--d-toque` es lo que
+   hace que se le pegue al botón y no al de al lado. Lo que se recorta es el
+   relleno de los costados, que no cambia dónde hay que apuntar. */
 .orden-tarjeta-acciones {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
   margin-top: 2px;
 }
-
-.orden-tarjeta-fondo {
-  display: grid;
-  gap: 8px;
-  margin-top: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--bor-encuentro);
+.orden-tarjeta-acciones .boton {
+  padding: 0 10px;
+}
+/* El del camino normal —el único `normal`— se lleva el renglón entero. */
+.orden-tarjeta-acciones > .boton[data-variante='normal'],
+.orden-tarjeta-acciones > .boton:only-child {
+  grid-column: 1 / -1;
 }
 
 /* --- El fantasma del arrastre --------------------------------------------- */
@@ -334,6 +376,38 @@ button.tablero-columna-cabeza {
   text-overflow: ellipsis;
   white-space: nowrap;
   padding-bottom: 3px;
+}
+
+/* --- Los diálogos de la orden --------------------------------------------- */
+/* El ticket y el recorrido se abren acá y no adentro de la tarjeta: en una
+   columna del tablero el papel traía su propia barra horizontal, los nombres se
+   cortaban en «Ja…» y los botones quedaban debajo del borde — o sea que anular
+   no se podía. */
+.orden-detalle-anulada {
+  margin: 0;
+  font-size: 13px;
+  color: var(--err);
+}
+
+.orden-detalle-recorrido {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bor-sutil);
+}
+.orden-detalle-recorrido h4 {
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-tenue);
+}
+
+/* Los seis motivos, uno por renglón: son frases y en dos columnas se parten. */
+.anular-motivos {
+  display: grid;
+  gap: 6px;
 }
 
 /* --- ¿Quién la movió? ----------------------------------------------------- */

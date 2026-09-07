@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { ORDER_STATUSES, ORDER_TYPES, nextStatuses } from '@agk/core';
+import { ORDER_STATUSES, ORDER_TYPES, canTransition, nextStatuses } from '@agk/core';
 import type { OrdenDelTablero } from '@agk/core';
 import {
   COMO_SE_DICE,
   MINUTOS_DE_AVISO,
   MINUTOS_TARDE,
   armarElTablero,
+  cuentaCobrada,
+  faltanPorEntregar,
   haceCuanto,
+  rondasDeLaCuenta,
   siguientePaso,
-  tonoDeLaEspera
+  tonoDeLaEspera,
+  vieneDeUnaCuenta
 } from './tablero.js';
 
 /**
@@ -21,17 +25,23 @@ import {
 const AHORA = Date.parse('2026-09-02T18:00:00.000Z');
 const haceMinutos = (m: number): string => new Date(AHORA - m * 60_000).toISOString();
 
-const orden = (cambios: Partial<OrdenDelTablero> = {}): OrdenDelTablero => ({
-  id: '01930000-1111-7000-8000-000000000001',
-  numero: 'K1-001',
-  tipo: 'dine_in',
-  estado: 'pending',
-  cliente: null,
-  total: 4950,
-  creadaEn: haceMinutos(1),
-  motivoDeAnulacion: null,
-  ...cambios
-});
+const orden = (cambios: Partial<OrdenDelTablero> = {}): OrdenDelTablero => {
+  const id = cambios.id ?? '01930000-1111-7000-8000-000000000001';
+  return {
+    id,
+    numero: 'K1-001',
+    tipo: 'dine_in',
+    estado: 'pending',
+    cliente: null,
+    total: 4950,
+    creadaEn: haceMinutos(1),
+    motivoDeAnulacion: null,
+    // Suelta y pagada entera, que es la orden normal: su cuenta es ella misma.
+    cuenta: id,
+    pagado: cambios.total ?? 4950,
+    ...cambios
+  };
+};
 
 /** Las órdenes de una columna, por número, para poder leer el `expect`. */
 const enLaColumna = (columnas: ReturnType<typeof armarElTablero>, estado: string): string[] =>
@@ -169,6 +179,23 @@ describe('el siguiente paso', () => {
   });
 
   /**
+   * EL CAMINO NORMAL ES UN SUBCONJUNTO DE LA TABLA, no una copia.
+   *
+   * Desde que los cuatro estados vivos se mueven libremente,
+   * `nextStatuses('pending')` devuelve cuatro destinos y el botón no puede
+   * ofrecer cuatro — así que el camino se escribe aparte. Lo que impide que se
+   * convierta en una segunda tabla que se desincroniza es esto: cada paso que
+   * el botón ofrece tiene que ser uno que `canTransition` permita.
+   */
+  it('el paso que ofrece el boton es uno que la tabla permite', () => {
+    for (const estado of ORDER_STATUSES) {
+      const paso = siguientePaso(estado);
+      if (paso === null) continue;
+      expect(canTransition(estado, paso.estado, 'employee')).toBe(true);
+    }
+  });
+
+  /**
    * Y NINGÚN AVANCE DE LA TABLA SE QUEDA SIN BOTÓN.
    *
    * Es la trampa de agregar un estado: la tabla de transiciones de `@agk/core`
@@ -207,5 +234,87 @@ describe('COMO_SE_DICE', () => {
       // convierte en ruido. Los demás sí, así que tienen que tener nombre.
       if (tipo !== 'dine_in') expect(COMO_SE_DICE[tipo]).toBeDefined();
     }
+  });
+});
+
+/**
+ * LAS ÓRDENES DE UNA MISMA CUENTA (TESTING capa 3).
+ *
+ * El caso que esto existe para agarrar pasó de verdad: una cuenta de cuatro
+ * rondas, se entregó una, se cobró la cuenta entera, y las otras tres se
+ * quedaron en Pendiente sin nada que las distinguiera de las que todavía no se
+ * cobraron. El cliente pagó, se fue, y su comida seguía en el tablero.
+ */
+describe('las ordenes de una cuenta', () => {
+  const CUENTA = '01930000-2222-7000-8000-000000000001';
+
+  /** Tres rondas de la misma cuenta, con estados y pagos a elegir. */
+  const ronda = (id: string, cambios: Partial<OrdenDelTablero> = {}): OrdenDelTablero =>
+    orden({ id, cuenta: CUENTA, total: 1000, pagado: 0, ...cambios });
+
+  it('junta las rondas por su cuenta, y una orden suelta es una cuenta de una', () => {
+    const suelta = orden({ id: 'sola' });
+    const ordenes = [ronda('a'), ronda('b'), suelta];
+
+    expect(rondasDeLaCuenta(ordenes, CUENTA)).toHaveLength(2);
+    expect(rondasDeLaCuenta(ordenes, suelta.cuenta)).toHaveLength(1);
+  });
+
+  /**
+   * CON UNA SOLA RONDA NO SE MARCA NADA. Poner la palabra "cuenta" en todas las
+   * tarjetas del tablero sería una etiqueta que no distingue a ninguna — que es
+   * lo mismo que no ponerla, con el lugar gastado.
+   */
+  it('solo se marca la que viaja con otras', () => {
+    const suelta = orden({ id: 'sola' });
+    const ordenes = [ronda('a'), ronda('b'), suelta];
+
+    expect(vieneDeUnaCuenta(ordenes, ordenes[0] as OrdenDelTablero)).toBe(true);
+    expect(vieneDeUnaCuenta(ordenes, suelta)).toBe(false);
+  });
+
+  it('lo que falta entregar no cuenta lo entregado ni lo anulado', () => {
+    const ordenes = [
+      ronda('a', { estado: 'pending' }),
+      ronda('b', { estado: 'ready' }),
+      ronda('c', { estado: 'delivered' }),
+      ronda('d', { estado: 'cancelled' })
+    ];
+
+    expect(faltanPorEntregar(ordenes, CUENTA).map((o) => o.id)).toEqual(['a', 'b']);
+  });
+
+  /**
+   * SE MIRA RONDA POR RONDA, NO LA SUMA. `settle_order` cobra UNA orden exacta,
+   * así que una cuenta a medio cobrar tiene rondas saldadas y rondas en cero —
+   * y la suma de las dos puede dar el total sin que sea cierto de ninguna.
+   */
+  it('una cuenta a medio cobrar no esta cobrada, aunque la suma de', () => {
+    const aMedias = [
+      ronda('a', { total: 1000, pagado: 2000 }),
+      ronda('b', { total: 1000, pagado: 0 })
+    ];
+    expect(cuentaCobrada(aMedias, CUENTA)).toBe(false);
+
+    const enteras = [
+      ronda('a', { total: 1000, pagado: 1000 }),
+      ronda('b', { total: 1000, pagado: 1000 })
+    ];
+    expect(cuentaCobrada(enteras, CUENTA)).toBe(true);
+  });
+
+  /** Una ronda anulada no se cobra: no puede impedir que la cuenta cuente como saldada. */
+  it('una ronda anulada no deja la cuenta sin cobrar para siempre', () => {
+    const ordenes = [
+      ronda('a', { total: 1000, pagado: 1000 }),
+      ronda('b', { total: 1000, pagado: 0, estado: 'cancelled' })
+    ];
+    expect(cuentaCobrada(ordenes, CUENTA)).toBe(true);
+  });
+
+  /** Y una cuenta sin ninguna ronda viva no esta "cobrada": no hay nada que cobrar. */
+  it('todas anuladas no es una cuenta cobrada', () => {
+    const ordenes = [ronda('a', { estado: 'cancelled' }), ronda('b', { estado: 'cancelled' })];
+    expect(cuentaCobrada(ordenes, CUENTA)).toBe(false);
   });
 });

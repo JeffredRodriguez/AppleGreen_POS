@@ -24,28 +24,51 @@ export const ORDER_STATUSES = [
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 /**
- * A donde puede ir cada estado. `cancelled` no va a ningun lado: una orden
- * anulada no se borra ni se revive, queda (README 5.12).
+ * LOS CUATRO ESTADOS VIVOS SE MUEVEN LIBREMENTE ENTRE SI.
  *
  * ────────────────────────────────────────────────────────────────────────────
- * `delivered` ES EL QUINTO, Y NO ES DECORATIVO.
+ * ANTES ERA UN CAMINO DE UNA SOLA MANO, Y ESTABA MAL.
  *
- * `ready` dice "la cocina termino"; `delivered` dice "el cliente se la llevo".
- * Sin el segundo, una orden lista se queda en el tablero para siempre y la
- * unica forma de sacarla de la vista es anularla — o sea, contarla como una
- * perdida. Es exactamente el error que 5.12 existe para evitar.
+ * `pending → preparing → ready → delivered`, sin vuelta atras. La idea era que
+ * los estados cuentan lo que paso y lo que paso no se deshace.
  *
- * Y SE PUEDE ANULAR UNA ENTREGADA. Se descubre despues: la comida salio mal,
- * el cliente vuelve. La devolucion del efectivo y el motivo son los mismos que
- * en cualquier otra anulacion, y prohibirlo dejaria el error sin ninguna salida
- * contable.
+ * Usandolo se ve el problema: quien toca "Empezar" en la orden equivocada
+ * —dos tarjetas seguidas, un mostrador lleno— no tenia NINGUNA forma de
+ * arreglarlo. La orden quedaba en preparacion para siempre, o habia que
+ * anularla: contarla como una perdida y devolver la plata por un toque de mas.
+ * El tablero empujaba a mentir el rastro o a mentir la caja.
+ *
+ * Moverse entre los cuatro no cuesta nada: son estados de COCINA, no de
+ * dinero. Nadie cobra ni devuelve por pasar de "lista" a "en preparacion", y
+ * el historial guarda las dos vueltas — que es mas honesto que un camino
+ * perfecto que nadie pudo corregir.
+ *
+ * `cancelled` SIGUE SIENDO EL FINAL. No es una inconsistencia:
+ *
+ *   - anular MUEVE PLATA. Sale un `payout` del cajon (5.12), y volver atras
+ *     tendria que volver a cobrar — una operacion que no existe y que ninguna
+ *     pantalla deberia poder hacer de un toque.
+ *   - es la unica que esta tabla tiene que hacer IMPOSIBLE: un evento de sync
+ *     atrasado con un `preparing` emitido antes de la anulacion reviviria una
+ *     orden anulada, y nadie entenderia por que reaparecio en el tablero.
+ *
+ * O sea que lo que se abre es el movimiento sin consecuencias, y lo que se
+ * cierra con llave sigue cerrado.
  * ────────────────────────────────────────────────────────────────────────────
  */
+const VIVOS = ['pending', 'preparing', 'ready', 'delivered'] as const;
+
+/** Cualquiera de los vivos, menos uno mismo, mas anular. */
+const desdeUnVivo = (estado: OrderStatus): readonly OrderStatus[] => [
+  ...VIVOS.filter((v) => v !== estado),
+  'cancelled'
+];
+
 const DESTINOS: Record<OrderStatus, readonly OrderStatus[]> = {
-  pending: ['preparing', 'cancelled'],
-  preparing: ['ready', 'cancelled'],
-  ready: ['delivered', 'cancelled'],
-  delivered: ['cancelled'],
+  pending: desdeUnVivo('pending'),
+  preparing: desdeUnVivo('preparing'),
+  ready: desdeUnVivo('ready'),
+  delivered: desdeUnVivo('delivered'),
   cancelled: []
 };
 

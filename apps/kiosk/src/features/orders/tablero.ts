@@ -1,4 +1,4 @@
-import { esperaEnElMostrador, minutosDeEspera, nextStatuses } from '@agk/core';
+import { canTransition, esperaEnElMostrador, minutosDeEspera } from '@agk/core';
 import type { OrdenDelTablero, OrderStatus } from '@agk/core';
 
 /**
@@ -19,9 +19,9 @@ import type { OrdenDelTablero, OrderStatus } from '@agk/core';
  * Lo que lo resuelve son las dos cosas que trae esta versión y la anterior no
  * tenía. Las columnas **hacen scroll por dentro**, así que una columna llena no
  * estira el tablero ni empuja a las demás fuera de la pantalla; y las dos que
- * solo acumulan —entregadas y anuladas— **nacen cerradas**, ocupando un renglón
- * cada una. Lo que queda a la vista son las tres que piden algo, con el ancho
- * repartido entre tres y no entre cinco.
+ * solo acumulan —entregadas y anuladas— **nacen cerradas y comparten una sola
+ * franja**, una encima de la otra. El tablero son cuatro huecos de ancho: tres
+ * para lo que pide algo y el cuarto para las dos que no.
  *
  * O sea que el kanban no reemplaza a la lista por ser más bonito: reemplaza a
  * la lista porque ahora resuelve lo que la lista resolvía.
@@ -59,9 +59,10 @@ export interface Columna {
 /**
  * LAS CINCO COLUMNAS, EN EL ORDEN EN QUE PASAN LAS COSAS.
  *
- * Es el mismo orden de la tabla de transiciones del README 5.20, y no es
- * casualidad: una tarjeta se mueve siempre hacia la derecha salvo cuando se
- * anula, que es el único salto y por eso la anulada va al final.
+ * Es el orden del camino normal —el que recorre una orden cuando todo va
+ * bien—, no el de la tabla de transiciones, que desde F6 deja moverse entre
+ * los cuatro estados vivos en cualquier dirección. Anular va al final porque
+ * es lo único de lo que no se vuelve.
  */
 const ORDEN_DE_LAS_COLUMNAS = [
   { estado: 'pending', titulo: 'Pendiente', guardada: false },
@@ -127,27 +128,98 @@ export const COMO_SE_DICE: Record<string, string> = {
 };
 
 /**
- * EL SIGUIENTE PASO, si hay uno solo y no es anular.
+ * EL CAMINO NORMAL, que es el único que tiene botón.
  *
- * El tablero ofrece UN botón que avanza —"Empezar", "Marcar lista"— y anular
- * aparte. Sale de la tabla de transiciones de `@agk/core` en vez de escribirse
- * otra vez: dos copias de la misma tabla es cómo una orden anulada revive.
+ * ────────────────────────────────────────────────────────────────────────────
+ * NO ES UNA SEGUNDA COPIA DE LA TABLA DE TRANSICIONES.
+ *
+ * Desde que los cuatro estados vivos se mueven libremente entre sí,
+ * `nextStatuses('pending')` devuelve cuatro destinos — y un botón no puede
+ * ofrecer cuatro. Lo que hace falta es otra cosa: cuál es el paso que sigue
+ * cuando todo va bien, que es el 90 % de los movimientos.
+ *
+ * Eso es un SUBCONJUNTO de la tabla, no una copia, y se comprueba: cada paso de
+ * acá pasa por `canTransition` antes de ofrecerse. El día que la tabla deje de
+ * permitir uno, el botón desaparece en vez de ofrecer algo que el servidor va a
+ * rechazar. Lo fija un test.
+ *
+ * Lo demás —volver atrás, saltarse un paso— se hace arrastrando. Es la
+ * corrección, y una corrección no necesita un botón en cada tarjeta.
+ * ────────────────────────────────────────────────────────────────────────────
  */
-const TEXTO_DEL_PASO: Record<string, string> = {
-  preparing: 'Empezar',
-  ready: 'Marcar lista',
-  delivered: 'Entregar'
-};
+const EL_CAMINO: readonly { desde: OrderStatus; hasta: OrderStatus; texto: string }[] = [
+  { desde: 'pending', hasta: 'preparing', texto: 'Empezar' },
+  { desde: 'preparing', hasta: 'ready', texto: 'Marcar lista' },
+  { desde: 'ready', hasta: 'delivered', texto: 'Entregar' }
+];
 
 export function siguientePaso(
   estado: OrderStatus
 ): { estado: OrderStatus; texto: string } | null {
-  const avance = nextStatuses(estado).filter((s) => s !== 'cancelled');
-  const proximo = avance[0];
-  if (proximo === undefined || avance.length !== 1) return null;
-  const texto = TEXTO_DEL_PASO[proximo];
-  // Un destino sin verbo no se ofrece. Un botón que dice el nombre técnico del
-  // estado es peor que no tener botón: nadie sabe qué va a pasar al tocarlo.
-  if (texto === undefined) return null;
-  return { estado: proximo, texto };
+  const paso = EL_CAMINO.find((p) => p.desde === estado);
+  if (paso === undefined) return null;
+  // La tabla sigue mandando. Ver arriba.
+  if (!canTransition(estado, paso.hasta, 'employee')) return null;
+  return { estado: paso.hasta, texto: paso.texto };
+}
+
+/* ==========================================================================
+   LAS ÓRDENES DE UNA MISMA CUENTA.
+
+   Una cuenta son varias órdenes (README 5.24), y en el tablero caen repartidas
+   entre las columnas como cualquier otra. Eso está bien mientras se preparan
+   —cada ronda se cocina por su cuenta— y se vuelve un problema en un momento
+   exacto: cuando la cuenta se cobra.
+
+   Ahí quedan órdenes ya pagadas esperando en Pendiente, sin nada que las
+   distinga de las que todavía no se cobraron. Es la fila que se olvida: el
+   cliente pagó, se fue, y su comida sigue en el tablero.
+   ========================================================================== */
+
+/** Las rondas de esa cuenta. Una orden suelta es una cuenta de una ronda. */
+export function rondasDeLaCuenta(
+  ordenes: readonly OrdenDelTablero[],
+  cuenta: string
+): OrdenDelTablero[] {
+  return ordenes.filter((o) => o.cuenta === cuenta);
+}
+
+/**
+ * Si esta orden viaja con otras. Con una sola ronda no hay nada que agrupar, y
+ * marcar todas las tarjetas del tablero con la palabra "cuenta" sería una
+ * etiqueta que no distingue nada.
+ */
+export function vieneDeUnaCuenta(
+  ordenes: readonly OrdenDelTablero[],
+  orden: OrdenDelTablero
+): boolean {
+  return rondasDeLaCuenta(ordenes, orden.cuenta).length > 1;
+}
+
+/**
+ * LO QUE SE COBRÓ Y TODAVÍA NO SALIÓ.
+ *
+ * Una ronda anulada no cuenta —no se cobra ni se entrega— y una entregada
+ * tampoco. Quedan las que alguien está esperando.
+ */
+export function faltanPorEntregar(
+  ordenes: readonly OrdenDelTablero[],
+  cuenta: string
+): OrdenDelTablero[] {
+  return rondasDeLaCuenta(ordenes, cuenta).filter(
+    (o) => o.estado !== 'delivered' && o.estado !== 'cancelled'
+  );
+}
+
+/**
+ * Si ya no le falta plata a ninguna ronda.
+ *
+ * Se mira ronda por ronda y no sobre la suma: `settle_order` cobra UNA orden
+ * exacta, así que una cuenta a medio cobrar tiene rondas saldadas y rondas en
+ * cero, y la suma de las dos podría dar el total sin que eso sea cierto de
+ * ninguna.
+ */
+export function cuentaCobrada(ordenes: readonly OrdenDelTablero[], cuenta: string): boolean {
+  const rondas = rondasDeLaCuenta(ordenes, cuenta).filter((o) => o.estado !== 'cancelled');
+  return rondas.length > 0 && rondas.every((o) => o.pagado >= o.total);
 }

@@ -153,8 +153,12 @@ export const escrituraSchema = z.discriminatedUnion('nombre', [
   z.object({
     nombre: z.literal('cambiarEstado'),
     id: idSchema,
-    /** `pending` no es un destino: una orden nace ahi (README 5.20). */
-    estado: z.enum(['preparing', 'ready', 'delivered', 'cancelled']),
+    /**
+     * `pending` SI ES UN DESTINO desde F6: quien toca "Empezar" en la tarjeta
+     * equivocada tiene que poder devolverla, y la unica alternativa era
+     * anularla — contar una perdida por un toque de mas (README 5.20).
+     */
+    estado: z.enum(['pending', 'preparing', 'ready', 'delivered', 'cancelled']),
     /**
      * QUIEN LO HIZO, elegido en la pantalla. Es la excepcion declarada a
      * "el rastro sale de la sesion" y esta explicada en
@@ -1082,7 +1086,7 @@ async function cambiarEstado(
   db: BaseEscribible,
   que: {
     id: string;
-    estado: 'preparing' | 'ready' | 'delivered' | 'cancelled';
+    estado: 'pending' | 'preparing' | 'ready' | 'delivered' | 'cancelled';
     porQuien: string;
     motivo?: string | undefined;
   },
