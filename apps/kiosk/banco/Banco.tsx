@@ -29,7 +29,7 @@ import {
 import { agruparLasCuentas } from '@agk/core';
 import type { CuentaAbierta } from '@agk/core';
 import { Mostrador } from '../src/features/take-order';
-import { LasCuentas, TableroDeOrdenes } from '../src/features/orders';
+import { LasCuentas, Recorrido, TableroDeOrdenes } from '../src/features/orders';
 import { Caja } from '../src/features/cash';
 import { Reportes } from '../src/features/reports';
 import { Tablero } from '../src/features/dashboard';
@@ -505,6 +505,61 @@ const ORDENES_DE_MUESTRA = [
     total: 1500,
     creadaEn: haceMinutos(120),
     motivoDeAnulacion: 'Se cayó o se dañó'
+  },
+  /* Dos entregadas, para que la columna guardada tenga un número que mirar y
+     no diga "ninguna todavía" — que es el único estado en el que esa columna
+     no prueba nada. */
+  {
+    id: 'ffffffff-0000-7000-8000-000000000006',
+    numero: '6',
+    tipo: 'pickup' as const,
+    estado: 'delivered' as const,
+    cliente: 'Don Beto',
+    total: 5600,
+    creadaEn: haceMinutos(95),
+    motivoDeAnulacion: null
+  },
+  {
+    id: 'ffffffff-0000-7000-8000-000000000007',
+    numero: '7',
+    tipo: 'dine_in' as const,
+    estado: 'delivered' as const,
+    cliente: null,
+    total: 2100,
+    creadaEn: haceMinutos(40),
+    motivoDeAnulacion: null
+  }
+];
+
+/* EL RECORRIDO DE UNA ORDEN, con dos nombres distintos: es lo que este
+   historial existe para poder mostrar. Con un solo nombre repetido en los tres
+   pasos se ve igual de lindo y no prueba nada — que era exactamente el problema
+   de sacar el autor de la sesión. */
+const RECORRIDO_DE_MUESTRA = [
+  {
+    id: 'ffffffff-3333-7000-8000-000000000001',
+    estado: 'pending' as const,
+    cuando: haceMinutos(40),
+    porQuien: EMPLEADOS_DE_MUESTRA[0]?.id ?? null
+  },
+  {
+    id: 'ffffffff-3333-7000-8000-000000000002',
+    estado: 'preparing' as const,
+    cuando: haceMinutos(34),
+    porQuien: EMPLEADOS_DE_MUESTRA[1]?.id ?? null
+  },
+  {
+    id: 'ffffffff-3333-7000-8000-000000000003',
+    estado: 'ready' as const,
+    cuando: haceMinutos(28),
+    porQuien: EMPLEADOS_DE_MUESTRA[1]?.id ?? null
+  },
+  /* Sin nombre: el empleado se dio de baja. El paso ocurrió igual. */
+  {
+    id: 'ffffffff-3333-7000-8000-000000000004',
+    estado: 'delivered' as const,
+    cuando: haceMinutos(26),
+    porQuien: null
   }
 ];
 
@@ -826,10 +881,16 @@ export function Banco() {
               />
               <TableroDeOrdenes
                 ordenes={ORDENES_DE_MUESTRA}
+                /* La lista real del diálogo de "¿quién la movió?": son los
+                   mismos dos empleados que se editan en Ajustes. */
+                empleados={EMPLEADOS_DE_MUESTRA}
                 ahora={AHORA_DEL_BANCO}
-                alAvanzar={() => undefined}
-                alAnular={() => undefined}
+                alCambiar={() => undefined}
                 alReimprimir={() => undefined}
+                /* El ticket es una consulta por orden y acá no hay réplica; el
+                   recorrido sí se puede dibujar con datos de muestra, y es la
+                   mitad de la tarjeta abierta que hay que poder mirar. */
+                historial={() => <Recorrido pasos={RECORRIDO_DE_MUESTRA} empleados={EMPLEADOS_DE_MUESTRA} />}
               />
             </>
           ) : vista === 'products' && editando === 'producto' ? (

@@ -15,6 +15,7 @@ import {
   ordenDelTableroSchema,
   productoSchema,
   promocionDelMotorSchema,
+  pasoDelHistorialSchema,
   ticketGuardadoSchema,
   turnoDeCajaSchema,
   varianteSchema
@@ -461,6 +462,16 @@ describe('lo que sale del main entra en el schema del renderer', () => {
       consulta: 'ticketDeLaOrden',
       cruda: { id: UUID, ticket_document: '{}' },
       delRenderer: ticketGuardadoSchema
+    },
+    {
+      consulta: 'historialDeLaOrden',
+      cruda: {
+        id: UUID,
+        status: 'delivered',
+        changed_at: '2026-09-02T18:30:00.000Z',
+        changed_by: OTRO_UUID
+      },
+      delRenderer: pasoDelHistorialSchema
     },
     {
       consulta: 'turnoAbierto',

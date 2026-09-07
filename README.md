@@ -596,6 +596,27 @@ reportes, apertura y cierre de caja y anulaciones, lo puede hacer cualquiera de 
 `closed_by`, `changed_by`— y eso queda para siempre. En un negocio de dos personas, un permiso
 que nadie puede ejercer solo hace que el dueño tenga que estar presente para todo.
 
+**Y todos salen de la sesión menos uno.** `applied_by`, `cancelled_by`, `opened_by` y
+`closed_by` los pone el proceso principal con el empleado autenticado, precisamente para que la
+pantalla no pueda escribirlos a nombre de otro.
+
+`changed_by` es la excepción, declarada en F6 con el costo escrito: **lo elige la pantalla**, en
+un diálogo de un toque. La razón es un hecho del mostrador, no una comodidad — hay **una sesión
+abierta y varias manos**: la caja queda logueada todo el día y la orden la prepara quien esté
+libre. Con el autor sacado de la sesión, el recorrido de una orden diría el mismo nombre en sus
+cuatro renglones, y un historial que no distingue a nadie no prueba nada mientras ocupa lugar
+fingiendo que sí.
+
+Lo que se pierde: ese campo pasa a ser una **declaración**, no una prueba. Quien esté frente a
+la pantalla puede anotar un avance a nombre de otro. Lo que sigue siendo prueba es
+`cancelled_by` —que es plata— y se dejó saliendo de la sesión, aunque el rastro de esa misma
+anulación lleve otro nombre: son dos preguntas distintas, quién lo hizo y desde dónde se
+autorizó, y juntarlas en una columna era perder la segunda.
+
+El servidor valida el autor declarado: tiene que ser un empleado que exista, esté activo y no
+esté borrado. Y lo acepta ausente, porque en el buzón hay cambios encolados antes de que el
+campo existiera; sin ese `coalesce` serían rechazos permanentes.
+
 La misma matriz alimenta el gating de `navigation.ts` y las políticas RLS de Postgres. Hoy
 tiene una sola celda en `—`; se conserva igual porque es la pieza que absorbe lo que viene:
 un tercer rol, o las sucursales, entran agregando filas y columnas, no cambiando código
@@ -1160,15 +1181,52 @@ Los estados no se asignan, se **transicionan**. Una tabla de transiciones válid
 ```
 pending    → preparing, cancelled
 preparing  → ready, cancelled
-ready      → cancelled
+ready      → delivered, cancelled
+delivered  → cancelled
 cancelled  → (ninguno)
 ```
 
 `canTransition(from, to, role)` es la única puerta. Sin esto, un evento de sync fuera de orden
 puede revivir una orden anulada, y nadie entiende por qué reapareció en el tablero.
 
-Cuatro estados no justifican una librería de máquinas de estado: una tabla tipada y una
+Cinco estados no justifican una librería de máquinas de estado: una tabla tipada y una
 función pura alcanzan, y se prueban con `expect`.
+
+#### `delivered` llegó después, y arregló un error que el tablero empujaba
+
+Hasta F6 había cuatro estados, y `ready` era el final del camino bueno. Eso dejaba una orden
+lista en el tablero **para siempre**: la única forma de sacarla de la vista era anularla — o
+sea, contarla como una pérdida y devolver la plata. Es exactamente el error que §5.12 existe
+para evitar, y la pantalla lo estaba pidiendo.
+
+`ready` dice "la cocina terminó"; `delivered` dice "el cliente se la llevó". Son dos hechos
+distintos y el segundo no tenía dónde escribirse.
+
+**Se puede anular una entregada**, y por eso `delivered → cancelled` está en la tabla. Se
+descubre después: la comida salió mal, el cliente vuelve. Prohibirlo dejaría ese error sin
+ninguna salida contable.
+
+**No tocó ningún reporte.** Los cinco filtran por `status <> 'cancelled'`, nunca por
+`= 'ready'`; `close_shift` ni siquiera mira el estado y `settle_order` solo bloquea las
+anuladas. Una orden entregada sigue contando como vendida, que es lo que es.
+
+#### Y el tablero es un kanban de cinco columnas
+
+`TableroDeOrdenes` era una lista ordenada, con un argumento escrito para que lo fuera: con
+treinta órdenes en el día, tres columnas dejan dos casi vacías y una llena, y en un monitor de
+mostrador cada columna queda del ancho de un dedo.
+
+El argumento sigue siendo cierto; lo que cambió es que ahora hay con qué. Las columnas **hacen
+scroll por dentro** —así la llena no estira el tablero ni empuja a las demás fuera de la
+pantalla— y las dos que solo acumulan, entregadas y anuladas, **nacen cerradas**, ocupando un
+renglón. El ancho se reparte entre las tres que piden algo.
+
+| | |
+|---|---|
+| **Dos caminos** | El botón manda al estado siguiente —el 90 % de los movimientos— y arrastrar lleva a cualquier columna. Los dos preguntan quién la movió: un camino que no preguntara sería el que todos usan para saltarse la pregunta |
+| **A anuladas no se arrastra** | Es la única columna que no recibe. Anular pide motivo tipificado y devuelve el efectivo del cajón; un gesto de un dedo que puede hacerse sin querer no es la puerta para eso |
+| **Sin librería de drag & drop** | `DESIGN_RULES` no admite librerías de animación y `check-shells` rechaza `position: fixed` en una vista, que es como casi todas sacan la tarjeta del flujo. Quedaron eventos de puntero, un umbral de 8 px y cuatro comparaciones contra el rectángulo de cada columna |
+| **Se arrastra un fantasma** | La tarjeta vive dentro de una columna con `overflow`, así que moverla la recortaría contra su propio borde. La copia se dibuja en la raíz del tablero, posicionada contra él y no contra la ventana |
 
 ### 5.21 El catálogo y sus fotos
 
@@ -1657,7 +1715,7 @@ Vocabulario cerrado, tal como lo define el demo:
 ```
 order_source   'kiosk' | 'admin' | 'web' | 'app'
 order_type     'dine_in' | 'pickup' | 'delivery'
-status         'pending' | 'preparing' | 'ready' | 'cancelled'
+status         'pending' | 'preparing' | 'ready' | 'delivered' | 'cancelled'
 method         'cash' | 'sinpe' | 'card'
 kind (caja)    'add' | 'drop' | 'payout'
 kind (dcto)    'amount' | 'percent'
@@ -1692,7 +1750,11 @@ Notas:
   descuentos siguen apuntando a él: borrarlo dejaría meses de historial sin autor. `deleted_at`
   existe solo para que el soft delete se propague a la réplica local, igual que en el catálogo.
 - **`OrderStatusHistory` es auditoría, no lujo.** Cuando el dueño pregunte por qué una orden
-  quedó en `preparing` cuarenta minutos, es la única forma de responder.
+  quedó en `preparing` cuarenta minutos, es la única forma de responder. Desde F6 se lee desde
+  la pantalla: cada tarjeta del tablero abre su recorrido —qué estados tuvo, a qué hora y quién
+  la movió—. Un rastro que ninguna pantalla puede mirar no es un rastro, es una columna.
+- **`OrderStatusHistory.changed_by` es la persona que se declaró en la pantalla**, no la de la
+  sesión. Es la excepción de §5.8, con su costo escrito ahí.
 - Las columnas `discount_total` y `tax_total` existen desde la primera migración aunque hoy
   vayan en cero (§12, decisiones pendientes). Agregarlas después es migrar todas las órdenes
   históricas.

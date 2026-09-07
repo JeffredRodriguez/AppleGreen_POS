@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ORDER_STATUSES, ORDER_TYPES } from '@agk/core';
+import { ORDER_STATUSES, ORDER_TYPES, nextStatuses } from '@agk/core';
 import type { OrdenDelTablero } from '@agk/core';
 import {
   COMO_SE_DICE,
@@ -33,45 +33,92 @@ const orden = (cambios: Partial<OrdenDelTablero> = {}): OrdenDelTablero => ({
   ...cambios
 });
 
+/** Las órdenes de una columna, por número, para poder leer el `expect`. */
+const enLaColumna = (columnas: ReturnType<typeof armarElTablero>, estado: string): string[] =>
+  columnas.find((c) => c.estado === estado)?.ordenes.map((o) => o.numero) ?? [];
+
 describe('el orden del tablero', () => {
+  /**
+   * LAS CINCO SIEMPRE, aunque estén vacías. Una columna que aparece cuando
+   * llega su primera orden mueve las otras cuatro de lugar en medio del
+   * servicio, y el tablero se aprende con el ojo, no leyendo los títulos.
+   */
+  it('son cinco columnas, en el orden en que pasan las cosas', () => {
+    expect(armarElTablero([]).map((c) => c.estado)).toEqual([
+      'pending',
+      'preparing',
+      'ready',
+      'delivered',
+      'cancelled'
+    ]);
+  });
+
+  /** Las dos que solo acumulan nacen cerradas; las tres que piden algo, no. */
+  it('entregadas y anuladas nacen guardadas, las otras tres no', () => {
+    const guardadas = armarElTablero([])
+      .filter((c) => c.guardada)
+      .map((c) => c.estado);
+    expect(guardadas).toEqual(['delivered', 'cancelled']);
+  });
+
+  it('cada orden cae en la columna de su estado', () => {
+    const columnas = armarElTablero([
+      orden({ id: 'a', numero: '1', estado: 'pending' }),
+      orden({ id: 'b', numero: '2', estado: 'preparing' }),
+      orden({ id: 'c', numero: '3', estado: 'ready' }),
+      orden({ id: 'd', numero: '4', estado: 'delivered' }),
+      orden({ id: 'e', numero: '5', estado: 'cancelled' })
+    ]);
+
+    expect(enLaColumna(columnas, 'pending')).toEqual(['1']);
+    expect(enLaColumna(columnas, 'preparing')).toEqual(['2']);
+    expect(enLaColumna(columnas, 'ready')).toEqual(['3']);
+    expect(enLaColumna(columnas, 'delivered')).toEqual(['4']);
+    expect(enLaColumna(columnas, 'cancelled')).toEqual(['5']);
+  });
+
   /**
    * Al revés —la última primero, como en cualquier lista— la orden que lleva
    * veinte minutos esperando se hunde sola a medida que entran otras.
    */
-  it('dentro de un estado, la mas vieja va arriba', () => {
-    const { activas } = armarElTablero([
-      orden({ id: 'a', numero: 'K1-003', creadaEn: haceMinutos(1) }),
-      orden({ id: 'b', numero: 'K1-001', creadaEn: haceMinutos(20) }),
-      orden({ id: 'c', numero: 'K1-002', creadaEn: haceMinutos(10) })
+  it('en lo que se esta trabajando, la mas vieja va arriba', () => {
+    const columnas = armarElTablero([
+      orden({ id: 'a', numero: '3', creadaEn: haceMinutos(1) }),
+      orden({ id: 'b', numero: '1', creadaEn: haceMinutos(20) }),
+      orden({ id: 'c', numero: '2', creadaEn: haceMinutos(10) })
     ]);
 
-    expect(activas.map((o) => o.numero)).toEqual(['K1-001', 'K1-002', 'K1-003']);
+    expect(enLaColumna(columnas, 'pending')).toEqual(['1', '2', '3']);
   });
 
-  it('lo que hay que empezar va antes de lo que ya esta listo', () => {
-    const { activas } = armarElTablero([
-      orden({ id: 'a', numero: 'lista', estado: 'ready', creadaEn: haceMinutos(30) }),
-      orden({ id: 'b', numero: 'pendiente', estado: 'pending', creadaEn: haceMinutos(1) }),
-      orden({ id: 'c', numero: 'preparando', estado: 'preparing', creadaEn: haceMinutos(20) })
+  /**
+   * Y AL REVÉS EN LO QUE YA SE RESOLVIÓ. Ahí nadie busca la más vieja: se abre
+   * la columna para ver qué acaba de pasar.
+   */
+  it('en lo entregado y lo anulado, lo ultimo va arriba', () => {
+    const columnas = armarElTablero([
+      orden({ id: 'a', numero: 'vieja', estado: 'delivered', creadaEn: haceMinutos(40) }),
+      orden({ id: 'b', numero: 'nueva', estado: 'delivered', creadaEn: haceMinutos(2) }),
+      orden({ id: 'c', numero: 'anulada-vieja', estado: 'cancelled', creadaEn: haceMinutos(40) }),
+      orden({ id: 'd', numero: 'anulada-nueva', estado: 'cancelled', creadaEn: haceMinutos(2) })
     ]);
 
-    expect(activas.map((o) => o.numero)).toEqual(['pendiente', 'preparando', 'lista']);
+    expect(enLaColumna(columnas, 'delivered')).toEqual(['nueva', 'vieja']);
+    expect(enLaColumna(columnas, 'cancelled')).toEqual(['anulada-nueva', 'anulada-vieja']);
   });
 
-  /** El rastro es el control (README 5.12): las anuladas se ven, aparte. */
-  it('las anuladas salen del medio pero no desaparecen', () => {
-    const { activas, anuladas } = armarElTablero([
-      orden({ id: 'a', estado: 'cancelled', motivoDeAnulacion: 'se cayó' }),
-      orden({ id: 'b' })
+  /** El rastro es el control (README 5.12): las anuladas se ven, con su motivo. */
+  it('la anulada conserva su motivo', () => {
+    const columnas = armarElTablero([
+      orden({ id: 'a', estado: 'cancelled', motivoDeAnulacion: 'se cayó' })
     ]);
-
-    expect(activas).toHaveLength(1);
-    expect(anuladas).toHaveLength(1);
-    expect(anuladas[0]?.motivoDeAnulacion).toBe('se cayó');
+    expect(columnas.at(-1)?.ordenes[0]?.motivoDeAnulacion).toBe('se cayó');
   });
 
-  it('un tablero vacio no explota', () => {
-    expect(armarElTablero([])).toEqual({ activas: [], anuladas: [] });
+  it('un tablero vacio da cinco columnas vacias, no ninguna', () => {
+    const columnas = armarElTablero([]);
+    expect(columnas).toHaveLength(5);
+    for (const columna of columnas) expect(columna.ordenes).toEqual([]);
   });
 });
 
@@ -106,14 +153,41 @@ describe('el siguiente paso', () => {
    * SALE DE LA TABLA DE TRANSICIONES DE `@agk/core`, no de una copia: dos
    * copias de la misma tabla es cómo una orden anulada revive (README 5.20).
    */
-  it('de pendiente se empieza, y de en preparacion se marca lista', () => {
+  it('cada estado ofrece un verbo, no el nombre tecnico del siguiente', () => {
     expect(siguientePaso('pending')).toEqual({ estado: 'preparing', texto: 'Empezar' });
     expect(siguientePaso('preparing')).toEqual({ estado: 'ready', texto: 'Marcar lista' });
+    expect(siguientePaso('ready')).toEqual({ estado: 'delivered', texto: 'Entregar' });
   });
 
-  it('una orden lista y una anulada no avanzan a ningun lado', () => {
-    expect(siguientePaso('ready')).toBe(null);
+  /**
+   * ENTREGADA ES EL FINAL DEL CAMINO BUENO. Lo único que le queda es anularse,
+   * y eso no es un avance: pide motivo y devuelve la plata.
+   */
+  it('una entregada y una anulada no avanzan a ningun lado', () => {
+    expect(siguientePaso('delivered')).toBe(null);
     expect(siguientePaso('cancelled')).toBe(null);
+  });
+
+  /**
+   * Y NINGÚN AVANCE DE LA TABLA SE QUEDA SIN BOTÓN.
+   *
+   * Es la trampa de agregar un estado: la tabla de transiciones de `@agk/core`
+   * lo acepta, pero el verbo vive acá. Sin este `expect`, el estado nuevo queda
+   * accesible por arrastre y no por botón —o peor, con un botón que dice
+   * `delivered` en inglés— y nadie se entera hasta que alguien lo lee.
+   *
+   * Se recorre la TABLA, no los textos: preguntarle al mapa si el mapa está
+   * completo no prueba nada.
+   */
+  it('todo avance que la tabla permite tiene su boton, con verbo', () => {
+    for (const estado of ORDER_STATUSES) {
+      const avance = nextStatuses(estado).filter((s) => s !== 'cancelled');
+      if (avance.length !== 1) continue;
+      const paso = siguientePaso(estado);
+      expect(paso).not.toBe(null);
+      expect(paso?.estado).toBe(avance[0]);
+      expect(paso?.texto).not.toBe(paso?.estado);
+    }
   });
 });
 

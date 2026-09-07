@@ -9,46 +9,79 @@ import type { OrdenDelTablero, OrderStatus } from '@agk/core';
  * error, se ve como una orden que nadie preparó.
  *
  * ────────────────────────────────────────────────────────────────────────────
- * EL ORDEN: PRIMERO POR ESTADO, DESPUES LA MÁS VIEJA.
+ * AHORA SÍ ES UN KANBAN, Y LO QUE CAMBIÓ NO FUE LA OPINIÓN.
  *
- * Por estado porque las tres columnas quieren cosas distintas de quien mira:
- * las pendientes hay que empezarlas, las que se están preparando hay que
- * terminarlas, y las listas ya no piden nada — esperan a alguien.
+ * Este archivo decía que una sola lista mostraba lo mismo que tres columnas y
+ * se leía de reojo, y el argumento era concreto: con treinta órdenes en el día,
+ * tres columnas dejan dos casi vacías y una llena, y cada una queda del ancho
+ * de un dedo.
  *
- * Y dentro de cada una, la más vieja arriba. Al revés —la última primero, como
- * en cualquier lista— la orden que lleva veinte minutos esperando se va
- * hundiendo sola a medida que entran otras, que es exactamente la que no se
- * puede perder de vista.
+ * Lo que lo resuelve son las dos cosas que trae esta versión y la anterior no
+ * tenía. Las columnas **hacen scroll por dentro**, así que una columna llena no
+ * estira el tablero ni empuja a las demás fuera de la pantalla; y las dos que
+ * solo acumulan —entregadas y anuladas— **nacen cerradas**, ocupando un renglón
+ * cada una. Lo que queda a la vista son las tres que piden algo, con el ancho
+ * repartido entre tres y no entre cinco.
+ *
+ * O sea que el kanban no reemplaza a la lista por ser más bonito: reemplaza a
+ * la lista porque ahora resuelve lo que la lista resolvía.
  * ────────────────────────────────────────────────────────────────────────────
+ *
+ * EL ORDEN DENTRO DE CADA COLUMNA NO ES EL MISMO PARA TODAS, y es a propósito.
+ *
+ * En lo que se está trabajando —pendientes, en preparación, listas— la MÁS
+ * VIEJA va arriba. Al revés, la orden que lleva veinte minutos esperando se
+ * hunde sola a medida que entran otras, que es exactamente la que no se puede
+ * perder de vista.
+ *
+ * En lo que ya se resolvió —entregadas, anuladas— es al revés: la ÚLTIMA
+ * arriba. Ahí nadie busca la más vieja; se abre la columna para ver qué acaba
+ * de pasar, o para encontrar algo de hace un rato.
  */
 
 /** Cuando una espera empieza a llamar la atención, y cuándo ya es tarde. */
 export const MINUTOS_DE_AVISO = 10;
 export const MINUTOS_TARDE = 20;
 
-const PRIORIDAD: Record<string, number> = { pending: 0, preparing: 1, ready: 2, cancelled: 3 };
-
-export interface Tablero {
-  /** Lo que todavía pide algo: pendientes, en preparación y listas. */
-  activas: OrdenDelTablero[];
-  /** Las anuladas del día. Se ven, porque el rastro es el control (README 5.12). */
-  anuladas: OrdenDelTablero[];
+export interface Columna {
+  estado: OrderStatus;
+  titulo: string;
+  /**
+   * Nace cerrada. Son las dos columnas que solo ACUMULAN: a media tarde tienen
+   * cuarenta tarjetas que ya no piden nada, y abiertas se llevarían dos quintos
+   * del ancho para tapar las tres que sí. Cerrada muestra el número, que es lo
+   * único que se mira de esas dos sin ir a buscar algo puntual.
+   */
+  guardada: boolean;
+  ordenes: OrdenDelTablero[];
 }
 
-export function armarElTablero(ordenes: readonly OrdenDelTablero[]): Tablero {
-  const activas = ordenes
-    .filter((o) => o.estado !== 'cancelled')
-    .sort(
-      (a, b) =>
-        (PRIORIDAD[a.estado] ?? 9) - (PRIORIDAD[b.estado] ?? 9) ||
-        Date.parse(a.creadaEn) - Date.parse(b.creadaEn)
-    );
+/**
+ * LAS CINCO COLUMNAS, EN EL ORDEN EN QUE PASAN LAS COSAS.
+ *
+ * Es el mismo orden de la tabla de transiciones del README 5.20, y no es
+ * casualidad: una tarjeta se mueve siempre hacia la derecha salvo cuando se
+ * anula, que es el único salto y por eso la anulada va al final.
+ */
+const ORDEN_DE_LAS_COLUMNAS = [
+  { estado: 'pending', titulo: 'Pendiente', guardada: false },
+  { estado: 'preparing', titulo: 'En preparación', guardada: false },
+  { estado: 'ready', titulo: 'Lista', guardada: false },
+  { estado: 'delivered', titulo: 'Entregada', guardada: true },
+  { estado: 'cancelled', titulo: 'Anulada', guardada: true }
+] as const satisfies readonly { estado: OrderStatus; titulo: string; guardada: boolean }[];
 
-  const anuladas = ordenes
-    .filter((o) => o.estado === 'cancelled')
-    .sort((a, b) => Date.parse(b.creadaEn) - Date.parse(a.creadaEn));
+/** Las que se trabajan van de la más vieja a la más nueva; las resueltas al revés. */
+const laMasVieja = (a: OrdenDelTablero, b: OrdenDelTablero): number =>
+  Date.parse(a.creadaEn) - Date.parse(b.creadaEn);
 
-  return { activas, anuladas };
+export function armarElTablero(ordenes: readonly OrdenDelTablero[]): Columna[] {
+  return ORDEN_DE_LAS_COLUMNAS.map((columna) => ({
+    ...columna,
+    ordenes: ordenes
+      .filter((o) => o.estado === columna.estado)
+      .sort(columna.guardada ? (a, b) => laMasVieja(b, a) : laMasVieja)
+  }));
 }
 
 /**
@@ -86,6 +119,7 @@ export const COMO_SE_DICE: Record<string, string> = {
   pending: 'Pendiente',
   preparing: 'En preparación',
   ready: 'Lista',
+  delivered: 'Entregada',
   cancelled: 'Anulada',
   // Y cómo se lleva, que en el tablero decide qué se hace al terminarla.
   pickup: 'Para llevar',
@@ -99,14 +133,21 @@ export const COMO_SE_DICE: Record<string, string> = {
  * aparte. Sale de la tabla de transiciones de `@agk/core` en vez de escribirse
  * otra vez: dos copias de la misma tabla es cómo una orden anulada revive.
  */
+const TEXTO_DEL_PASO: Record<string, string> = {
+  preparing: 'Empezar',
+  ready: 'Marcar lista',
+  delivered: 'Entregar'
+};
+
 export function siguientePaso(
   estado: OrderStatus
 ): { estado: OrderStatus; texto: string } | null {
   const avance = nextStatuses(estado).filter((s) => s !== 'cancelled');
   const proximo = avance[0];
   if (proximo === undefined || avance.length !== 1) return null;
-  return {
-    estado: proximo,
-    texto: proximo === 'preparing' ? 'Empezar' : 'Marcar lista'
-  };
+  const texto = TEXTO_DEL_PASO[proximo];
+  // Un destino sin verbo no se ofrece. Un botón que dice el nombre técnico del
+  // estado es peor que no tener botón: nadie sabe qué va a pasar al tocarlo.
+  if (texto === undefined) return null;
+  return { estado: proximo, texto };
 }

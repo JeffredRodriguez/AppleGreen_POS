@@ -103,6 +103,15 @@ describe.runIf(corre)('la salida de F4: una orden con 2x1, pago dividido y su ti
         'VALUES (?, ?, ?, ?, ?, ?)',
       [PROD, CAT, 'Batido Verde', PRECIO, 1, 1]
     );
+    /*
+     * Y el empleado, que ahora hace falta: anular firma el rastro con QUIEN LA
+     * MOVIO —elegido en la pantalla— y la escritura lo comprueba contra la
+     * replica antes de tocar nada.
+     */
+    await db.execute(
+      'INSERT INTO employees (id, name, role, pin_hash, is_active) VALUES (?, ?, ?, ?, ?)',
+      [CONTEXTO.employeeId, CONTEXTO.employeeName, 'owner', 'no-importa', 1]
+    );
 
     const lineaId = uuidV7();
     const orden = {
@@ -268,7 +277,13 @@ describe.runIf(corre)('la salida de F4: una orden con 2x1, pago dividido y su ti
 
     const hecho = await aplicar(
       base,
-      { nombre: 'cambiarEstado', id: ordenId, estado: 'cancelled', motivo: 'Se cayó o se dañó' },
+      {
+        nombre: 'cambiarEstado',
+        id: ordenId,
+        estado: 'cancelled',
+        porQuien: CONTEXTO.employeeId,
+        motivo: 'Se cayó o se dañó'
+      },
       CONTEXTO.createdAt,
       CONTEXTO
     );
@@ -296,7 +311,13 @@ describe.runIf(corre)('la salida de F4: una orden con 2x1, pago dividido y su ti
 
     const anulada = await aplicar(
       base,
-      { nombre: 'cambiarEstado', id: ordenId, estado: 'cancelled', motivo: 'Se cayó o se dañó' },
+      {
+        nombre: 'cambiarEstado',
+        id: ordenId,
+        estado: 'cancelled',
+        porQuien: CONTEXTO.employeeId,
+        motivo: 'Se cayó o se dañó'
+      },
       CONTEXTO.createdAt,
       CONTEXTO
     );

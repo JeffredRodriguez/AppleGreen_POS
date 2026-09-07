@@ -154,7 +154,17 @@ export const escrituraSchema = z.discriminatedUnion('nombre', [
     nombre: z.literal('cambiarEstado'),
     id: idSchema,
     /** `pending` no es un destino: una orden nace ahi (README 5.20). */
-    estado: z.enum(['preparing', 'ready', 'cancelled']),
+    estado: z.enum(['preparing', 'ready', 'delivered', 'cancelled']),
+    /**
+     * QUIEN LO HIZO, elegido en la pantalla. Es la excepcion declarada a
+     * "el rastro sale de la sesion" y esta explicada en
+     * `cambioDeEstadoPayloadSchema`: en el mostrador hay una sesion abierta y
+     * varias manos, asi que un autor sacado de la sesion diria siempre lo
+     * mismo. Obligatorio aca aunque el RPC lo acepte ausente — del lado del
+     * servidor la ausencia existe para los cambios que se encolaron antes de
+     * que este campo existiera, no para los que se escriben hoy.
+     */
+    porQuien: idSchema,
     motivo: z.string().trim().min(1).max(200).optional()
   }),
 
@@ -1070,7 +1080,12 @@ async function escribirLaOrden(tx: Transaccion, orden: CreateOrderPayload): Prom
 
 async function cambiarEstado(
   db: BaseEscribible,
-  que: { id: string; estado: 'preparing' | 'ready' | 'cancelled'; motivo?: string | undefined },
+  que: {
+    id: string;
+    estado: 'preparing' | 'ready' | 'delivered' | 'cancelled';
+    porQuien: string;
+    motivo?: string | undefined;
+  },
   contexto: ContextoDeOrden,
   ahora: string
 ): Promise<ResultadoEscritura> {
@@ -1081,6 +1096,23 @@ async function cambiarEstado(
     );
     const orden = filas[0];
     if (orden === undefined) return { ok: false as const, motivo: 'Esa orden ya no está.' };
+
+    /*
+     * EL AUTOR TIENE QUE SER ALGUIEN QUE TRABAJA HOY.
+     *
+     * Se comprueba aca, contra la replica, y no solo del lado del servidor: un
+     * autor invalido no rompe nada visible —la orden avanza igual— pero el
+     * rechazo del RPC tumba TODA la transaccion de sync, incluido el cambio de
+     * estado, y aparece en el buzon horas despues. Un empleado dado de baja se
+     * elige por accidente exactamente una vez: el dia que alguien renuncia.
+     */
+    const autor = await tx.getAll<{ id: string }>(
+      'SELECT id FROM employees WHERE id = ? AND is_active = 1 AND deleted_at IS NULL',
+      [que.porQuien]
+    );
+    if (autor.length === 0) {
+      return { ok: false as const, motivo: 'Esa persona ya no está trabajando acá.' };
+    }
 
     /*
      * LA MISMA PUERTA QUE EL SERVIDOR. `canTransition` es la tabla del README
@@ -1101,7 +1133,7 @@ async function cambiarEstado(
 
     if (que.estado !== 'cancelled') {
       await tx.execute('UPDATE orders SET status = ? WHERE id = ?', [que.estado, que.id]);
-      await rastrear(tx, que.id, que.estado, contexto, ahora);
+      await rastrear(tx, que.id, que.estado, que.porQuien, ahora);
       return { ok: true as const, id: que.id };
     }
 
@@ -1147,11 +1179,19 @@ async function cambiarEstado(
       );
     }
 
+    /*
+     * `cancelled_by` ES LA SESION, aunque el rastro diga otro nombre.
+     *
+     * Son dos preguntas distintas y hasta hoy tenian una sola columna: quien
+     * lo hizo, y desde donde se autorizo. Anular mueve plata —sale un payout
+     * del cajon—, asi que la segunda es la que hace falta cuando alguien
+     * pregunta por la devolucion, y esa no la elige la pantalla.
+     */
     await tx.execute(
       'UPDATE orders SET status = ?, cancelled_by = ?, cancel_reason = ? WHERE id = ?',
       ['cancelled', contexto.employeeId, motivo, que.id]
     );
-    await rastrear(tx, que.id, 'cancelled', contexto, ahora);
+    await rastrear(tx, que.id, 'cancelled', que.porQuien, ahora);
     return { ok: true as const, id: que.id };
   });
 }
@@ -1160,21 +1200,31 @@ async function cambiarEstado(
  * La fila del rastro. Su id ES la clave de idempotencia del cambio (README
  * 5.17): en un UPDATE no nace ningun id nuevo.
  *
- * `changed_by` sale del contexto y no de la pantalla, igual que `applied_by` en
- * un descuento: un rastro que la pantalla elige se puede escribir a nombre de
- * otra persona.
+ * ────────────────────────────────────────────────────────────────────────────
+ * `changed_by` LO ELIGE LA PANTALLA, y es la excepcion a la regla.
+ *
+ * `applied_by` en un descuento y `cancelled_by` en una anulacion salen del
+ * contexto justamente porque un rastro que la pantalla elige se puede escribir
+ * a nombre de otro. Aca se invierte, y no por comodidad: en el mostrador hay
+ * UNA sesion abierta y VARIAS manos —la caja queda logueada todo el dia y la
+ * orden la prepara quien este libre—, asi que un autor sacado de la sesion
+ * diria siempre el mismo nombre. Un historial que no distingue a nadie no
+ * prueba nada, y ocupa lugar fingiendo que si.
+ *
+ * Lo que se pierde: este campo pasa a ser una DECLARACION, no una prueba.
+ * ────────────────────────────────────────────────────────────────────────────
  */
 async function rastrear(
   tx: Transaccion,
   ordenId: string,
   estado: string,
-  contexto: ContextoDeOrden,
+  porQuien: string,
   ahora: string
 ): Promise<void> {
   await tx.execute(
     'INSERT INTO order_status_history (id, order_id, status, changed_by, changed_at) ' +
       'VALUES (?, ?, ?, ?, ?)',
-    [uuidV7(), ordenId, estado, contexto.employeeId, ahora]
+    [uuidV7(), ordenId, estado, porQuien, ahora]
   );
 }
 

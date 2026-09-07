@@ -837,15 +837,27 @@ describe('los tamaños y los agregados', () => {
    ========================================================================== */
 
 describe('cambiar el estado de una orden', () => {
+  /*
+   * OTRO_EMPLEADO es quien MOVIO la orden, distinto de quien tiene la sesion.
+   * Es todo el punto del campo: si los dos fueran el mismo, los tests pasarian
+   * igual con el codigo viejo, que firmaba con la sesion.
+   */
+  const OTRO_EMPLEADO = '01930000-7777-7000-8000-000000000009';
+
   const conEstado = (status: string, extra: Record<string, unknown[]> = {}) =>
-    baseFalsa({ 'SELECT status, total FROM orders': [{ status, total: 9900 }], ...extra });
+    baseFalsa({
+      'SELECT status, total FROM orders': [{ status, total: 9900 }],
+      // El autor existe, esta activo y no esta borrado.
+      'FROM employees WHERE id': [{ id: OTRO_EMPLEADO }],
+      ...extra
+    });
 
   it('avanzar escribe el UPDATE y su fila de rastro, en la misma transaccion', async () => {
     const { db, hecho } = conEstado('pending');
 
     const r = await aplicar(
       db,
-      { nombre: 'cambiarEstado', id: ORDEN, estado: 'preparing' },
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'preparing', porQuien: OTRO_EMPLEADO },
       '2026-09-02T18:00:00.000Z',
       CONTEXTO
     );
@@ -864,7 +876,7 @@ describe('cambiar el estado de una orden', () => {
 
     const r = await aplicar(
       db,
-      { nombre: 'cambiarEstado', id: ORDEN, estado: 'preparing' },
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'preparing', porQuien: OTRO_EMPLEADO },
       undefined,
       CONTEXTO
     );
@@ -878,7 +890,7 @@ describe('cambiar el estado de una orden', () => {
 
     const r = await aplicar(
       db,
-      { nombre: 'cambiarEstado', id: ORDEN, estado: 'preparing' },
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'preparing', porQuien: OTRO_EMPLEADO },
       undefined,
       CONTEXTO
     );
@@ -891,7 +903,7 @@ describe('cambiar el estado de una orden', () => {
 
     const r = await aplicar(
       db,
-      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', motivo: '   ' },
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', porQuien: OTRO_EMPLEADO, motivo: '   ' },
       undefined,
       CONTEXTO
     );
@@ -908,7 +920,7 @@ describe('cambiar el estado de una orden', () => {
 
     const r = await aplicar(
       db,
-      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', motivo: 'se equivocaron' },
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', porQuien: OTRO_EMPLEADO, motivo: 'se equivocaron' },
       undefined,
       CONTEXTO
     );
@@ -927,7 +939,7 @@ describe('cambiar el estado de una orden', () => {
 
     const r = await aplicar(
       db,
-      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', motivo: 'se cayó' },
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', porQuien: OTRO_EMPLEADO, motivo: 'se cayó' },
       undefined,
       CONTEXTO
     );
@@ -948,7 +960,7 @@ describe('cambiar el estado de una orden', () => {
 
     const r = await aplicar(
       db,
-      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', motivo: 'se cayó' },
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', porQuien: OTRO_EMPLEADO, motivo: 'se cayó' },
       undefined,
       CONTEXTO
     );
@@ -980,7 +992,7 @@ describe('cambiar el estado de una orden', () => {
 
     const r = await aplicar(
       db,
-      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', motivo: 'Cuenta incobrable' },
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', porQuien: OTRO_EMPLEADO, motivo: 'Cuenta incobrable' },
       undefined,
       CONTEXTO
     );
@@ -992,19 +1004,117 @@ describe('cambiar el estado de una orden', () => {
     expect(hecho.some((h) => h.sql.startsWith('UPDATE orders SET status'))).toBe(true);
   });
 
-  /** El rastro sale de la SESION, no de lo que diga la pantalla (README 5.8). */
-  it('el rastro se firma con el empleado de la sesion', async () => {
+  /**
+   * EL RASTRO SE FIRMA CON QUIEN LA MOVIO, NO CON LA SESION.
+   *
+   * Es la excepcion declarada a la regla del README 5.8, y la razon es un hecho
+   * del mostrador: hay UNA sesion abierta y VARIAS manos. Con el autor sacado
+   * de la sesion, las cinco columnas del tablero producirian un historial con
+   * el mismo nombre en todos los renglones — que no prueba nada.
+   *
+   * Se comprueba con dos ids DISTINTOS a proposito: con uno solo, este test
+   * pasaria igual con el codigo viejo.
+   */
+  it('el rastro se firma con quien la movio, no con la sesion', async () => {
     const { db, hecho } = conEstado('pending');
 
     await aplicar(
       db,
-      { nombre: 'cambiarEstado', id: ORDEN, estado: 'preparing' },
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'preparing', porQuien: OTRO_EMPLEADO },
       undefined,
       CONTEXTO
     );
 
     const rastro = hecho.find((h) => h.sql.startsWith('INSERT INTO order_status_history'));
-    expect(rastro?.params).toContain(CONTEXTO.employeeId);
+    expect(rastro?.params).toContain(OTRO_EMPLEADO);
+    expect(rastro?.params).not.toContain(CONTEXTO.employeeId);
+  });
+
+  /**
+   * PERO `cancelled_by` SIGUE SIENDO LA SESION, y no es una inconsistencia.
+   *
+   * Son dos preguntas distintas: quien lo hizo, y desde donde se autorizo.
+   * Anular mueve plata —sale un payout del cajon—, asi que la segunda es la que
+   * hace falta cuando alguien pregunta por la devolucion, y esa no la puede
+   * elegir la pantalla.
+   */
+  it('anular firma el rastro con quien la movio y la orden con la sesion', async () => {
+    const { db, hecho } = conEstado('pending', { "method = 'cash'": [{ suma: 0 }] });
+
+    await aplicar(
+      db,
+      {
+        nombre: 'cambiarEstado',
+        id: ORDEN,
+        estado: 'cancelled',
+        porQuien: OTRO_EMPLEADO,
+        motivo: 'se equivocaron'
+      },
+      undefined,
+      CONTEXTO
+    );
+
+    const parche = hecho.find((h) => h.sql.startsWith('UPDATE orders SET status = ?, cancelled_by'));
+    expect(parche?.params).toContain(CONTEXTO.employeeId);
+    const rastro = hecho.find((h) => h.sql.startsWith('INSERT INTO order_status_history'));
+    expect(rastro?.params).toContain(OTRO_EMPLEADO);
+  });
+
+  /**
+   * UN AUTOR QUE YA NO TRABAJA ACA NO SE ESCRIBE.
+   *
+   * Se comprueba contra la replica y no solo del lado del servidor: el rechazo
+   * del RPC tumba TODA la transaccion de sync —incluido el cambio de estado— y
+   * aparece en el buzon horas despues. Un empleado dado de baja se elige por
+   * accidente exactamente una vez: el dia que alguien renuncia.
+   */
+  it('un autor que ya no esta activo no mueve nada', async () => {
+    const { db, hecho } = baseFalsa({
+      'SELECT status, total FROM orders': [{ status: 'pending', total: 9900 }]
+      // Y NADA para 'FROM employees WHERE id': la consulta filtra por activo.
+    });
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'preparing', porQuien: OTRO_EMPLEADO },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: false, motivo: 'Esa persona ya no está trabajando acá.' });
+    expect(hecho.some((h) => h.sql.startsWith('UPDATE'))).toBe(false);
+    expect(hecho.some((h) => h.sql.startsWith('INSERT'))).toBe(false);
+  });
+
+  /** El quinto estado llega hasta la replica, no solo hasta la tabla de core. */
+  it('de lista se pasa a entregada', async () => {
+    const { db, hecho } = conEstado('ready');
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'delivered', porQuien: OTRO_EMPLEADO },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: true, id: ORDEN });
+    const parche = hecho.find((h) => h.sql === 'UPDATE orders SET status = ? WHERE id = ?');
+    expect(parche?.params).toContain('delivered');
+  });
+
+  /** Y una entregada no vuelve: `delivered` solo va a `cancelled` (README 5.20). */
+  it('una entregada no vuelve a estar lista', async () => {
+    const { db, hecho } = conEstado('delivered');
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'ready', porQuien: OTRO_EMPLEADO },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r.ok).toBe(false);
+    expect(hecho.some((h) => h.sql.startsWith('UPDATE'))).toBe(false);
   });
 });
 

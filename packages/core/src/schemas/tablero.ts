@@ -128,6 +128,62 @@ export const filaDeTicketSchema = z
   .transform((f): TicketGuardado => ({ id: f.id, ticket: f.ticket_document }));
 
 /* ==========================================================================
+   EL HISTORIAL DE UNA ORDEN.
+
+   Por que estados paso, cuando y quien la tomo. Es informacion de AUDITORIA:
+   sirve cuando algo salio mal, no mientras todo va bien, asi que se pide por
+   orden y no viene con el tablero — traer el recorrido de las treinta ordenes
+   del dia para pintar cinco columnas serian cientos de filas por el IPC cada
+   vez que alguien mueve una tarjeta.
+
+   VIAJA EL ID, NO EL NOMBRE, y eso vale la pena explicarlo porque la primera
+   version hacia lo contrario.
+
+   Resolver el nombre en el SQL era un `join` con `employees`, y esa tabla tiene
+   `pin_hash` adentro. Hay un test que dice que la UNICA consulta que la toca es
+   la de empleados, justamente para que agregar un `join` comodo no sea el
+   camino por el que un dia entra un `select *`. El nombre lo pone la pantalla
+   con `nombreDelEmpleado`, que ya existe y ya tiene la lista.
+
+   PUEDE VENIR NULO: `changed_by` no lo es en la base, pero una fila que llego
+   a medias no puede tumbar el recorrido — el paso ocurrio igual, y decirlo sin
+   autor es mas honesto que no decirlo.
+   ========================================================================== */
+
+export interface PasoDelHistorial {
+  /** El id de la fila del rastro, que ademas es la clave de idempotencia. */
+  id: string;
+  estado: OrderStatus;
+  cuando: string;
+  /** Quien lo hizo. El nombre lo resuelve la pantalla. */
+  porQuien: string | null;
+}
+
+export const filaDelHistorialSchema = z
+  .object({
+    id: idSchema,
+    status: orderStatusSchema,
+    changed_at: z.string(),
+    changed_by: z.string().nullable()
+  })
+  .transform(
+    (f): PasoDelHistorial => ({
+      id: f.id,
+      estado: f.status,
+      cuando: f.changed_at,
+      porQuien: f.changed_by
+    })
+  );
+
+/** El mismo paso del otro lado del IPC. Ver el comentario de arriba sobre por qué hay dos. */
+export const pasoDelHistorialSchema: z.ZodType<PasoDelHistorial, PasoDelHistorial> = z.object({
+  id: idSchema,
+  estado: orderStatusSchema,
+  cuando: z.string(),
+  porQuien: z.string().nullable()
+});
+
+/* ==========================================================================
    CAMBIAR DE ESTADO.
    ========================================================================== */
 
@@ -164,8 +220,26 @@ export const cambioDeEstadoPayloadSchema = z
     id: idSchema,
     orderId: idSchema,
     /** `pending` no es un destino: una orden nace ahi (README 5.20). */
-    status: z.enum(['preparing', 'ready', 'cancelled']),
+    status: z.enum(['preparing', 'ready', 'delivered', 'cancelled']),
     changedAt: instanteSchema,
+    /**
+     * QUIEN LO HIZO, y no quien tiene la sesion abierta.
+     *
+     * Es la excepcion declarada a la regla de `applied_by` y `cancelled_by`,
+     * que salen del contexto justamente para que la pantalla no pueda
+     * escribirlos a nombre de otro. Aca se invierte, y por un hecho del
+     * mostrador: hay UNA sesion abierta y VARIAS manos. La caja queda logueada
+     * todo el dia y la orden la prepara quien este libre, asi que un
+     * `changed_by` sacado de la sesion diria siempre el mismo nombre — un
+     * historial que no distingue a nadie no prueba nada, y ocupa lugar
+     * fingiendo que si.
+     *
+     * EL COSTO, escrito para que nadie lo descubra despues: este campo es una
+     * DECLARACION, no una prueba. Cualquiera que este frente a la pantalla
+     * puede anotar un avance a nombre de otro. Lo que sigue siendo prueba es
+     * `cancelled_by`, que es plata y sale de la sesion.
+     */
+    changedBy: idSchema,
     reason: z.string().trim().min(1).max(200).optional(),
     payoutId: idSchema.optional()
   })

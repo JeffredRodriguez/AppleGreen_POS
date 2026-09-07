@@ -41,6 +41,7 @@ import {
   filaDeCuentaSchema,
   filaDeDescuentoSchema,
   filaDeDiaSchema,
+  filaDelHistorialSchema,
   filaDeEmpleadoSchema,
   filaDeEmpleadoVendedorSchema,
   filaDeGrupoSchema,
@@ -241,6 +242,30 @@ export const CONSULTAS = {
   ticketDeLaOrden: {
     sql: 'SELECT id, ticket_document FROM orders WHERE id = ?',
     fila: filaDeTicketSchema,
+    parametros: conForma(idSchema)
+  },
+
+  /*
+   * POR DONDE PASO UNA ORDEN. El historial de auditoria, una orden por vez.
+   *
+   * DE A UNA Y NO TODAS: es informacion que sirve cuando algo salio mal, no
+   * mientras todo va bien. Traer el recorrido de las treinta ordenes del dia
+   * para pintar cinco columnas serian cientos de filas por el IPC cada vez que
+   * alguien mueve una tarjeta, para mostrar algo que casi nadie abre.
+   *
+   * Y SALE EL ID, NO EL NOMBRE. Un `join` con `employees` habria sido mas
+   * corto y es justo lo que no se hace: esa tabla tiene `pin_hash`, y hay un
+   * test que exige que la unica consulta que la toque sea la de empleados —
+   * para que el `join` comodo no sea el camino por el que un dia entra un
+   * `select *`. El nombre lo pone la pantalla, con la lista que ya tiene.
+   *
+   * En orden de cuando paso, no al reves: un recorrido se lee del principio.
+   */
+  historialDeLaOrden: {
+    sql:
+      'SELECT id, status, changed_at, changed_by FROM order_status_history ' +
+      'WHERE order_id = ? ORDER BY changed_at',
+    fila: filaDelHistorialSchema,
     parametros: conForma(idSchema)
   },
 

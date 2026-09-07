@@ -8,21 +8,36 @@ describe('la tabla de transiciones', () => {
   it('deja avanzar una orden por el camino normal', () => {
     expect(canTransition('pending', 'preparing', 'employee')).toBe(true);
     expect(canTransition('preparing', 'ready', 'employee')).toBe(true);
+    expect(canTransition('ready', 'delivered', 'employee')).toBe(true);
   });
 
-  it('deja anular desde cualquier estado vivo', () => {
+  /**
+   * `delivered` ES EL FINAL DEL CAMINO BUENO.
+   *
+   * Sin el, la unica forma de sacar del tablero una orden que el cliente ya se
+   * llevo era ANULARLA — o sea, contarla como una perdida y devolver la plata.
+   * Es el error que el README 5.12 existe para evitar, y el tablero lo estaba
+   * empujando.
+   */
+  it('deja anular desde cualquier estado, incluida una entregada', () => {
     expect(canTransition('pending', 'cancelled', 'employee')).toBe(true);
     expect(canTransition('preparing', 'cancelled', 'employee')).toBe(true);
     expect(canTransition('ready', 'cancelled', 'employee')).toBe(true);
+    // La comida salio mal y el cliente vuelve: prohibirlo dejaria ese error
+    // sin ninguna salida contable.
+    expect(canTransition('delivered', 'cancelled', 'employee')).toBe(true);
   });
 
   it('no deja saltarse un paso', () => {
     expect(canTransition('pending', 'ready', 'employee')).toBe(false);
+    expect(canTransition('preparing', 'delivered', 'employee')).toBe(false);
   });
 
   it('no deja retroceder', () => {
     expect(canTransition('ready', 'preparing', 'employee')).toBe(false);
     expect(canTransition('preparing', 'pending', 'employee')).toBe(false);
+    // Y una entregada no vuelve al tablero: ya se la llevaron.
+    expect(canTransition('delivered', 'ready', 'employee')).toBe(false);
   });
 
   it('no deja quedarse en el mismo estado', () => {
@@ -51,7 +66,7 @@ describe('una orden anulada no revive', () => {
 
 describe('los dos roles hacen lo mismo', () => {
   it('el empleado anula igual que el dueño', () => {
-    for (const desde of ['pending', 'preparing', 'ready'] as OrderStatus[]) {
+    for (const desde of ['pending', 'preparing', 'ready', 'delivered'] as OrderStatus[]) {
       expect(canTransition(desde, 'cancelled', 'employee')).toBe(
         canTransition(desde, 'cancelled', 'owner')
       );

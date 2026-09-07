@@ -518,6 +518,14 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
         orderId: ordenId,
         status: estado,
         changedAt: texto(leer(rastro, 'changed_at')),
+        /*
+         * QUIEN LO HIZO viaja desde la fila del rastro, que ya lo tiene: es la
+         * misma columna que se escribio en la replica, no un dato que este
+         * modulo elija. Sacarlo de la sesion de sync seria peor que no
+         * mandarlo — el motor sube cuando hay red, que puede ser horas
+         * despues y con otra persona en la caja.
+         */
+        changedBy: texto(leer(rastro, 'changed_by')),
         ...(parche === undefined || leer(parche, 'cancel_reason') == null
           ? {}
           : { reason: texto(leer(parche, 'cancel_reason')) }),

@@ -338,6 +338,50 @@ describe('cambiar el estado de una orden', () => {
   });
 
   /**
+   * QUIEN LA MOVIO VIAJA DESDE LA FILA DEL RASTRO, no desde la sesion de sync.
+   *
+   * Es la diferencia que importa: el motor sube cuando hay red, que puede ser
+   * horas despues y con otra persona en la caja. Sacarlo de ahi convertiria
+   * todo el historial de un corte de luz en el nombre de quien abrio la app
+   * a la mañana siguiente.
+   */
+  it('el autor del cambio sale de la fila, no de quien sube', () => {
+    const { trabajos } = agrupar([parche({ status: 'preparing' }), rastro('preparing')]);
+    const [trabajo] = trabajos;
+    if (trabajo?.tipo !== 'rpc') throw new Error('deberia ser un rpc');
+    expect(trabajo.payload).toMatchObject({ changedBy: ID.empleado });
+  });
+
+  /** Y el quinto estado sube igual que los otros tres. */
+  it('entregar sale como una llamada mas', () => {
+    const { trabajos, rechazos } = agrupar([parche({ status: 'delivered' }), rastro('delivered')]);
+
+    expect(rechazos).toEqual([]);
+    const [trabajo] = trabajos;
+    if (trabajo?.tipo !== 'rpc') throw new Error('deberia ser un rpc');
+    expect(trabajo.payload).toMatchObject({ status: 'delivered' });
+  });
+
+  /**
+   * UN RASTRO SIN AUTOR NO SUBE. La columna no es nula en la base, asi que una
+   * fila asi es una replica rota o un camino de escritura que se salteo la
+   * pregunta — y subirla escribiria un renglon de auditoria que no dice quien.
+   */
+  it('un rastro sin quien lo hizo se rechaza, no sube a medias', () => {
+    const sinAutor: OperacionCruda = {
+      op: 'PUT',
+      table: 'order_status_history',
+      id: ID.rastro,
+      opData: { order_id: ID.orden, status: 'preparing', changed_at: CUANDO }
+    };
+
+    const { trabajos, rechazos } = agrupar([parche({ status: 'preparing' }), sinAutor]);
+
+    expect(trabajos).toEqual([]);
+    expect(rechazos).toHaveLength(1);
+  });
+
+  /**
    * LAS TRES FILAS SALEN COMO UNA SOLA LLAMADA. Subirlas por separado deja el
    * caso de la orden anulada sin devolver la plata —o la plata devuelta con la
    * orden todavia cobrada—, y entre las dos llamadas se puede cortar la luz.

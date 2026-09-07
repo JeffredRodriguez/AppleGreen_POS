@@ -51,6 +51,7 @@ export const NOMBRES_DE_CONSULTA = [
   'ordenesDelDia',
   'cuentasAbiertas',
   'ticketDeLaOrden',
+  'historialDeLaOrden',
   'promociones',
   'ventasPorDia',
   'pagosPorMetodo',

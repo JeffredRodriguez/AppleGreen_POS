@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Panel } from '@agk/ui-glass';
 import {
   agruparLasCuentas,
+  empleadoSchema,
   ordenDelTableroSchema,
   repartirEntreLasOrdenes,
   rondaDeLaCuentaSchema,
@@ -15,7 +16,9 @@ import type {
   RondaDeLaCuenta
 } from '@agk/core';
 import { escribir, reimprimir, useConsulta } from '../../shared/datos/index.js';
+import { HistorialDeLaOrden } from './HistorialDeLaOrden.js';
 import { LasCuentas } from './LasCuentas.js';
+import { QuienLoHizo } from './QuienLoHizo.js';
 import { TableroDeOrdenes } from './TableroDeOrdenes.js';
 import { TicketDeLaOrden } from './TicketDeLaOrden.js';
 // La hoja de la rebanada la trae la rebanada. Ver el comentario de main.tsx.
@@ -63,7 +66,26 @@ export function Ordenes({ dia, alAgregarACuenta }: OrdenesProps) {
    * `electron/datos/consultas.ts`.
    */
   const rondas = useConsulta('cuentasAbiertas', rondaDeLaCuentaSchema);
+  /*
+   * A QUIÉN SE LE PUEDE ATRIBUIR UN CAMBIO. Baja con el resto de la réplica
+   * (`empleados` es un stream de prioridad 1), así que la pregunta de "quién la
+   * movió" se puede contestar sin internet — que es cuando más se mueve el
+   * tablero.
+   */
+  const empleados = useConsulta('empleados', empleadoSchema);
   const [aviso, setAviso] = useState('');
+  /**
+   * ANULAR UNA RONDA TAMBIÉN PREGUNTA QUIÉN.
+   *
+   * Es el mismo `cambiarEstado` que el del tablero, así que pide el mismo
+   * autor. La pregunta se hace acá y no adentro de `LasCuentas` porque ese
+   * componente ya tiene su trabajo —cobrar una cuenta entera— y el diálogo es
+   * el mismo que usa el tablero: dos copias del mismo diálogo es cómo uno de
+   * los dos se queda sin arreglar.
+   */
+  const [anulandoRonda, setAnulandoRonda] = useState<{ ronda: RondaDeLaCuenta; motivo: string } | null>(
+    null
+  );
 
   /*
    * El reloj entra como estado y no se lee en cada render: sin esto, "hace 12
@@ -105,6 +127,20 @@ export function Ordenes({ dia, alAgregarACuenta }: OrdenesProps) {
     });
   };
 
+  const cambiarEstado = (
+    id: string,
+    estado: OrderStatus,
+    porQuien: string,
+    motivo?: string
+  ): void =>
+    hacer({
+      nombre: 'cambiarEstado',
+      id,
+      estado,
+      porQuien,
+      ...(motivo === undefined ? {} : { motivo })
+    });
+
   const cobrarLaCuenta = async (cuenta: CuentaAbierta, pagos: PagoDelCobro[]) => {
     setAviso('');
     /*
@@ -142,6 +178,8 @@ export function Ordenes({ dia, alAgregarACuenta }: OrdenesProps) {
     return { ok: true as const };
   };
 
+  const gente = empleados.estado === 'listo' ? empleados.filas : [];
+
   return (
     <>
       {rondas.estado === 'listo' ? (
@@ -152,30 +190,42 @@ export function Ordenes({ dia, alAgregarACuenta }: OrdenesProps) {
              una cuenta —una orden escrita no se edita (README 5.1)— y con una
              sola ronda es, además, la salida de la cuenta entera. */
           alAnular={(ronda: RondaDeLaCuenta, motivo: string) =>
-            hacer({ nombre: 'cambiarEstado', id: ronda.id, estado: 'cancelled', motivo })
+            setAnulandoRonda({ ronda, motivo })
           }
           alAgregar={(cuenta) => alAgregarACuenta?.(cuenta)}
         />
       ) : null}
 
       <TableroDeOrdenes
-      ordenes={ordenes.filas}
-      ahora={ahora}
-      aviso={aviso}
-      alAvanzar={(orden: OrdenDelTablero, estado: OrderStatus) =>
-        hacer({ nombre: 'cambiarEstado', id: orden.id, estado })
-      }
-      alAnular={(orden, motivo) =>
-        hacer({ nombre: 'cambiarEstado', id: orden.id, estado: 'cancelled', motivo })
-      }
-      detalle={(orden) => <TicketDeLaOrden ordenId={orden.id} />}
-      alReimprimir={(orden) => {
-        setAviso('');
-        void reimprimir(orden.id).then((r) => {
-          if (!r.ok) setAviso(r.motivo);
-        });
-      }}
+        ordenes={ordenes.filas}
+        empleados={gente}
+        ahora={ahora}
+        aviso={aviso}
+        alCambiar={(orden: OrdenDelTablero, estado, porQuien, motivo) =>
+          cambiarEstado(orden.id, estado, porQuien, motivo)
+        }
+        detalle={(orden) => <TicketDeLaOrden ordenId={orden.id} />}
+        historial={(orden) => <HistorialDeLaOrden ordenId={orden.id} empleados={gente} />}
+        alReimprimir={(orden) => {
+          setAviso('');
+          void reimprimir(orden.id).then((r) => {
+            if (!r.ok) setAviso(r.motivo);
+          });
+        }}
       />
+
+      {anulandoRonda === null ? null : (
+        <QuienLoHizo
+          titulo={`Anular la orden ${anulandoRonda.ronda.numero} · ${anulandoRonda.motivo}`}
+          empleados={gente}
+          alCerrar={() => setAnulandoRonda(null)}
+          alElegir={(porQuien) => {
+            const { ronda, motivo } = anulandoRonda;
+            setAnulandoRonda(null);
+            cambiarEstado(ronda.id, 'cancelled', porQuien, motivo);
+          }}
+        />
+      )}
     </>
   );
 }

@@ -5,11 +5,14 @@
    grande, y hace cuánto que espera al lado. Nada que haya que estudiar.
    ============================================================================ */
 
+/* EL TABLERO SE LLEVA EL ANCHO QUE HAYA. La lista de antes tenía un tope de
+   900px porque una línea larguísima no se lee; cinco columnas quieren lo
+   contrario — cada 100px de más es una tarjeta que no hay que ir a buscar
+   con el scroll. */
 .ordenes {
   display: grid;
   gap: 10px;
   align-content: start;
-  max-width: 900px;
 }
 
 .ordenes h1 {
@@ -35,71 +38,356 @@
   color: var(--txt-tenue);
 }
 
-/* --- Una orden ----------------------------------------------------------- */
-.orden-fila {
+/* ============================================================================
+   EL TABLERO — cinco columnas.
+
+   LA ALTURA LA FIJA EL TABLERO, NO EL CONTENIDO. Es la pieza que hace posible
+   el kanban: sin ella, la columna de pendientes de un sábado a las ocho mide
+   dos pantallas, el tablero entero crece con ella y para ver lo que está listo
+   hay que desplazar la página. Con la altura fija, cada columna se recorre por
+   dentro y el tablero mide siempre lo mismo.
+   ============================================================================ */
+
+.tablero {
+  /* `relative` porque el fantasma del arrastre se posiciona contra esto: es
+     lo que permite `absolute` en vez de `fixed`, que `check-shells` rechaza
+     adentro de una vista. */
+  position: relative;
   display: grid;
-  grid-template-columns: 1fr auto auto auto;
-  align-items: center;
-  gap: 12px;
+  /* LAS CINCO DEL MISMO ANCHO, aunque dos estén cerradas.
+     Darles menos a las guardadas dejaba más lugar a las tres que piden algo, y
+     se rompía al abrirlas: la columna angosta partía «Orden 7» en dos
+     renglones. Y sobre todo, el ancho de las tres de trabajo cambiaría cada vez
+     que alguien abre y cierra una — el tablero se aprende con el ojo, y uno que
+     se reacomoda solo hay que volver a leerlo cada vez. */
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
 }
-@media (max-width: 780px) {
-  .orden-fila {
-    grid-template-columns: 1fr auto;
+
+.tablero-columna[data-abierta='si'] {
+  align-self: stretch;
+}
+
+@media (max-width: 1100px) {
+  /* Con poco ancho, cinco columnas del ancho de un dedo no se leen. Las tres
+     que piden algo arriba, las dos que solo acumulan abajo — que además es el
+     orden en el que importan. */
+  .tablero {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
-.orden-fila-quien {
+.tablero-columna {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  background: var(--sup-panel);
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-panel);
+}
+
+/* La columna entera se resalta cuando hay una tarjeta encima: con el dedo
+   tapando la pantalla, el borde es la única confirmación de que se va a soltar
+   donde se quiere. */
+.tablero-columna[data-encima='si'] {
+  border-color: var(--bor-foco);
+  background: var(--sup-elevada);
+}
+
+.tablero-columna-cabeza {
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-  min-width: 0;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 2px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--bor-sutil);
+  background: none;
+  text-align: start;
+  color: inherit;
+  font: inherit;
 }
-/* El número es lo que se lee en voz alta: es lo más grande de la fila. */
-.orden-fila-numero {
+button.tablero-columna-cabeza {
+  cursor: pointer;
+}
+
+.tablero-columna-cabeza h2 {
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+}
+
+.tablero-columna-cuantas {
+  font-size: 13px;
+  color: var(--txt-tenue);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ACÁ ESTÁ EL SCROLL. `min-height: 0` es lo que lo hace funcionar dentro de una
+   grilla: sin él, la fila crece con el contenido y el `overflow` no llega a
+   activarse nunca.
+
+   EL TOPE ESTÁ EN PÍXELES Y NO EN `vh`, a propósito. Una vista no mide la
+   ventana: el shell decide cuánto alto hay —y los dos shells dan alturas
+   distintas, porque el de muesca gasta una franja arriba—, así que un `vh` acá
+   quedaría bien en uno y se pasaría en el otro. Es la regla que `check-shells`
+   cuida con `100vh`, y esquivarla con otro número sería esquivarla.
+
+   Un número fijo tiene su costo: en un monitor grande sobra alto debajo de una
+   columna corta. Se paga, porque lo que compra es que la columna llena nunca
+   estire el tablero — que es lo que hace posible el kanban. */
+.tablero-columna-lista {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-height: 0;
+  max-height: 560px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.tablero-columna-vacia,
+.tablero-columna-guardada {
+  font-size: 13px;
+  color: var(--txt-tenue);
+  padding: 6px 2px;
+  margin: 0;
+}
+
+/* --- Una tarjeta ---------------------------------------------------------- */
+.orden-tarjeta {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  background: var(--sup-base);
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-control);
+  /* El gesto de arrastre lo maneja el puntero: sin esto, el navegador se lleva
+     el dedo para desplazar la columna y el arrastre no empieza nunca. */
+  touch-action: none;
+  /* Y sin esto, arrastrar con el ratón SELECCIONA el texto de la tarjeta en vez
+     de moverla: se ve el número y la hora pintados de azul detrás del fantasma.
+     Pasó de verdad, la primera vez que se probó. */
+  user-select: none;
+  cursor: grab;
+}
+
+/* La pendiente es la que hay que empezar: se lee primero. */
+.orden-tarjeta[data-estado='pending'] {
+  border-color: var(--bor-encuentro);
+}
+
+/* En la mano: la de verdad se queda en su columna, apagada, para que se vea de
+   dónde salió. Lo que sigue al dedo es el fantasma. */
+.orden-tarjeta[data-agarrada='si'] {
+  opacity: 0.4;
+}
+
+.orden-tarjeta-cabeza {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* El número es lo que se lee en voz alta: es lo más grande de la tarjeta. */
+.orden-tarjeta-numero {
   font-family: var(--fuente-cifra, inherit);
-  font-size: 19px;
+  font-size: 17px;
   font-weight: 600;
   color: var(--txt-fuerte);
   font-variant-numeric: tabular-nums;
+  /* «Orden 7» partido en dos renglones deja de leerse como un número. Antes que
+     partirlo, que se apriete contra el monto. */
+  white-space: nowrap;
 }
-.orden-fila-cliente {
+
+.orden-tarjeta .cifra {
+  color: var(--dinero);
+}
+
+.orden-tarjeta-datos {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.orden-tarjeta-cliente {
   font-size: 13px;
   color: var(--txt-tenue);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 18ch;
 }
 
 /* PARA LLEVAR. Solo aparece cuando NO es lo normal, así que cuando aparece hay
    que verlo: se lee más fuerte que el nombre, no más tenue. */
-.orden-fila-tipo {
-  font-size: 13px;
+.orden-tarjeta-tipo {
+  font-size: 12px;
   color: var(--txt);
   border: 1px solid var(--bor-encuentro);
-  border-radius: var(--r-control);
-  padding: 1px 8px;
+  border-radius: var(--r-pastilla);
+  padding: 0 7px;
 }
 
 /* HACE CUÁNTO. Cambia de tono cuando la espera se vuelve un problema — y solo
    en las que esperan algo: una orden lista puede llevar media hora hecha. */
-.orden-fila-cuando {
+.orden-tarjeta-cuando {
   font-size: 13px;
   color: var(--txt-tenue);
 }
-.orden-fila-cuando[data-tono='aviso'] {
+.orden-tarjeta-cuando[data-tono='aviso'] {
   color: var(--avi);
 }
-.orden-fila-cuando[data-tono='error'] {
+.orden-tarjeta-cuando[data-tono='error'] {
   color: var(--err);
 }
 
-.orden-fila .cifra {
-  color: var(--dinero);
+/* El motivo de la anulada es lo único que esa columna tiene para decir. */
+.orden-tarjeta-motivo {
+  margin: 0;
+  font-size: 13px;
+  color: var(--txt);
 }
 
-.orden-fila-acciones {
+.orden-tarjeta-acciones,
+.orden-tarjeta-mas {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  justify-content: end;
+}
+.orden-tarjeta-acciones {
+  margin-top: 2px;
+}
+
+.orden-tarjeta-fondo {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--bor-encuentro);
+}
+
+/* --- El fantasma del arrastre --------------------------------------------- */
+/* Contra el tablero, nunca contra la ventana. Y sin eventos: el puntero tiene
+   que seguir viendo la columna que está debajo, o no habría a dónde soltar. */
+.tablero-fantasma {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  padding: 8px 10px;
+  background: var(--sup-flotante);
+  border: 1px solid var(--bor-foco);
+  border-radius: var(--r-control);
+}
+
+/* --- El recorrido de una orden -------------------------------------------- */
+/* Qué estados tuvo, a qué hora y quién la movió. El rastro del README 5.8,
+   puesto donde alguien lo puede mirar. */
+.orden-recorrido {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+
+/* DOS RENGLONES POR PASO, no cuatro columnas.
+   En una columna del tablero —un quinto del ancho— cuatro celdas dejaban el
+   nombre en «Ja…», que es justo el dato por el que uno abre el recorrido. El
+   qué y la hora arriba, quién lo hizo debajo y entero. */
+.orden-recorrido-paso {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 8px;
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+
+.orden-recorrido-punto {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--r-pastilla);
+  background: var(--bor-encuentro);
+  align-self: center;
+}
+
+.orden-recorrido-que {
+  color: var(--txt);
+}
+
+.orden-recorrido-quien {
+  grid-column: 2 / -1;
+  color: var(--txt);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-bottom: 3px;
+}
+
+/* --- ¿Quién la movió? ----------------------------------------------------- */
+.quien-lista {
+  display: grid;
+  gap: 6px;
+}
+.quien-vacio {
+  font-size: 13px;
+  color: var(--txt-tenue);
+  margin: 0;
+}
+
+/* Elegir a la persona ES confirmar: son botones grandes, para un solo toque. */
+.quien {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--sup-base);
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-control);
+  color: var(--txt-fuerte);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.quien:hover {
+  border-color: var(--bor-encuentro);
+}
+.quien:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 2px;
+}
+
+.quien-inicial {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: var(--r-pastilla);
+  border: 1px solid var(--bor-encuentro);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--txt-tenue);
+}
+
+.quien-nombre {
+  font-size: var(--d-texto);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* --- Anular -------------------------------------------------------------- */
@@ -118,42 +406,9 @@
   flex-wrap: wrap;
 }
 
-/* --- Las anuladas -------------------------------------------------------- */
-/* Se ven, y no en gris de castigo: el rastro es el control (README 5.12). */
-.ordenes-anuladas {
-  display: grid;
-  gap: 4px;
-  margin-top: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--bor-sutil);
-}
-.ordenes-anuladas h2 {
-  font-family: var(--fuente-titulo);
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--txt-tenue);
-}
-.orden-anulada {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: baseline;
-  gap: 10px;
-  padding: 3px 0;
-}
-.orden-anulada .orden-fila-numero {
-  font-size: 15px;
-  color: var(--txt-tenue);
-}
-
 /* --- Qué lleva la orden --------------------------------------------------- */
 /* El ticket guardado, con los MISMOS renglones que imprime la térmica: quien
    anula está mirando el papel que el cliente tiene en la mano. */
-.orden-detalle {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--bor-encuentro);
-}
 .orden-detalle-vacio {
   font-size: 13px;
   color: var(--txt-tenue);

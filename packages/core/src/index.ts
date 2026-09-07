@@ -245,16 +245,19 @@ export {
   MOTIVOS_DE_ANULACION,
   cambioDeEstadoPayloadSchema,
   esperaEnElMostrador,
+  filaDelHistorialSchema,
   filaDeOrdenSchema,
   filaDeTicketSchema,
   minutosDeEspera,
   ordenDelTableroSchema,
+  pasoDelHistorialSchema,
   ticketGuardadoSchema,
   totalVendido
 } from './schemas/tablero.js';
 export type {
   CambioDeEstadoPayload,
   OrdenDelTablero,
+  PasoDelHistorial,
   TicketGuardado
 } from './schemas/tablero.js';
 

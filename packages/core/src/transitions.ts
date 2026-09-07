@@ -14,17 +14,38 @@
  */
 import { can, isRole } from './roles.js';
 
-export const ORDER_STATUSES = ['pending', 'preparing', 'ready', 'cancelled'] as const;
+export const ORDER_STATUSES = [
+  'pending',
+  'preparing',
+  'ready',
+  'delivered',
+  'cancelled'
+] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 /**
  * A donde puede ir cada estado. `cancelled` no va a ningun lado: una orden
  * anulada no se borra ni se revive, queda (README 5.12).
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * `delivered` ES EL QUINTO, Y NO ES DECORATIVO.
+ *
+ * `ready` dice "la cocina termino"; `delivered` dice "el cliente se la llevo".
+ * Sin el segundo, una orden lista se queda en el tablero para siempre y la
+ * unica forma de sacarla de la vista es anularla — o sea, contarla como una
+ * perdida. Es exactamente el error que 5.12 existe para evitar.
+ *
+ * Y SE PUEDE ANULAR UNA ENTREGADA. Se descubre despues: la comida salio mal,
+ * el cliente vuelve. La devolucion del efectivo y el motivo son los mismos que
+ * en cualquier otra anulacion, y prohibirlo dejaria el error sin ninguna salida
+ * contable.
+ * ────────────────────────────────────────────────────────────────────────────
  */
 const DESTINOS: Record<OrderStatus, readonly OrderStatus[]> = {
   pending: ['preparing', 'cancelled'],
   preparing: ['ready', 'cancelled'],
-  ready: ['cancelled'],
+  ready: ['delivered', 'cancelled'],
+  delivered: ['cancelled'],
   cancelled: []
 };
 

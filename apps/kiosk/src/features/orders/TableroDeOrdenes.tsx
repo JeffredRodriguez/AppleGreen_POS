@@ -1,43 +1,69 @@
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Boton, Cifra, Estado, Panel } from '@agk/ui-glass';
-import { MOTIVOS_DE_ANULACION, formatearColones, totalVendido } from '@agk/core';
-import type { OrdenDelTablero, OrderStatus } from '@agk/core';
-import { COMO_SE_DICE, armarElTablero, haceCuanto, siguientePaso, tonoDeLaEspera } from './tablero.js';
+import { Cifra, Estado, Panel } from '@agk/ui-glass';
+import { canTransition, formatearColones, totalVendido } from '@agk/core';
+import type { Empleado, OrdenDelTablero, OrderStatus } from '@agk/core';
+import { COMO_SE_DICE, armarElTablero } from './tablero.js';
+import { ColumnaDelTablero } from './ColumnaDelTablero.js';
+import { QuienLoHizo } from './QuienLoHizo.js';
+import { TarjetaDeOrden } from './TarjetaDeOrden.js';
+import { usarArrastre } from './usarArrastre.js';
 
 /**
  * EL TABLERO DE ÓRDENES.
  *
- * Lo que hace falta saber de un vistazo: cuál toca, hace cuánto que espera, y
- * cuánto se lleva vendido. Nada más — esta pantalla se mira de lejos, entre
- * dos cosas, no se estudia.
+ * Cinco columnas —pendiente, en preparación, lista, entregada, anulada—, la
+ * tarjeta se mueve con el botón o con el dedo, y las dos formas preguntan quién
+ * la movió.
  *
  * ────────────────────────────────────────────────────────────────────────────
- * NO ES UN KANBAN DE TRES COLUMNAS.
+ * ERA UNA LISTA, Y EL ARGUMENTO PARA QUE LO FUERA SIGUE SIENDO CIERTO.
  *
- * Con treinta órdenes en el día, tres columnas dejan dos casi vacías y una
- * llena, y en un monitor de mostrador cada columna queda del ancho de un
- * dedo. Una sola lista ordenada —lo que hay que empezar arriba— muestra lo
- * mismo y se lee de reojo.
- *
- * ANULAR PIDE MOTIVO Y NO ADMITE TEXTO LIBRE. El motivo es lo que hace
- * contable una anulación (README 5.12): con texto libre, "se equivocó" y
- * "error" son dos cosas distintas en el reporte de fin de mes, y el dueño que
- * quiere saber cuánto se pierde por errores de cocina no lo puede contar.
+ * Decía: con treinta órdenes en el día, tres columnas dejan dos casi vacías y
+ * una llena, y en un monitor de mostrador cada columna queda del ancho de un
+ * dedo. Eso pasa igual hoy — lo que cambió es que ahora hay con qué. Las
+ * columnas hacen scroll por dentro, así que la llena no estira el tablero; y
+ * las dos que solo acumulan nacen cerradas, así que el ancho se reparte entre
+ * las tres que piden algo. El porqué completo está en `tablero.ts`.
  * ────────────────────────────────────────────────────────────────────────────
  *
- * Solo dibuja: recibe la lista y devuelve intenciones. Es la misma costura que
+ * A LA COLUMNA DE ANULADAS NO SE ARRASTRA, y es la única que no recibe.
+ *
+ * Anular pide un motivo tipificado (README 5.12) y devuelve el efectivo del
+ * cajón: es la operación más cara del tablero. Un gesto de un dedo que puede
+ * hacerse sin querer no es la puerta para eso. Se anula desde adentro de la
+ * tarjeta, que además es donde está lo que hace falta ver antes de decidirlo.
+ *
+ * Solo dibuja: recibe listas y devuelve intenciones. Es la misma costura que
  * `ListaDeCatalogo` y `Mostrador`, y sirve para lo mismo — mirarla en el banco
  * sin levantar Electron.
  */
 
+/** Lo que espera saber quién lo hizo antes de escribirse. */
+interface Pendiente {
+  orden: OrdenDelTablero;
+  estado: OrderStatus;
+  motivo?: string;
+}
+
 export interface TableroDeOrdenesProps {
   ordenes: readonly OrdenDelTablero[];
+  /** A quién se le puede atribuir un cambio. Sin esta lista no se puede mover nada. */
+  empleados: readonly Empleado[];
   /** El reloj de quien mira, ya corregido. Entra para poder congelarlo. */
   ahora: number;
   aviso?: string;
-  alAvanzar: (orden: OrdenDelTablero, estado: OrderStatus) => void;
-  alAnular: (orden: OrdenDelTablero, motivo: string) => void;
+  /**
+   * UN SOLO CAMBIO PARA LOS DOS CAMINOS. Avanzar y anular son la misma
+   * escritura con distinto destino —el motivo solo viaja cuando se anula—, y
+   * partirla en dos props hacía que el autor tuviera que enchufarse dos veces.
+   */
+  alCambiar: (
+    orden: OrdenDelTablero,
+    estado: OrderStatus,
+    porQuien: string,
+    motivo?: string
+  ) => void;
   alReimprimir: (orden: OrdenDelTablero) => void;
   /**
    * QUÉ LLEVA LA ORDEN, cuando se puede leer. Entra como función y no como
@@ -48,37 +74,91 @@ export interface TableroDeOrdenesProps {
    * sin inventar un ticket de mentira.
    */
   detalle?: (orden: OrdenDelTablero) => ReactNode;
+  /**
+   * POR DÓNDE PASÓ Y QUIÉN LA MOVIÓ. Otra consulta por orden, y por eso entra
+   * igual que el ticket: **a pedido**. Traer el recorrido de las treinta
+   * órdenes del día para pintar cinco columnas serían cientos de filas por el
+   * IPC cada vez que alguien mueve una tarjeta, para algo que casi nadie abre.
+   */
+  historial?: (orden: OrdenDelTablero) => ReactNode;
 }
 
 export function TableroDeOrdenes({
   ordenes,
+  empleados,
   ahora,
   aviso = '',
-  alAvanzar,
-  alAnular,
+  alCambiar,
   alReimprimir,
-  detalle
+  detalle,
+  historial
 }: TableroDeOrdenesProps) {
-  const [anulando, setAnulando] = useState<string | null>(null);
+  const raiz = useRef<HTMLDivElement>(null);
   const [viendo, setViendo] = useState<string | null>(null);
-  const { activas, anuladas } = armarElTablero(ordenes);
+  const [abiertas, setAbiertas] = useState<readonly OrderStatus[]>([]);
+  const [pendiente, setPendiente] = useState<Pendiente | null>(null);
+  /** Lo que este componente puede decir solo, sin ir a escribir para enterarse. */
+  const [queja, setQueja] = useState('');
+
+  const columnas = armarElTablero(ordenes);
+  const enCurso = columnas
+    .filter((c) => !c.guardada)
+    .reduce((suma, c) => suma + c.ordenes.length, 0);
+
+  /**
+   * El paso previo a escribir: se guarda la intención y se pregunta el autor.
+   *
+   * LA PUERTA SE COMPRUEBA ACÁ TAMBIÉN. `canTransition` es la tabla del README
+   * 5.20, la misma que corren la escritura local y el RPC. Preguntarlo antes de
+   * abrir el diálogo evita el peor camino posible: elegir a la persona, cerrar,
+   * y recién ahí ver un error que ya se sabía de antemano.
+   */
+  const preguntarQuien = useCallback(
+    (orden: OrdenDelTablero, estado: OrderStatus, motivo?: string): void => {
+      setQueja('');
+      if (orden.estado === estado) return;
+      if (!canTransition(orden.estado, estado, 'employee')) {
+        setQueja(
+          `Una orden ${COMO_SE_DICE[orden.estado]?.toLowerCase() ?? orden.estado} no puede pasar a ${
+            COMO_SE_DICE[estado]?.toLowerCase() ?? estado
+          }.`
+        );
+        return;
+      }
+      setPendiente(motivo === undefined ? { orden, estado } : { orden, estado, motivo });
+    },
+    []
+  );
+
+  const alSoltar = useCallback(
+    (ordenId: string, estado: OrderStatus): void => {
+      const orden = ordenes.find((o) => o.id === ordenId);
+      if (orden === undefined) return;
+      preguntarQuien(orden, estado);
+    },
+    [ordenes, preguntarQuien]
+  );
+
+  const { agarrada, registrar, agarrar } = usarArrastre(raiz, alSoltar);
+
+  const estaAbierta = (estado: OrderStatus, guardada: boolean): boolean =>
+    !guardada || abiertas.includes(estado);
 
   return (
     <div className="ordenes">
       <header className="ordenes-encabezado">
         <h1>Órdenes</h1>
         <div className="ordenes-resumen">
-          <span>
-            {activas.length === 1 ? '1 en curso' : `${String(activas.length)} en curso`}
-          </span>
-          {/* Lo vendido no cuenta lo anulado (README 5.12). */}
+          <span>{enCurso === 1 ? '1 en curso' : `${String(enCurso)} en curso`}</span>
+          {/* Lo vendido no cuenta lo anulado (README 5.12). Lo entregado sí:
+              se entregó porque se vendió. */}
           <Cifra tamano="total">{formatearColones(totalVendido(ordenes))}</Cifra>
         </div>
       </header>
 
-      {aviso === '' ? null : (
+      {aviso === '' && queja === '' ? null : (
         <Estado forma="barra" tono="error">
-          <span>{aviso}</span>
+          <span>{aviso === '' ? queja : aviso}</span>
         </Estado>
       )}
 
@@ -88,108 +168,79 @@ export function TableroDeOrdenes({
         </Panel>
       ) : null}
 
-      {activas.map((orden) => (
-        <Panel key={orden.id} nivel={orden.estado === 'pending' ? 'elevada' : 'panel'}>
-          <div className="orden-fila">
-            <div className="orden-fila-quien">
-              {/* «Orden 42» y no «42» a secas: en una fila donde tambien hay
-                  un monto y un reloj, un numero suelto no dice cual de los
-                  tres es. */}
-              <span className="orden-fila-numero">Orden {orden.numero}</span>
-              <span className="orden-fila-cuando" data-tono={tonoDeLaEspera(orden, ahora)}>
-                {haceCuanto(orden, ahora)}
-              </span>
-              {orden.cliente === null ? null : (
-                <span className="orden-fila-cliente">{orden.cliente}</span>
-              )}
-              {/* PARA LLEVAR SE DICE, PARA COMER AQUÍ NO. Es lo que cambia lo
-                  que hay que hacer al terminarla —empacar o emplatar— y decir
-                  el caso normal en cada fila lo convierte en ruido que se deja
-                  de leer, justo el día que una diga otra cosa. */}
-              {orden.tipo === 'dine_in' ? null : (
-                <span className="orden-fila-tipo">{COMO_SE_DICE[orden.tipo] ?? orden.tipo}</span>
-              )}
-            </div>
+      <div className="tablero" ref={raiz} data-arrastrando={agarrada === null ? 'no' : 'si'}>
+        {columnas.map((columna) => (
+          <ColumnaDelTablero
+            key={columna.estado}
+            columna={columna}
+            abierta={estaAbierta(columna.estado, columna.guardada)}
+            alAbrirColumna={() =>
+              setAbiertas((puestas) =>
+                puestas.includes(columna.estado)
+                  ? puestas.filter((e) => e !== columna.estado)
+                  : [...puestas, columna.estado]
+              )
+            }
+            encima={agarrada?.encima === columna.estado}
+            arrastrando={agarrada !== null}
+            /* La de anuladas ni se registra ni dice «Soltá acá». Ver arriba. */
+            recibe={columna.estado !== 'cancelled'}
+            registrar={
+              columna.estado === 'cancelled' ? () => undefined : registrar(columna.estado)
+            }
+          >
+            {columna.ordenes.map((orden) => (
+              <TarjetaDeOrden
+                key={orden.id}
+                orden={orden}
+                ahora={ahora}
+                abierta={viendo === orden.id}
+                agarrada={agarrada?.ordenId === orden.id}
+                alAbrir={() => setViendo(viendo === orden.id ? null : orden.id)}
+                alAvanzar={(estado) => preguntarQuien(orden, estado)}
+                alAnular={(motivo) => preguntarQuien(orden, 'cancelled', motivo)}
+                alReimprimir={() => alReimprimir(orden)}
+                alAgarrar={(evento) => agarrar(orden.id, evento)}
+                {...(detalle === undefined ? {} : { detalle: detalle(orden) })}
+                {...(historial === undefined ? {} : { historial: historial(orden) })}
+              />
+            ))}
+          </ColumnaDelTablero>
+        ))}
 
-            <Estado
-              forma="punto"
-              tono={orden.estado === 'ready' ? 'ok' : 'neutro'}
-              hueco={orden.estado === 'pending'}
-            >
-              <span>{COMO_SE_DICE[orden.estado] ?? orden.estado}</span>
-            </Estado>
-
-            <Cifra>{formatearColones(orden.total)}</Cifra>
-
-            <div className="orden-fila-acciones">
-              {(() => {
-                const paso = siguientePaso(orden.estado);
-                return paso === null ? null : (
-                  <Boton variante="normal" onClick={() => alAvanzar(orden, paso.estado)}>
-                    {paso.texto}
-                  </Boton>
-                );
-              })()}
-              {detalle === undefined ? null : (
-                <Boton
-                  variante="fantasma"
-                  aria-expanded={viendo === orden.id}
-                  onClick={() => setViendo(viendo === orden.id ? null : orden.id)}
-                >
-                  {viendo === orden.id ? 'Cerrar' : 'Ver'}
-                </Boton>
-              )}
-              <Boton variante="fantasma" onClick={() => alReimprimir(orden)}>
-                Reimprimir
-              </Boton>
-              <Boton
-                variante="peligro"
-                onClick={() => setAnulando(anulando === orden.id ? null : orden.id)}
-              >
-                Anular
-              </Boton>
-            </div>
+        {/*
+          EL FANTASMA. La tarjeta de verdad se queda en su columna, apagada, y
+          lo que sigue al dedo es esta copia — dibujada en la raíz del tablero,
+          que no recorta, y no adentro de una columna que sí (`overflow`).
+          Posicionada contra el tablero y no contra la ventana: `position:
+          fixed` en una vista lo rechaza `check-shells`, y contra el tablero
+          resultó además lo correcto.
+        */}
+        {agarrada === null ? null : (
+          <div
+            className="tablero-fantasma"
+            style={{ left: agarrada.x, top: agarrada.y, width: agarrada.ancho }}
+            aria-hidden="true"
+          >
+            <span className="orden-tarjeta-numero">
+              Orden {ordenes.find((o) => o.id === agarrada.ordenId)?.numero ?? ''}
+            </span>
           </div>
+        )}
+      </div>
 
-          {viendo === orden.id && detalle !== undefined ? (
-            <div className="orden-detalle">{detalle(orden)}</div>
-          ) : null}
-
-          {anulando === orden.id ? (
-            <div className="orden-anular">
-              <span>¿Por qué se anula?</span>
-              <div className="orden-anular-motivos">
-                {MOTIVOS_DE_ANULACION.map((motivo) => (
-                  <Boton
-                    key={motivo}
-                    variante="fantasma"
-                    onClick={() => {
-                      setAnulando(null);
-                      alAnular(orden, motivo);
-                    }}
-                  >
-                    {motivo}
-                  </Boton>
-                ))}
-              </div>
-            </div>
-          ) : null}
-        </Panel>
-      ))}
-
-      {anuladas.length === 0 ? null : (
-        <section className="ordenes-anuladas">
-          <h2>Anuladas hoy</h2>
-          {anuladas.map((orden) => (
-            <div className="orden-anulada" key={orden.id}>
-              <span className="orden-fila-numero">Orden {orden.numero}</span>
-              <span className="orden-fila-cliente">
-                {orden.motivoDeAnulacion ?? 'sin motivo anotado'}
-              </span>
-              <Cifra tamano="tenue">{formatearColones(orden.total)}</Cifra>
-            </div>
-          ))}
-        </section>
+      {pendiente === null ? null : (
+        <QuienLoHizo
+          titulo={`Orden ${pendiente.orden.numero} → ${
+            COMO_SE_DICE[pendiente.estado] ?? pendiente.estado
+          }${pendiente.motivo === undefined ? '' : ` · ${pendiente.motivo}`}`}
+          empleados={empleados}
+          alCerrar={() => setPendiente(null)}
+          alElegir={(porQuien) => {
+            setPendiente(null);
+            alCambiar(pendiente.orden, pendiente.estado, porQuien, pendiente.motivo);
+          }}
+        />
       )}
     </div>
   );
