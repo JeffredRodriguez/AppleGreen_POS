@@ -67,6 +67,60 @@ const ResultadoReconciliacion = z.discriminatedUnion('ok', [
 export type Informe = z.infer<typeof Informe>;
 export type ResultadoReconciliacion = z.infer<typeof ResultadoReconciliacion>;
 
+/* ==========================================================================
+   EL BUZON (README 5.11).
+
+   La reconciliación dice CUÁNTAS cosas hay rechazadas. Eso alcanza para saber
+   que algo pasa y no alcanza para nada más: sin ver cuáles son ni poder
+   tocarlas, el número queda ahí y a la semana nadie lo mira. Estas tres
+   funciones son la otra mitad — la que hace que el buzón tenga salida.
+   ========================================================================== */
+
+const ElementoDelBuzon = z.object({
+  /** El id de la FILA del buzón, no el de la orden. Es con el que se descarta. */
+  id: z.string().min(1),
+  /** `rechazo:orders:PUT`. La pantalla lo traduce; acá viaja crudo. */
+  kind: z.string(),
+  /** El id de la orden (o de lo que sea) que quedó sin subir. */
+  targetId: z.string(),
+  motivo: z.string(),
+  /** La carga guardada. Sin ella no se puede reenviar, y eso cambia qué se ofrece. */
+  rpc: z.object({ funcion: z.string(), payload: z.unknown() }).optional()
+});
+
+export type ElementoDelBuzon = z.infer<typeof ElementoDelBuzon>;
+
+const SinPoder = z.enum(['sin-sesion', 'sin-configuracion', 'no-se-pudo']);
+
+const ResultadoDelBuzon = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), elementos: z.array(ElementoDelBuzon) }),
+  z.object({ ok: z.literal(false), motivo: SinPoder })
+]);
+
+const ResultadoDeVaciar = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    resumen: z.object({
+      /** Ya estaban arriba: sólo había que darlos por cerrados. */
+      yaEstaban: z.number().int(),
+      /** Se reenviaron y entraron. */
+      reenviados: z.number().int(),
+      /** Siguen sin poder subir, con lo que dijo el servidor esta vez. */
+      siguenTrabados: z.array(z.object({ id: z.string(), motivo: z.string() }))
+    })
+  }),
+  z.object({ ok: z.literal(false), motivo: SinPoder })
+]);
+
+const ResultadoDeDescartar = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true) }),
+  z.object({ ok: z.literal(false), motivo: z.enum([...SinPoder.options, 'sin-motivo']) })
+]);
+
+export type ResultadoDelBuzon = z.infer<typeof ResultadoDelBuzon>;
+export type ResultadoDeVaciar = z.infer<typeof ResultadoDeVaciar>;
+export type ResultadoDeDescartar = z.infer<typeof ResultadoDeDescartar>;
+
 /**
  * LO QUE EL MAIN SABE DE LAS ACTUALIZACIONES (README 5.9).
  *
@@ -107,6 +161,9 @@ interface Puente {
   version: () => Promise<unknown>;
   reloj: () => Promise<unknown>;
   reconciliar: () => Promise<unknown>;
+  verElBuzon: () => Promise<unknown>;
+  reintentarElBuzon: () => Promise<unknown>;
+  descartarDelBuzon: (id: string, porque: string) => Promise<unknown>;
   actualizaciones: () => Promise<unknown>;
   buscarActualizacion: () => Promise<unknown>;
   descargarActualizacion: () => Promise<unknown>;
@@ -167,6 +224,60 @@ export async function reconciliarElDia(): Promise<ResultadoReconciliacion | unde
   const leido = ResultadoReconciliacion.safeParse(await p.reconciliar());
   if (!leido.success) {
     console.error('[reconciliacion] el proceso principal devolvió algo inesperado', leido.error);
+    return undefined;
+  }
+  return leido.data;
+}
+
+/* ==========================================================================
+   EL BUZON, DEL LADO DE LA PANTALLA.
+
+   Las tres devuelven `undefined` cuando no hay proceso principal detrás
+   (`pnpm app`), igual que la reconciliación. Todo lo demás vuelve como un
+   motivo, porque "no hay sesión" y "el servidor no contestó" se dicen distinto
+   y se arreglan distinto.
+   ========================================================================== */
+
+/** Lo que sigue rechazado y sin resolver. */
+export async function verElBuzon(): Promise<ResultadoDelBuzon | undefined> {
+  const p = puente();
+  if (p === undefined || typeof p.verElBuzon !== 'function') return undefined;
+  const leido = ResultadoDelBuzon.safeParse(await p.verElBuzon());
+  if (!leido.success) {
+    console.error('[buzon] el proceso principal devolvió algo inesperado', leido.error);
+    return undefined;
+  }
+  return leido.data;
+}
+
+/** Reintenta lo que se pueda. No descarta nada: eso lo decide una persona. */
+export async function reintentarElBuzon(): Promise<ResultadoDeVaciar | undefined> {
+  const p = puente();
+  if (p === undefined || typeof p.reintentarElBuzon !== 'function') return undefined;
+  const leido = ResultadoDeVaciar.safeParse(await p.reintentarElBuzon());
+  if (!leido.success) {
+    console.error('[buzon] el proceso principal devolvió algo inesperado', leido.error);
+    return undefined;
+  }
+  return leido.data;
+}
+
+/**
+ * Da una por perdida, con el motivo escrito.
+ *
+ * El motivo lo vuelve a exigir el main: que la pantalla lo pida no basta, y
+ * este archivo existe justamente porque un renderer puede quedar hablando con
+ * un main de otra versión.
+ */
+export async function descartarDelBuzon(
+  id: string,
+  porque: string
+): Promise<ResultadoDeDescartar | undefined> {
+  const p = puente();
+  if (p === undefined || typeof p.descartarDelBuzon !== 'function') return undefined;
+  const leido = ResultadoDeDescartar.safeParse(await p.descartarDelBuzon(id, porque));
+  if (!leido.success) {
+    console.error('[buzon] el proceso principal devolvió algo inesperado', leido.error);
     return undefined;
   }
   return leido.data;

@@ -73,6 +73,14 @@ export const nuevaOrdenSchema = z
     orderType: orderTypeSchema,
     customerName: z.string().optional(),
     /**
+     * LA NOTA DE TODA LA ORDEN: "para las 3pm", "sin cebolla en nada".
+     *
+     * Aparte de `items[].notes`, que es de la linea y sigue estando. Son dos
+     * cosas distintas y la diferencia importa en la cocina: una nota de linea
+     * se lee junto a su plato, esta se lee antes de todos.
+     */
+    notes: z.string().optional(),
+    /**
      * SE ABRE UNA CUENTA: la orden entra al tablero y la plata llega despues.
      *
      * El mostrador la pide con un boton aparte, y por eso es una bandera y no

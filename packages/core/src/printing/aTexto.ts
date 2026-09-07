@@ -100,10 +100,34 @@ export function renglonesDelTicket(doc: TicketDocument): string[] {
   fuera.push(centrar(doc.businessName, ancho));
   if (doc.businessLocation !== undefined) fuera.push(centrar(doc.businessLocation, ancho));
   fuera.push('');
-  fuera.push(centrar(doc.number, ancho));
+  // LA PALABRA VA ACA Y NO EN EL NUMERO. `numeroVisible` devuelve "42" pelado
+  // porque es lo que se dice en voz alta; centrado y solo en un papel, "42"
+  // no se lee como el numero de la orden sino como un precio.
+  //
+  // Los tickets VIEJOS traen "K1-042" guardado en su ticket_document y siguen
+  // reimprimiendose tal cual: "ORDEN K1-042". Es correcto — ese fue su numero.
+  fuera.push(centrar(`ORDEN ${doc.number}`, ancho));
   fuera.push(aDosColumnas(hora(doc.issuedAt), doc.orderType, ancho));
   fuera.push(aDosColumnas(`Atendió: ${doc.employeeName}`, '', ancho).trimEnd());
   if (doc.customerName !== undefined) fuera.push(`Cliente: ${doc.customerName}`);
+
+  /* LA NOTA DE LA ORDEN, ARRIBA DE LOS PRODUCTOS.
+     Es lo que aplica a todo lo de abajo —"sin cebolla en nada", "para las
+     3pm"— y por eso se lee antes. Con su propia raya: pegada a "Cliente:" se
+     confundiria con un dato mas de la cabecera, y eso es justo lo que no es.
+     Se envuelve al ancho del rollo, sangrando la continuacion, para que un
+     texto largo no se corte en la mitad de una palabra. */
+  if (doc.notes !== undefined && doc.notes.trim() !== '') {
+    fuera.push(raya);
+    // Se envuelve a `ancho - 6` y NO a `ancho`: la sangria de la continuacion
+    // son seis caracteres, y sumarselos a un renglon ya lleno lo pasaria del
+    // rollo — la termica lo cortaria sin avisar.
+    const renglones = envolver(`NOTA: ${doc.notes.trim()}`, ancho - 6);
+    for (const [i, renglon] of renglones.entries()) {
+      fuera.push(i === 0 ? renglon : `      ${renglon}`);
+    }
+  }
+
   fuera.push(raya);
 
   for (const linea of doc.lines) {

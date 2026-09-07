@@ -31,6 +31,19 @@ contextBridge.exposeInMainWorld('agk', {
   reconciliar: (): Promise<unknown> => ipcRenderer.invoke('sync:reconciliar'),
 
   /* ------------------------------------------------------------------------
+     EL BUZON (README 5.11): lo que el servidor rechazo y sigue sin resolver.
+
+     Mirar y reintentar no reciben nada: que hay adentro y que se puede
+     reenviar lo decide el main. Descartar recibe un id Y UN MOTIVO, los dos
+     obligatorios — es la unica operacion que da una venta por perdida, y el
+     motivo escrito es lo unico que la separa de un borrado.
+     ------------------------------------------------------------------------ */
+  verElBuzon: (): Promise<unknown> => ipcRenderer.invoke('buzon:ver'),
+  reintentarElBuzon: (): Promise<unknown> => ipcRenderer.invoke('buzon:reintentar'),
+  descartarDelBuzon: (id: string, porque: string): Promise<unknown> =>
+    ipcRenderer.invoke('buzon:descartar', id, porque),
+
+  /* ------------------------------------------------------------------------
      LOS DATOS. Un NOMBRE de consulta entra, filas salen (datos/consultas.ts).
 
      Lo que NO existe aca, y es el punto entero: una funcion que reciba SQL. En

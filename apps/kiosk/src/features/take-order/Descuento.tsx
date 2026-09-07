@@ -87,21 +87,24 @@ export function Descuento({ carrito, alAplicar }: DescuentoProps) {
 
   /* EL ATAJO SE DIBUJA SIEMPRE, tambien con el dialogo abierto. Sacarlo del
      arbol mientras se pregunta correria una fila la orden que esta debajo del
-     velo, y al cerrar todo volveria a saltar. El dialogo tapa; no reemplaza. */
+     velo, y al cerrar todo volveria a saltar. El dialogo tapa; no reemplaza.
+
+     Y YA NO TRAE SU PROPIO ENVOLTORIO. Desde que la nota de la orden vive al
+     lado, la fila que los alinea es de los DOS y la pone el mostrador; si cada
+     uno trajera el suyo, quedarian en dos renglones distintos el dia que el
+     otro no se dibuje. */
   const atajo = (
-    <div className="descuento-abrir">
-      <button
-        type="button"
-        className="descuento-atajo"
-        aria-expanded={abierto}
-        onClick={() => setAbierto(true)}
-      >
-        <span className="descuento-atajo-icono" aria-hidden="true">
-          <IconoEtiqueta />
-        </span>
-        Descuento
-      </button>
-    </div>
+    <button
+      type="button"
+      className="carrito-atajo"
+      aria-expanded={abierto}
+      onClick={() => setAbierto(true)}
+    >
+      <span className="carrito-atajo-icono" aria-hidden="true">
+        <IconoEtiqueta />
+      </span>
+      Descuento
+    </button>
   );
 
   if (!abierto) return atajo;

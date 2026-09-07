@@ -92,7 +92,10 @@ export function TableroDeOrdenes({
         <Panel key={orden.id} nivel={orden.estado === 'pending' ? 'elevada' : 'panel'}>
           <div className="orden-fila">
             <div className="orden-fila-quien">
-              <span className="orden-fila-numero">{orden.numero}</span>
+              {/* «Orden 42» y no «42» a secas: en una fila donde tambien hay
+                  un monto y un reloj, un numero suelto no dice cual de los
+                  tres es. */}
+              <span className="orden-fila-numero">Orden {orden.numero}</span>
               <span className="orden-fila-cuando" data-tono={tonoDeLaEspera(orden, ahora)}>
                 {haceCuanto(orden, ahora)}
               </span>
@@ -179,7 +182,7 @@ export function TableroDeOrdenes({
           <h2>Anuladas hoy</h2>
           {anuladas.map((orden) => (
             <div className="orden-anulada" key={orden.id}>
-              <span className="orden-fila-numero">{orden.numero}</span>
+              <span className="orden-fila-numero">Orden {orden.numero}</span>
               <span className="orden-fila-cliente">
                 {orden.motivoDeAnulacion ?? 'sin motivo anotado'}
               </span>

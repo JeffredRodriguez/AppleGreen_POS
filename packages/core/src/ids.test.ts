@@ -69,16 +69,35 @@ describe('uuidV7', () => {
 });
 
 describe('el numero visible de una orden', () => {
-  it('rellena a tres digitos para que se lean parejos', () => {
-    expect(numeroVisible('K1', 42)).toBe('K1-042');
-    expect(numeroVisible('K1', 7)).toBe('K1-007');
+  /**
+   * El numero se GRITA. Todo lo que no se pronuncia estorba: el prefijo es
+   * igual en todas las ordenes de esta maquina y los ceros no suenan.
+   */
+  it('es el consecutivo pelado, para poder decirlo en voz alta', () => {
+    expect(numeroVisible('K1', 42)).toBe('42');
+    expect(numeroVisible('K1', 7)).toBe('7');
+    expect(numeroVisible('K1', 1)).toBe('1');
+  });
+
+  it('no le pone ceros adelante', () => {
+    expect(numeroVisible('K1', 7)).not.toContain('0');
   });
 
   /**
-   * Truncar produciria dos ordenes con el mismo numero en el mismo dia, que es
-   * peor que un numero de cuatro digitos.
+   * `seq` se reinicia cada dia de negocio, asi que esto no deberia pasar. Y si
+   * pasa, el numero crece: truncarlo produciria dos ordenes con el mismo
+   * numero el mismo dia, que es el unico fallo de verdad que este texto puede
+   * causar.
    */
   it('pasado el 999 sigue creciendo en vez de truncar', () => {
-    expect(numeroVisible('K2', 1000)).toBe('K2-1000');
+    expect(numeroVisible('K2', 1000)).toBe('1000');
+  });
+
+  /**
+   * HOY EL PREFIJO NO SE USA, y el parametro sigue ahi a proposito: es el
+   * unico sitio donde habria que volver a meterlo el dia que haya dos cajas.
+   */
+  it('todavia no distingue entre maquinas', () => {
+    expect(numeroVisible('K2', 42)).toBe(numeroVisible('K1', 42));
   });
 });

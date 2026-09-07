@@ -627,12 +627,20 @@
    a la derecha, justo encima del subtotal —que es el número que se mira
    cuando se piensa en descontar— y no le quita sitio a nada.
    -------------------------------------------------------------------------- */
-.descuento-abrir {
+/* LOS DOS ATAJOS DE LA ORDEN: la nota y el descuento.
+
+   Comparten clase porque son la misma clase de cosa —opcional, poco frecuente,
+   pegada al total— y con formas distintas el ojo leería que una importa más.
+   La fila la pone el mostrador y no cada uno: con un envoltorio propio cada
+   cual, quedarían en dos renglones el día que uno de los dos no se dibuje. */
+.carrito-atajos {
   display: flex;
   justify-content: end;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-bottom: -4px;
 }
-.descuento-atajo {
+.carrito-atajo {
   font: inherit;
   font-size: 12px;
   display: inline-flex;
@@ -646,23 +654,65 @@
   background: transparent;
   color: var(--txt-tenue);
   cursor: pointer;
+  /* Una nota larga no puede empujar el total fuera de la vista: se corta con
+     puntos suspensivos y el texto entero se lee al abrirla. */
+  max-width: 22ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   transition: color var(--t-rapido) var(--curva),
               border-color var(--t-rapido) var(--curva);
 }
-.descuento-atajo:hover {
+.carrito-atajo:hover {
   color: var(--txt-fuerte);
   border-color: var(--bor-encuentro);
 }
-.descuento-atajo:focus-visible {
+.carrito-atajo:focus-visible {
   outline: 2px solid var(--bor-foco);
   outline-offset: 2px;
 }
-.descuento-atajo-icono {
-  display: inline-flex;
+/* CON NOTA PUESTA SE VE QUE HAY UNA. Sin esto, el atajo dice lo mismo tenga o
+   no tenga nota, y una nota que nadie sabe que está es una nota que no llega a
+   la cocina. */
+.carrito-atajo[data-tiene='si'] {
+  color: var(--txt);
+  border-color: var(--bor-encuentro);
 }
-.descuento-atajo-icono > svg {
+.carrito-atajo-icono {
+  display: inline-flex;
+  /* El icono no se encoge cuando el texto de la nota es largo: sin esto, el
+     `overflow: hidden` del botón se lo come antes que a las letras. */
+  flex: none;
+}
+.carrito-atajo-icono > svg {
   width: 13px;
   height: 13px;
+}
+
+/* La caja de la nota, dentro de su diálogo. Tres renglones: una frase entera se
+   lee de una vez, y un campo de una línea esconde el principio al escribir. */
+.orden-nota-texto {
+  font: inherit;
+  font-size: 14px;
+  width: 100%;
+  resize: none;
+  padding: 9px 11px;
+  /* Los mismos tokens que `.campo-caja` de ui-glass: es el mismo control con
+     tres renglones en vez de uno, y dos cajas de texto que no se ven iguales
+     en la misma pantalla es exactamente lo que DESIGN_RULES llama estética de
+     IA. Se define acá y no allá porque `Campo` es de una línea por contrato. */
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-control);
+  background: var(--sup-base);
+  color: var(--txt-fuerte);
+  transition: border-color var(--t-rapido) var(--curva);
+}
+.orden-nota-texto::placeholder {
+  color: var(--txt-tenue);
+}
+.orden-nota-texto:focus {
+  outline: none;
+  border-color: var(--bor-foco);
 }
 
 .descuento-sobre,

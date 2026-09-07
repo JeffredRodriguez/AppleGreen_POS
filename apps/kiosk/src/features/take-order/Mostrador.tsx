@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Boton, Campo, Cifra, Estado, Panel } from '@agk/ui-glass';
 import {
   buscarProductos,
+  comoSeLlamaLaCuenta,
   estaEnElMenu,
   formatearColones,
   gruposDelProducto,
@@ -30,6 +31,7 @@ import {
   carritoVacio,
   clienteDeLaOrden,
   ponerCliente,
+  ponerNotaDeLaOrden,
   ponerTipo,
   precioDeUnaUnidad,
   quitar,
@@ -51,6 +53,7 @@ import { IconoBasurero, IconoLapiz, IconoMas } from './iconos.js';
 import { Confirmacion, PagoDeLaOrden } from '../../shared/ui/index.js';
 import type { ResultadoDelCobro } from '../../shared/ui/index.js';
 import { Descuento } from './Descuento.js';
+import { NotaDeLaOrden } from './NotaDeLaOrden.js';
 import { EleccionDeVariantes } from './EleccionDeVariantes.js';
 
 /**
@@ -498,7 +501,7 @@ export function Mostrador({
               <div className="orden-en-cuenta">
                 <div className="orden-en-cuenta-que">
                   <span>Sumando a la cuenta de</span>
-                  <strong>{cuentaDestino.cliente ?? cuentaDestino.numero}</strong>
+                  <strong>{comoSeLlamaLaCuenta(cuentaDestino)}</strong>
                 </div>
                 <Boton variante="fantasma" onClick={() => alSoltarLaCuenta?.()}>
                   Salir
@@ -812,15 +815,29 @@ export function Mostrador({
               </div>
             )}
 
-            <Descuento
-              carrito={carrito}
-              alAplicar={(que: DescuentoAAplicar) => {
-                const r = aplicarDescuento(carrito, que);
-                if (!r.ok) return r.motivo;
-                setCarrito(r.carrito);
-                return null;
-              }}
-            />
+            {/* LOS DOS ATAJOS DE LA ORDEN, en una fila y pegados al total.
+
+                Son lo único del carrito que no es un producto ni el cobro: se
+                usan en una de cada muchas órdenes y por eso no merecen un
+                botón de ancho completo cada uno, pero tienen que estar donde
+                se piensa en ellos —mirando el total— y no escondidos en un
+                menú. Juntos y con la misma forma se leen como lo que son: dos
+                cosas opcionales del mismo rango. */}
+            <div className="carrito-atajos">
+              <NotaDeLaOrden
+                carrito={carrito}
+                alEscribir={(nota) => setCarrito((c) => ponerNotaDeLaOrden(c, nota))}
+              />
+              <Descuento
+                carrito={carrito}
+                alAplicar={(que: DescuentoAAplicar) => {
+                  const r = aplicarDescuento(carrito, que);
+                  if (!r.ok) return r.motivo;
+                  setCarrito(r.carrito);
+                  return null;
+                }}
+              />
+            </div>
 
             <dl className="orden-cuenta">
               <div>
@@ -1029,7 +1046,7 @@ export function Mostrador({
                 cuánto queda la mesa después de esto. */}
             {!sumando || cuentaDestino === undefined || alSumarALaCuenta === undefined ? null : (
               <Confirmacion
-                titulo={`¿Agregar a la cuenta de ${cuentaDestino.cliente ?? cuentaDestino.numero}?`}
+                titulo={`¿Agregar a la cuenta de ${comoSeLlamaLaCuenta(cuentaDestino)}?`}
                 ayuda="Sale para la cocina con su propio número. La plata entra cuando se cobre la cuenta entera."
                 resumen={[
                   { que: 'Esta ronda', cuanto: formatearColones(cuenta.total) },

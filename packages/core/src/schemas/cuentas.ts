@@ -185,3 +185,20 @@ export function agruparLasCuentas(rondas: readonly RondaDeLaCuenta[]): CuentaAbi
     };
   });
 }
+
+/**
+ * COMO SE LLAMA UNA CUENTA CUANDO HAY QUE NOMBRARLA EN UNA FRASE.
+ *
+ * «¿Agregar a la cuenta de Don Beto?» sale solo. Sin nombre habria que
+ * escribir «¿Agregar a la cuenta de 38?», que no es castellano y ademas
+ * confunde el numero de la orden con un monto — en esa misma pantalla hay
+ * cuatro cifras mas.
+ *
+ * Vive aca y no en la pantalla porque lo usan dos —el mostrador para preguntar
+ * y la lista de cuentas para titular— y porque la regla de cual gana (el nombre
+ * si lo hay, el numero si no) es la misma que aplica `agruparLasCuentas` al
+ * buscar el nombre entre las rondas. Dos copias se desincronizan.
+ */
+export function comoSeLlamaLaCuenta(cuenta: Pick<CuentaAbierta, 'cliente' | 'numero'>): string {
+  return cuenta.cliente ?? `la orden ${cuenta.numero}`;
+}

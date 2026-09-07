@@ -100,6 +100,20 @@ const ordenBase = z.object({
   status: z.literal('pending'),
   customerName: z.string().optional(),
 
+  /**
+   * LA NOTA DE TODA LA ORDEN. Opcional, y ausente cuando no hay nada que
+   * anotar — que es casi siempre.
+   *
+   * `items[].notes` es de la LINEA y no se toca: "sin azucar" pertenece a ese
+   * cafe. Esta es la del pedido entero.
+   *
+   * Sin `.max()`: el limite vive en la pantalla, que corta al escribir. Un
+   * maximo aca convertiria un texto largo en una venta que el RPC rechaza y
+   * que termina en el buzon — perder una venta cobrada por un texto largo es
+   * el peor cambio posible de un problema que no existe (README 5.11).
+   */
+  notes: z.string().optional(),
+
   subtotal: colonesPositivosSchema,
   discountTotal: colonesPositivosSchema,
   taxTotal: z.literal(0),

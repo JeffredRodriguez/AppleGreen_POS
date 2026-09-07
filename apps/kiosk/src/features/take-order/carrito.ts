@@ -90,6 +90,17 @@ export interface Carrito {
   descuentos: DescuentoDelCarrito[];
   tipo: OrderType;
   cliente?: string;
+  /**
+   * LA NOTA DE TODA LA ORDEN. Aparte de `LineaDelCarrito.notas`, que es de una
+   * linea sola.
+   *
+   * Son dos cosas distintas y confundirlas se paga en la cocina: "sin azucar"
+   * es del cafe y va debajo del cafe; "sin cebolla en nada" es del pedido
+   * entero, y metida en la nota de una linea se lee como si fuera solo de ese
+   * plato. Antes no habia donde escribir la segunda, asi que terminaba en la
+   * primera.
+   */
+  nota?: string;
 }
 
 export const carritoVacio = (tipo: OrderType = 'dine_in'): Carrito => ({
@@ -142,12 +153,15 @@ export const TIPOS_DEL_MOSTRADOR: readonly { valor: OrderType; texto: string }[]
  * medio desapareceria antes de la siguiente letra.
  */
 export function ponerCliente(carrito: Carrito, nombre: string): Carrito {
-  const base: Carrito = {
-    lineas: carrito.lineas,
-    descuentos: carrito.descuentos,
-    tipo: carrito.tipo
-  };
-  return nombre === '' ? base : { ...base, cliente: nombre };
+  /* SE QUITA `cliente` Y SE DEJA TODO LO DEMAS.
+     Antes esto listaba a mano los tres campos que sobrevivian, y el dia que el
+     carrito creciera —crecio: ahora lleva `nota`— borrar el nombre habria
+     borrado tambien lo nuevo, en silencio y solo en ese camino. Con el resto
+     recogido, un campo nuevo se conserva sin que nadie tenga que acordarse. */
+  if (nombre !== '') return { ...carrito, cliente: nombre };
+  const sinNombre = { ...carrito };
+  delete sinNombre.cliente;
+  return sinNombre;
 }
 
 /** El nombre ya limpio, o `undefined` si no dieron ninguno. */
@@ -336,6 +350,32 @@ export function notaDeLaLinea(linea: LineaDelCarrito): string | undefined {
 }
 
 /**
+ * LA NOTA DE TODA LA ORDEN.
+ *
+ * Misma forma que `ponerCliente` y por las mismas razones: se guarda tal como
+ * se escribe —recortar en cada tecla haria imposible escribir dos palabras,
+ * porque el espacio del medio desapareceria antes de la siguiente letra— y se
+ * limpia recien al armar la orden. Vacia BORRA el campo en vez de guardar una
+ * cadena vacia, para que "sin nota" tenga una sola representacion.
+ */
+export function ponerNotaDeLaOrden(carrito: Carrito, nota: string): Carrito {
+  /* Se COPIA y se quita el campo, en vez de listar a mano los que sobreviven:
+     asi un campo nuevo del carrito se conserva sin que nadie tenga que
+     acordarse de agregarlo aca. Ver `ponerCliente`, que lo aprendio por las
+     malas. */
+  if (nota !== '') return { ...carrito, nota };
+  const sinNota = { ...carrito };
+  delete sinNota.nota;
+  return sinNota;
+}
+
+/** La nota de la orden ya recortada, o `undefined` si quedo en blanco. */
+export function notaDeLaOrden(carrito: Carrito): string | undefined {
+  const limpia = (carrito.nota ?? '').trim();
+  return limpia === '' ? undefined : limpia;
+}
+
+/**
  * Saca una linea, Y LOS DESCUENTOS QUE ERAN SUYOS.
  *
  * Sin esa segunda parte queda un descuento apuntando a una linea que ya no
@@ -343,11 +383,18 @@ export function notaDeLaLinea(linea: LineaDelCarrito): string | undefined {
  * en negativo. Es el tipo de error que se ve recien al cobrar.
  */
 export function quitar(carrito: Carrito, lineaId: string): Carrito {
+  /* SE COPIA EL CARRITO Y SE FILTRAN DOS LISTAS. Antes esto listaba a mano los
+     campos que sobrevivian —lineas, descuentos, tipo y cliente— y por eso
+     sacar un producto BORRABA la nota de la orden en cuanto el carrito gano
+     ese campo: un dato que desaparece por tocar algo que no tiene nada que
+     ver, en silencio y solo en este camino. Lo cazo un test.
+
+     Copiar y cambiar lo que cambia es lo unico que sobrevive a que el carrito
+     crezca. Es la misma correccion que `ponerCliente`. */
   return {
+    ...carrito,
     lineas: carrito.lineas.filter((l) => l.id !== lineaId),
-    descuentos: carrito.descuentos.filter((d) => d.lineaId !== lineaId),
-    tipo: carrito.tipo,
-    ...(carrito.cliente === undefined ? {} : { cliente: carrito.cliente })
+    descuentos: carrito.descuentos.filter((d) => d.lineaId !== lineaId)
   };
 }
 

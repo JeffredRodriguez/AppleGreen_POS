@@ -775,6 +775,12 @@ async function crearOrden(
       orderType: nueva.orderType,
       status: 'pending' as const,
       ...(nueva.customerName === undefined ? {} : { customerName: nueva.customerName }),
+      /* LA NOTA DE TODA LA ORDEN. Se recorta y una en blanco no viaja: "sin
+         nota" y "una nota de tres espacios" son lo mismo, y guardarlos
+         distinto obliga a todas las consultas a acordarse de los dos. */
+      ...(nueva.notes === undefined || nueva.notes.trim() === ''
+        ? {}
+        : { notes: nueva.notes.trim() }),
       /* LA BANDERA VIAJA, no se deduce de que `payments` venga vacio. El
          payload que sube tiene que DECIR que esto es una cuenta; si el RPC
          tuviera que adivinarlo, un bug que dejara los pagos en cero se subiria
@@ -974,8 +980,8 @@ async function escribirLaOrden(tx: Transaccion, orden: CreateOrderPayload): Prom
        id, device_id, seq, order_source, order_type, status, customer_name,
        subtotal, discount_total, tax_total, total,
        business_day, employee_id, shift_id, created_at, clock_offset_ms, ticket_document,
-       tab_id
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       tab_id, notes
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       orden.id,
       orden.deviceId,
@@ -998,7 +1004,9 @@ async function escribirLaOrden(tx: Transaccion, orden: CreateOrderPayload): Prom
       // ticket.
       JSON.stringify(orden.ticketDocument),
       // NULO EN LA PRIMERA RONDA, que es la cuenta. Ver `tabId` en el schema.
-      orden.tabId ?? null
+      orden.tabId ?? null,
+      // La nota de TODA la orden. Las de linea van abajo, en order_items.
+      orden.notes ?? null
     ]
   );
 

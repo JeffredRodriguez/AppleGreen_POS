@@ -16,7 +16,9 @@ import {
   loQueFaltaPagar,
   montoDelDescuento,
   notaDeLaLinea,
+  notaDeLaOrden,
   ponerCliente,
+  ponerNotaDeLaOrden,
   ponerTipo,
   quitar,
   quitarDescuento,
@@ -983,5 +985,80 @@ describe('las promociones automaticas', () => {
 
     expect(nombreDeLaPromo(d, [DOS_X_UNO])).toBeUndefined();
     expect(esAutomatico(d)).toBe(false);
+  });
+});
+
+/* ==========================================================================
+   LA NOTA DE TODA LA ORDEN.
+
+   Es la hermana de la nota de linea y NO es la misma cosa. "sin azucar"
+   pertenece a un cafe y se imprime debajo de ese cafe; "sin cebolla en nada"
+   pertenece al pedido entero. Antes solo existia la primera, asi que la
+   segunda terminaba escrita adentro de una linea cualquiera —y en la cocina se
+   lee como si fuera solo de ese plato.
+   ========================================================================== */
+
+describe('la nota de toda la orden', () => {
+  const cafe = { productoId: CAFE, nombre: 'Café', precioUnitario: 1000 };
+  const conUna = (): Carrito => agregar(carritoVacio(), cafe, contador());
+
+  it('se escribe y se quita', () => {
+    const c = ponerNotaDeLaOrden(conUna(), 'para las 3pm');
+    expect(c.nota).toBe('para las 3pm');
+    expect(ponerNotaDeLaOrden(c, '')).not.toHaveProperty('nota');
+  });
+
+  /** El espacio del medio tiene que sobrevivir cada tecla; el de las puntas no. */
+  it('se recorta recien al armar la orden', () => {
+    const c = ponerNotaDeLaOrden(conUna(), '  sin cebolla en nada  ');
+    expect(c.nota).toBe('  sin cebolla en nada  ');
+    expect(notaDeLaOrden(c)).toBe('sin cebolla en nada');
+  });
+
+  it('en blanco es no tener nota', () => {
+    expect(notaDeLaOrden(carritoVacio())).toBe(undefined);
+    expect(notaDeLaOrden(ponerNotaDeLaOrden(conUna(), '   '))).toBe(undefined);
+  });
+
+  /**
+   * NO ES LA NOTA DE LA LINEA. Las dos viajan a la vez y por caminos
+   * distintos: esta a `orders.notes`, aquella a `order_items.notes`.
+   */
+  it('convive con la nota de una linea sin pisarla', () => {
+    const carrito = conUna();
+    const id = carrito.lineas[0]?.id as string;
+    const c = ponerNotaDeLaOrden(cambiarNota(carrito, id, 'sin azúcar'), 'para las 3pm');
+    expect(c.lineas[0]?.notas).toBe('sin azúcar');
+    expect(c.nota).toBe('para las 3pm');
+  });
+
+  /*
+   * LA REGRESION QUE ESTE CAMPO ESTUVO A UN PASO DE CAUSAR.
+   *
+   * `ponerCliente` armaba a mano el carrito sin nombre listando sus tres
+   * campos, asi que el dia que el carrito creciera —hoy— borrar el nombre
+   * habria borrado tambien la nota, en silencio y solo en ese camino. Se
+   * arreglo copiando y quitando en vez de listando.
+   */
+  it('sobrevive a poner y a borrar el nombre del cliente', () => {
+    const conNota = ponerNotaDeLaOrden(conUna(), 'para las 3pm');
+    expect(ponerCliente(conNota, 'Ana').nota).toBe('para las 3pm');
+    expect(ponerCliente(ponerCliente(conNota, 'Ana'), '').nota).toBe('para las 3pm');
+  });
+
+  it('sobrevive a agregar, quitar y cambiar el tipo', () => {
+    const nuevo = contador();
+    let c = ponerNotaDeLaOrden(agregar(carritoVacio(), cafe, nuevo), 'para las 3pm');
+    c = agregar(c, { ...cafe, productoId: CASADO, nombre: 'Casado' }, nuevo);
+    expect(c.nota).toBe('para las 3pm');
+    c = quitar(c, c.lineas[0]?.id as string);
+    expect(c.nota).toBe('para las 3pm');
+    expect(ponerTipo(c, 'pickup').nota).toBe('para las 3pm');
+  });
+
+  /** Vaciar la orden la vacia entera: la nota era de esa orden y no de la caja. */
+  it('se va con la orden cuando se vacia', () => {
+    const c = ponerNotaDeLaOrden(conUna(), 'para las 3pm');
+    expect(vaciarLaOrden(c)).not.toHaveProperty('nota');
   });
 });

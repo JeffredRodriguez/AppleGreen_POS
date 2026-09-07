@@ -101,6 +101,14 @@ export const COLUMNAS: Record<string, Record<string, TipoLocal>> = {
     cancelled_by: 'text',
     cancel_reason: 'text',
     /**
+     * LA NOTA DE TODA LA ORDEN, no la de una linea.
+     *
+     * `order_items.notes` es de la linea —"sin azucar" es de ese cafe— y sigue
+     * existiendo. Esta es la del pedido entero: "para las 3pm", "sin cebolla en
+     * nada". Sin ella eso terminaba metido en la nota de una linea cualquiera.
+     */
+    notes: 'text',
+    /**
      * LA CUENTA A LA QUE PERTENECE ESTA RONDA: el id de la PRIMERA orden.
      *
      * Nula en la primera, que ES la cuenta. Agregar algo a una cuenta abierta

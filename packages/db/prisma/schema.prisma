@@ -199,6 +199,18 @@ model Order {
   status       OrderStatus @default(pending)
   customerName String?     @map("customer_name")
 
+  /// LA NOTA DE TODA LA ORDEN: "para las 3pm", "sin cebolla en nada".
+  ///
+  /// `OrderItem.notes` es de la LINEA y sigue siendo lo correcto para "sin
+  /// azucar", que pertenece a ese cafe. Esta es la otra: lo que aplica al
+  /// pedido entero y antes terminaba escrito en la nota de una linea
+  /// cualquiera, donde la cocina lo leia como si fuera solo de ese plato.
+  ///
+  /// Sin largo maximo en la base a proposito: la pantalla corta en 200 y el
+  /// ticket la envuelve. Un `varchar(n)` aca convertiria un texto largo en una
+  /// venta RECHAZADA que se va al buzon, para proteger algo que no hace daño.
+  notes String?
+
   /// Colones enteros, los cuatro.
   subtotal      Int
   discountTotal Int @map("discount_total")

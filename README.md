@@ -227,7 +227,7 @@ una función y un `expect`.
 packages/core/src/
 ├─ money.ts             # totales, descuentos, vuelto, sugerencias de billete
 ├─ time.ts              # businessDayOf(), BUSINESS_TZ, corte de día
-├─ ids.ts               # uuidV7() y numeroVisible(): K1-042 (§5.17, §7)
+├─ ids.ts               # uuidV7() y numeroVisible(): "42" (§5.17, §7)
 ├─ roles.ts             # matriz de permisos
 ├─ transitions.ts       # la tabla de estados de una orden (§5.20)
 ├─ printing/
@@ -729,6 +729,28 @@ Descartar es perder una venta sin que nadie se entere. Reintentar para siempre e
 nunca vacía y una reconciliación que nunca cierra. El buzón es lo único que deja el problema
 visible y reparable.
 
+##### Y desde F6 tiene pantalla, con dos botones y ninguno más
+
+El motor estaba escrito desde F2 y no había por dónde mirarlo: la reconciliación decía
+«Rechazadas: 14» y ahí terminaba. Un número que no se puede abrir no es un diagnóstico. Y como
+una sola fila trabada deja el veredicto en «no cuadra» para siempre, el informe deja de
+leerse — el aviso que nunca se apaga deja de ser un aviso.
+
+En Ajustes, debajo de la reconciliación, cada elemento muestra **qué es** (una venta, un
+producto), **cuál es** y **lo que dijo el servidor, entero y sin traducir**: es un error de
+Postgres y es lo único que le sirve a quien tenga que arreglar la causa.
+
+- **Reintentar** no descarta nada. Cierra lo que ya está arriba, reenvía lo que guardó su
+  carga —los cuatro RPC son idempotentes por el id del cliente— y lo que siga trabado lo dice
+  con lo que contestó el servidor **esta vez**. Lo que no guardó su carga no ofrece el botón:
+  un control que no va a funcionar es peor que ninguno.
+- **Descartar** da una por perdida, de a una, **con el motivo escrito a mano**. Es la única
+  operación del sistema que da una venta por perdida, y el motivo es lo único que la separa de
+  un borrado; se exige en la pantalla, en el puente y en el main, porque los tres se pueden
+  saltar por separado. No se borra nada: la fila queda con su carga, con el rechazo original y
+  además con el motivo del descarte. Que el dueño pueda leer dentro de seis meses por qué
+  aquella venta no está es todo el punto.
+
 ### 5.12 Anulación, no borrado
 
 Una orden nunca se borra. Se pasa a `cancelled`, con `cancelled_by` y `cancel_reason`, y
@@ -1030,9 +1052,23 @@ lado del servidor. Por eso el `id` de la orden nace con el carrito.
 
 #### El consecutivo lo asigna el cliente, no el servidor
 
-`Order.number` es lo que el cajero le canta al cliente: `K1-042`. **Tiene que existir en el
-instante del cobro, con o sin internet.** Un número que llega cuando el servidor responde no
+`Order.number` es lo que el cajero le canta al cliente: **«orden 42»**. **Tiene que existir en
+el instante del cobro, con o sin internet.** Un número que llega cuando el servidor responde no
 sirve para llamar a alguien que está esperando en el mostrador.
+
+> **Era `K1-042` y se decía mal.** Ese formato estaba pensado para el papel: el prefijo hacía
+> único el número entre máquinas y los ceros alineaban la columna. Las dos cosas son ciertas y
+> ninguna importa en el mostrador, que es donde el número se **usa** — alguien lo grita por
+> encima del ruido y alguien más lo tiene que reconocer. «Ka uno cero cuarenta y dos» son seis
+> sílabas de las que cinco no distinguen nada. Desde F6 `numeroVisible` devuelve el
+> consecutivo pelado y la palabra «Orden» la pone quien lo dibuja: la pantalla en su fila, el
+> ticket centrado arriba.
+>
+> **Lo que cuesta, dicho claro:** con una segunda caja, `K1` y `K2` sacan cada una su «orden 1»
+> el mismo día. Hoy hay una sola máquina y el prefijo no distinguía nada; el día que haya dos,
+> `numeroVisible` es el único lugar que hay que tocar — y por eso sigue recibiendo el
+> `deviceId` que hoy no usa. Los tickets ya impresos guardan su número viejo dentro de
+> `ticket_document` y se reimprimen tal cual: ése fue su número.
 
 Por eso se asigna **local, dentro de la misma transacción** que crea la orden: se toma el
 último `seq` del dispositivo para ese `business_day` y se suma uno. SQLite serializa las
@@ -1664,13 +1700,21 @@ Notas:
 - `Order.business_day` es **columna materializada**, no calculada al vuelo. Los reportes
   agrupan por ella con un índice; recalcular la zona horaria por fila en cada consulta es
   lento y da lugar a que dos consultas discrepen.
-- **No existe una columna `number`.** El número visible (`K1-042`) se arma con `device_id` +
+- **No existe una columna `number`.** El número visible (`42`) se arma con `device_id` +
   `seq`, que sí se guardan, con índice único sobre `(device_id, business_day, seq)`. Guardar
   además la cadena ya formateada sería un tercer dato que puede desincronizarse de los otros
   dos; el ticket ya impreso queda congelado aparte, en `ticket_document` (§5.7).
   **El número lo asigna el cliente en local, no el servidor** (§5.17) — offline el cajero lo
   necesita en el acto. El prefijo de dispositivo existe desde el inicio aunque hoy haya una
   sola PC: cambiar el esquema de numeración después es migración de datos.
+- `Order.notes` es la nota de **toda** la orden: «para las 3pm», «sin cebolla en nada».
+  `OrderItem.notes` sigue siendo la de la **línea** —«sin azúcar» pertenece a ese café y se
+  imprime debajo de él— y son dos cosas distintas. Sin la primera, lo que aplicaba al pedido
+  entero terminaba metido en la nota de una línea cualquiera, donde la cocina lo lee como si
+  fuera sólo de ese plato. Va nulable y sin largo máximo en la base: la pantalla corta en 200 y
+  el ticket la envuelve, y un `varchar(n)` acá convertiría un texto largo en una **venta
+  rechazada** que se va al buzón, para proteger algo que no hace daño. En el papel va arriba de
+  los productos, porque es lo que aplica a todos.
 - `Order.ticket_document` guarda el ticket serializado (§5.7).
 - Soft delete (`deleted_at`) en catálogo, para que los borrados se propaguen al cliente. Un
   `DELETE` duro nunca llega a una réplica que estaba desconectada.

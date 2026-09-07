@@ -6,8 +6,11 @@ import {
   apagarSync,
   baseLocal,
   cerrarReplica,
+  descartarDelBuzonPorId,
   encenderSync,
-  reconciliarElDia
+  reconciliarElDia,
+  reintentarElBuzon,
+  verElBuzon
 } from '../sync/replica.js';
 import { abrirElPuenteDeDatos, cerrarElPuenteDeDatos } from '../datos/puente.js';
 import { abrirElPuenteDeImpresion } from '../printing/puente.js';
@@ -127,6 +130,26 @@ ipcMain.handle('reloj:estado', () => estadoDelReloj());
  * entero; el texto que ve la persona lo arma la pantalla.
  */
 ipcMain.handle('sync:reconciliar', () => reconciliarElDia());
+
+/* ----------------------------------------------------------------------------
+   EL BUZON (README 5.11). Tres verbos: mirar, reintentar y descartar.
+
+   Vive aca por lo mismo que la reconciliacion: habla con el servidor con el
+   token de la sesion, y ese token no cruza el puente. Lo que el renderer manda
+   es un id y un texto; todo lo demas lo pone este lado.
+
+   Descartar NO tiene atajo: recibe el motivo y lo exige. Es la unica operacion
+   del sistema que da por perdida una venta, y sin el motivo escrito seria un
+   borrado con otro nombre.
+   ---------------------------------------------------------------------------- */
+ipcMain.handle('buzon:ver', () => verElBuzon());
+ipcMain.handle('buzon:reintentar', () => reintentarElBuzon());
+ipcMain.handle('buzon:descartar', (_evento, id: unknown, porque: unknown) => {
+  if (typeof id !== 'string' || typeof porque !== 'string') {
+    return { ok: false, motivo: 'sin-motivo' };
+  }
+  return descartarDelBuzonPorId(id, porque);
+});
 
 ipcMain.handle('auth:salir', async () => {
   // Primero la sesion y despues la replica: el orden importa poco, pero dejar

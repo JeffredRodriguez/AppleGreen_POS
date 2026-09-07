@@ -73,18 +73,35 @@ export function uuidV7(ahora: number = Date.now(), azar: FuenteDeAzar = azarDelS
 }
 
 /**
- * EL NUMERO VISIBLE DE UNA ORDEN. `K1` + 42 -> `K1-042`.
+ * EL NUMERO VISIBLE DE UNA ORDEN. `K1` + 42 -> `42`.
  *
  * No hay columna `number` (README 7): el numero es `device_id` + `seq`, y esta
  * es la unica forma de armarlo. Lo lee en voz alta quien atiende y lo lleva
  * impreso el ticket, asi que las dos mitades del sistema tienen que producir
  * exactamente el mismo texto.
  *
- * Tres digitos con ceros adelante para que los numeros del dia se ordenen y se
- * lean parejos en el papel. Pasado el 999 sigue creciendo en vez de truncar:
- * mil ordenes en un dia es imposible en este negocio, y truncar produciria dos
- * ordenes con el mismo numero, que es peor que un numero largo.
+ * ──────────────────────────────────────────────────────────────────────────
+ * ANTES ERA `K1-042`, Y SE DECIA MAL.
+ *
+ * Ese formato estaba pensado para el papel: el prefijo hacia unico el numero
+ * entre maquinas, y los ceros alineaban la columna. Las dos cosas son ciertas
+ * y ninguna importa en el mostrador, que es donde el numero se USA — alguien
+ * lo grita por encima del ruido y alguien mas lo tiene que reconocer. "Ka uno
+ * cero cuarenta y dos" son seis silabas de las que cinco no distinguen nada:
+ * el prefijo es igual en todas las ordenes de esta maquina y los ceros no se
+ * pronuncian. "Cuarenta y dos" es el numero.
+ *
+ * `seq` ya se reinicia cada DIA DE NEGOCIO —lo asigna `siguienteSeq` filtrando
+ * por `device_id` y `business_day`—, asi que la cuenta empieza en 1 cada
+ * mañana y no llega a numeros largos.
+ *
+ * LO QUE ESTO CUESTA, dicho claro: con una segunda caja, `K1` y `K2` sacan
+ * cada una su "orden 1" el mismo dia y los dos papeles dicen lo mismo. Hoy hay
+ * una sola maquina y el prefijo no distinguia nada; el dia que haya dos, esta
+ * funcion es el unico lugar que hay que tocar —y por eso sigue recibiendo el
+ * `deviceId` que hoy no usa.
+ * ──────────────────────────────────────────────────────────────────────────
  */
-export function numeroVisible(deviceId: string, seq: number): string {
-  return `${deviceId}-${String(seq).padStart(3, '0')}`;
+export function numeroVisible(_deviceId: string, seq: number): string {
+  return String(seq);
 }

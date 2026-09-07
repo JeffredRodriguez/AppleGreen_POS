@@ -13,7 +13,7 @@ import type { TicketDocument } from './TicketDocument.js';
  */
 
 const ticket: TicketDocument = {
-  number: 'K1-042',
+  number: '42',
   issuedAt: '2026-09-02T18:30:00.000Z',
   businessDay: '2026-09-02',
   employeeName: 'Jafet',
@@ -99,7 +99,65 @@ describe('el ticket entero', () => {
   const papel = renglonesDelTicket(ticket).join('\n');
 
   it('el numero va arriba, que es lo que se lee en voz alta', () => {
-    expect(centrar('K1-042', 48)).toBe(renglonesDelTicket(ticket)[3]);
+    expect(centrar('ORDEN 42', 48)).toBe(renglonesDelTicket(ticket)[3]);
+  });
+
+  /*
+   * LA PALABRA LA PONE EL PAPEL, no `numeroVisible`. Un "42" centrado y solo
+   * arriba del ticket se lee como un precio; y si la palabra viviera dentro
+   * del numero, la pantalla diria "Orden Orden 42".
+   */
+  it('el numero no va solo en el papel', () => {
+    expect(renglonesDelTicket(ticket)[3]?.trim()).toBe('ORDEN 42');
+  });
+
+  /*
+   * Los tickets de antes de este cambio tienen "K1-042" guardado adentro de su
+   * ticket_document y se reimprimen tal cual: ese fue su numero.
+   */
+  it('reimprime un numero viejo tal como quedo guardado', () => {
+    const viejo = renglonesDelTicket({ ...ticket, number: 'K1-042' });
+    expect(viejo[3]?.trim()).toBe('ORDEN K1-042');
+  });
+
+  /* ==========================================================================
+     LA NOTA DE TODA LA ORDEN.
+
+     Va ARRIBA de los productos porque es lo que aplica a todos: puesta al pie
+     se leeria despues de haber armado el pedido, que es tarde. Y no es la nota
+     de una linea —esa sigue sangrada debajo de su producto— aunque las dos se
+     llamen "nota".
+     ========================================================================== */
+
+  it('la nota de la orden va arriba de los productos', () => {
+    const con = renglonesDelTicket({ ...ticket, notes: 'sin cebolla en nada' });
+    const nota = con.findIndex((r) => r.includes('NOTA: sin cebolla en nada'));
+    const primerProducto = con.findIndex((r) => r.includes('Café con leche'));
+    expect(nota).toBeGreaterThan(-1);
+    expect(nota).toBeLessThan(primerProducto);
+  });
+
+  it('sin nota no imprime el renglon', () => {
+    expect(renglonesDelTicket(ticket).join(' ')).not.toContain('NOTA:');
+  });
+
+  it('una nota en blanco no es una nota', () => {
+    expect(renglonesDelTicket({ ...ticket, notes: '   ' }).join(' ')).not.toContain('NOTA:');
+  });
+
+  /*
+   * NINGUN RENGLON SE PASA DEL ROLLO. La sangria de la continuacion son seis
+   * caracteres, y sumarselos a un renglon ya lleno lo cortaria la termica sin
+   * avisar. Se prueba con un texto que obliga a envolver tres veces.
+   */
+  it('una nota larga se envuelve sin pasarse del ancho', () => {
+    const larga =
+      'sin cebolla en nada y la carne bien cocida por favor, ' +
+      'y las papas aparte en otro plato, gracias';
+    const con = renglonesDelTicket({ ...ticket, notes: larga });
+    for (const renglon of con) expect(renglon.length).toBeLessThanOrEqual(48);
+    // Y no se perdio ni una palabra por el camino.
+    expect(con.join(' ').replace(/\s+/g, ' ')).toContain('las papas aparte en otro plato');
   });
 
   it('lleva lo que se vendio, con sus variantes sangradas', () => {

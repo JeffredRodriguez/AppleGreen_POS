@@ -32,7 +32,13 @@ import { app } from 'electron';
 import { PowerSyncDatabase } from '@powersync/node';
 import { AppSchema } from '@agk/db';
 import { ConectorDeSync } from './conector.js';
-import { guardarEnBuzon } from './buzon.js';
+import {
+  descartarDelBuzon,
+  guardarEnBuzon,
+  loQueEstaEnElBuzon,
+  vaciarLoQueSePueda
+} from './buzon.js';
+import type { ElementoDelBuzon, ResultadoDelReenvio } from './buzon.js';
 import { reconciliar } from './reconciliacion.js';
 import type { Reconciliacion } from './reconciliacion.js';
 import { respaldar } from './respaldo.js';
@@ -261,6 +267,102 @@ export async function reconciliarElDia(
     // podido preguntar se leeria como "el servidor no tiene ninguna orden del
     // dia", que es la peor conclusion posible. Aca se convierte en un motivo.
     console.error('[reconciliacion] no se pudo comparar', causa);
+    return { ok: false, motivo: 'no-se-pudo' };
+  }
+}
+
+/* ==========================================================================
+   EL BUZON, DEL LADO DEL MAIN.
+
+   `buzon.ts` ya sabe leer, reenviar y descartar; lo unico que falta es lo que
+   falta siempre en este archivo: la sesion y la configuracion. Van aca por la
+   misma razon que la reconciliacion — el renderer no tiene token ni URL, y
+   darselos seria darle la llave al unico proceso que carga codigo de la red.
+
+   Los tres devuelven la misma union que `reconciliarElDia`: `ok: false` con un
+   motivo, nunca una lista vacia que se lea como "el buzon esta limpio". Un
+   buzon que parece vacio porque venció la sesion es exactamente la mentira que
+   esta pantalla existe para no contar.
+   ========================================================================== */
+
+type SinPoder = { ok: false; motivo: 'sin-sesion' | 'sin-configuracion' | 'no-se-pudo' };
+
+/** La configuracion y el token, o el motivo por el que no hay. */
+async function conQueHablar(): Promise<
+  { ok: true; destino: { supabaseUrl: string; anonKey: string }; token: string } | SinPoder
+> {
+  const entorno = leerEntorno();
+  if (entorno === null) return { ok: false, motivo: 'sin-configuracion' };
+
+  const sesion = await sesionUtilizable(entorno.supabaseUrl, entorno.anonKey);
+  if (sesion === null) return { ok: false, motivo: 'sin-sesion' };
+
+  return {
+    ok: true,
+    destino: { supabaseUrl: entorno.supabaseUrl, anonKey: entorno.anonKey },
+    token: sesion.accessToken
+  };
+}
+
+export type ResultadoDelBuzon =
+  | { ok: true; elementos: ElementoDelBuzon[] }
+  | SinPoder;
+
+/** Lo que sigue rechazado y sin resolver (README 5.11). */
+export async function verElBuzon(): Promise<ResultadoDelBuzon> {
+  const con = await conQueHablar();
+  if (!con.ok) return con;
+
+  try {
+    return { ok: true, elementos: await loQueEstaEnElBuzon(con.destino, con.token) };
+  } catch (causa) {
+    console.error('[buzon] no se pudo leer', causa);
+    return { ok: false, motivo: 'no-se-pudo' };
+  }
+}
+
+export type ResultadoDeVaciar = { ok: true; resumen: ResultadoDelReenvio } | SinPoder;
+
+/**
+ * Reintenta lo que se pueda reintentar.
+ *
+ * Lo que ya esta arriba se cierra; lo que guardo su carga se reenvia por su
+ * RPC —los cuatro son idempotentes por el id del cliente—; lo que no tiene
+ * carga vuelve como trabado, con su motivo. Nada se descarta aca adentro.
+ */
+export async function reintentarElBuzon(): Promise<ResultadoDeVaciar> {
+  const con = await conQueHablar();
+  if (!con.ok) return con;
+
+  try {
+    return { ok: true, resumen: await vaciarLoQueSePueda(con.destino, con.token) };
+  } catch (causa) {
+    console.error('[buzon] no se pudo reintentar', causa);
+    return { ok: false, motivo: 'no-se-pudo' };
+  }
+}
+
+/**
+ * DESCARTAR A MANO, con el motivo escrito.
+ *
+ * El motivo es OBLIGATORIO y se comprueba aca, no solo en la pantalla: sin el,
+ * esto es "borrar" con un nombre mas largo. README 5.11 admite descartar con
+ * ruido —una persona, a proposito, dejando dicho por que— y nada mas.
+ */
+export async function descartarDelBuzonPorId(
+  id: string,
+  porque: string
+): Promise<{ ok: true } | SinPoder | { ok: false; motivo: 'sin-motivo' }> {
+  if (porque.trim() === '') return { ok: false, motivo: 'sin-motivo' };
+
+  const con = await conQueHablar();
+  if (!con.ok) return con;
+
+  try {
+    const listo = await descartarDelBuzon(con.destino, con.token, id, porque.trim());
+    return listo ? { ok: true } : { ok: false, motivo: 'no-se-pudo' };
+  } catch (causa) {
+    console.error('[buzon] no se pudo descartar', causa);
     return { ok: false, motivo: 'no-se-pudo' };
   }
 }

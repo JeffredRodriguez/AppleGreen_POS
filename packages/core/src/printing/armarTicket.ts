@@ -75,6 +75,11 @@ export function armarTicket(orden: CreateOrderPayload, datos: DatosDelTicket): T
     businessDay: orden.businessDay,
     employeeName: datos.empleado,
     ...(orden.customerName === undefined ? {} : { customerName: orden.customerName }),
+    // Una nota en blanco no es una nota: se cae acá y no llega al papel, igual
+    // que las notas de linea dos bloques mas arriba.
+    ...(orden.notes === undefined || orden.notes.trim() === ''
+      ? {}
+      : { notes: orden.notes.trim() }),
     orderType: enPalabras(orden.orderType),
 
     businessName: datos.negocio,

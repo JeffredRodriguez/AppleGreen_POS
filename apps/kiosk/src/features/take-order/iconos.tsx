@@ -86,3 +86,18 @@ export const IconoMas = () => (
     <path d="M12 5v14M5 12h14" />
   </svg>
 );
+
+/**
+ * LA NOTA DE TODA LA ORDEN.
+ *
+ * Una hoja con renglones, que es lo que se le cuelga a un pedido para decir
+ * algo que los productos no dicen. Se distingue de la etiqueta del descuento
+ * —el otro atajo de la misma fila— por la silueta: rectangulo con renglones
+ * contra rombo con agujero, dos formas que no se confunden ni a 13px.
+ */
+export const IconoNota = () => (
+  <svg {...base}>
+    <path d="M5.5 3.5h13a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z" />
+    <path d="M8 8h8M8 12h8M8 16h5" />
+  </svg>
+);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Boton, Cifra, Estado, Panel } from '@agk/ui-glass';
 import { can, formatearColones } from '@agk/core';
+import { Buzon } from './Buzon.js';
 import { Empleados } from './Empleados.js';
 import {
   alCambiarLaActualizacion,
@@ -231,6 +232,14 @@ export function Ajustes({ rol }: AjustesProps) {
           </Estado>
         )}
       </section>
+
+      {/* EL BUZON, PEGADO A LA RECONCILIACION Y NO AL FINAL.
+
+          La fila «Rechazadas» de la tabla de arriba es el único sitio del
+          sistema que dice que esto existe, y hasta ahora terminaba en un
+          número. Acá abajo está lo que ese número quiere decir, y los dos
+          botones que lo bajan a cero. */}
+      <Buzon />
 
       <Impresora />
 

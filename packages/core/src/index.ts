@@ -122,6 +122,7 @@ export type {
 
 export {
   agruparLasCuentas,
+  comoSeLlamaLaCuenta,
   filaDeRondaSchema,
   rondaDeLaCuentaSchema
 } from './schemas/cuentas.js';

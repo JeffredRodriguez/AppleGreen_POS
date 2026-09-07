@@ -56,6 +56,14 @@ export interface TicketDocument {
   employeeName: string;
   customerName?: string;
   orderType: string;
+  /**
+   * LA NOTA DE TODA LA ORDEN, no la de una linea (esa va en `TicketLine`).
+   *
+   * Va arriba, con la cabecera y antes de los productos, porque eso es lo que
+   * significa: aplica a todo lo que viene abajo. Puesta al final se leeria
+   * despues de haber armado el pedido, que es tarde.
+   */
+  notes?: string;
 
   businessName: string;
   businessLocation?: string;

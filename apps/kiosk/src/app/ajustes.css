@@ -105,6 +105,110 @@
 }
 
 /* ============================================================================
+   EL BUZÓN.
+
+   Misma forma que la reconciliación —título con su acción a la derecha, barra
+   de estado, lista— porque son la misma pregunta hecha dos veces: qué falta y
+   por qué. Que se vean igual es lo que deja leer las dos de un vistazo.
+   ============================================================================ */
+
+.buzon {
+  display: grid;
+  gap: 14px;
+}
+.buzon-titulo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.buzon-titulo h2,
+.buzon > h2 {
+  font-family: var(--fuente-titulo);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+}
+
+.buzon-vacio {
+  font-size: 14px;
+  color: var(--txt-tenue);
+}
+
+.buzon-lista {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+}
+
+.buzon-elemento {
+  display: grid;
+  gap: 6px;
+}
+
+/* Qué es y cuál es, en una línea: el tipo decide si esto es urgente, el id
+   decide dónde ir a buscarlo. */
+.buzon-que {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.buzon-tipo {
+  font-size: 14px;
+  color: var(--txt-fuerte);
+}
+.buzon-id {
+  font-size: 12px;
+  color: var(--txt-tenue);
+  font-variant-numeric: tabular-nums;
+  /* El <body> tiene user-select en none. Acá hace falta poder copiar el id
+     para ir a buscar la orden, igual que en la reconciliación. */
+  user-select: text;
+  -webkit-user-select: text;
+  word-break: break-all;
+}
+
+/* LO QUE DIJO EL SERVIDOR, entero. Es un error de Postgres y se lee como tal;
+   se deja seleccionable porque quien pueda arreglarlo lo va a querer pegar en
+   otro lado. */
+.buzon-motivo {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--txt);
+  user-select: text;
+  -webkit-user-select: text;
+  overflow-wrap: anywhere;
+}
+
+.buzon-acciones {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.buzon-con-carga,
+.buzon-sin-carga {
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
+/* La que no se puede reenviar se dice con el color de aviso: es la única
+   diferencia que cambia qué tiene que hacer la persona. */
+.buzon-sin-carga {
+  color: var(--avi);
+}
+
+.buzon-descartando {
+  font-size: 13px;
+  color: var(--txt-tenue);
+  user-select: text;
+  -webkit-user-select: text;
+  overflow-wrap: anywhere;
+}
+
+/* ============================================================================
    LA IMPRESORA.
 
    Se elige acá y nunca se hardcodea (README 5.7). El `EscPosPrinter` se suma a

@@ -16,6 +16,7 @@ import type { TipoShell } from '../src/app/shells';
 import type { ViewId } from '../src/app/navigation';
 import type { Sesion } from '../src/app/sesion';
 import { Comparacion } from '../src/app/Ajustes';
+import { PanelDelBuzon } from '../src/app/Buzon';
 import { GestionDeEmpleados } from '../src/app/Empleados';
 import {
   EditorDeCategoria,
@@ -60,6 +61,44 @@ const SESION_DE_MUESTRA: Sesion = { nombre: 'María Fernanda Rojas', rol: 'owner
  * que cuadra son seis renglones iguales y no tiene nada que se pueda romper.
  * Con este se ve la fila marcada, las listas de ids y el aviso del cierre.
  */
+/**
+ * TRES RECHAZOS, Y LOS TRES SE ARREGLAN DISTINTO.
+ *
+ * El primero guardó su carga y se puede reenviar de un toque. El segundo es de
+ * los viejos —anteriores a que el conector empezara a guardarla— y no se puede
+ * reenviar de ninguna manera: o se rehace a mano o se descarta con el motivo
+ * escrito. El tercero es de catálogo, que es el caso que se olvida cuando uno
+ * piensa el buzón como «las ventas que no subieron».
+ *
+ * Los motivos son mensajes de Postgres de verdad, con su forma real: se dejan
+ * enteros y sin traducir porque son lo único que le sirve a quien tenga que
+ * arreglar la causa.
+ */
+const BUZON_DE_MUESTRA = [
+  {
+    id: 'aaaaaaaa-0000-7000-8000-000000000001',
+    kind: 'rechazo:orders:PUT',
+    targetId: '01a06ad5-c9b9-721c-8e33-c196e82430ae',
+    motivo:
+      'el servidor la rechazo con 400: {"code":"23514","message":"los pagos (5000) no suman el total (5950)"}',
+    rpc: { funcion: 'create_order', payload: {} }
+  },
+  {
+    id: 'aaaaaaaa-0000-7000-8000-000000000002',
+    kind: 'rechazo:orders:PUT',
+    targetId: '01a06ac0-efd3-73ff-9ffb-4a5c45b3c8d9',
+    motivo:
+      'el servidor la rechazo con 403: {"code":"42501","message":"la orden dice ser de otro empleado"}'
+  },
+  {
+    id: 'aaaaaaaa-0000-7000-8000-000000000003',
+    kind: 'rechazo:products:PATCH',
+    targetId: '01a06aaa-90a7-758f-ba4b-f8acd98e0642',
+    motivo: 'el servidor la rechazo con 409: duplicate key value violates unique constraint',
+    rpc: { funcion: 'upsert_product', payload: {} }
+  }
+];
+
 const INFORME_DE_MUESTRA = {
   dia: '2026-09-01',
   veredicto: 'no-cuadra' as const,
@@ -382,7 +421,7 @@ const RONDAS_DE_MUESTRA = [
   {
     id: '01930000-cccc-7000-8000-000000000001',
     cuentaId: '01930000-cccc-7000-8000-000000000001',
-    numero: 'K1-038',
+    numero: '38',
     tipo: 'dine_in' as const,
     cliente: 'Don Beto',
     total: 8400,
@@ -393,7 +432,7 @@ const RONDAS_DE_MUESTRA = [
   {
     id: '01930000-cccc-7000-8000-000000000003',
     cuentaId: '01930000-cccc-7000-8000-000000000001',
-    numero: 'K1-044',
+    numero: '44',
     tipo: 'dine_in' as const,
     cliente: 'Don Beto',
     total: 2600,
@@ -404,7 +443,7 @@ const RONDAS_DE_MUESTRA = [
   {
     id: '01930000-cccc-7000-8000-000000000002',
     cuentaId: '01930000-cccc-7000-8000-000000000002',
-    numero: 'K1-041',
+    numero: '41',
     tipo: 'pickup' as const,
     cliente: null,
     total: 3200,
@@ -419,7 +458,7 @@ const CUENTAS_DE_MUESTRA = agruparLasCuentas(RONDAS_DE_MUESTRA);
 const ORDENES_DE_MUESTRA = [
   {
     id: 'ffffffff-0000-7000-8000-000000000001',
-    numero: 'K1-004',
+    numero: '4',
     tipo: 'dine_in' as const,
     estado: 'pending' as const,
     cliente: null,
@@ -429,7 +468,7 @@ const ORDENES_DE_MUESTRA = [
   },
   {
     id: 'ffffffff-0000-7000-8000-000000000002',
-    numero: 'K1-003',
+    numero: '3',
     tipo: 'pickup' as const,
     estado: 'pending' as const,
     cliente: 'Doña Marta, la del abarrote de la esquina',
@@ -439,7 +478,7 @@ const ORDENES_DE_MUESTRA = [
   },
   {
     id: 'ffffffff-0000-7000-8000-000000000003',
-    numero: 'K1-002',
+    numero: '2',
     tipo: 'dine_in' as const,
     estado: 'preparing' as const,
     cliente: null,
@@ -449,7 +488,7 @@ const ORDENES_DE_MUESTRA = [
   },
   {
     id: 'ffffffff-0000-7000-8000-000000000004',
-    numero: 'K1-001',
+    numero: '1',
     tipo: 'delivery' as const,
     estado: 'ready' as const,
     cliente: 'Jafet',
@@ -459,7 +498,7 @@ const ORDENES_DE_MUESTRA = [
   },
   {
     id: 'ffffffff-0000-7000-8000-000000000005',
-    numero: 'K1-000',
+    numero: '5',
     tipo: 'dine_in' as const,
     estado: 'cancelled' as const,
     cliente: null,
@@ -621,11 +660,53 @@ export function Banco() {
           {/* En Ajustes se mira la reconciliacion de verdad; en las demas, la
               vista de relleno que prueba que no se dibuja cromo. */}
           {vista === 'settings' ? (
-            /* Ajustes de verdad necesita el proceso principal; lo que si se
-               puede mirar acá es la seccion de Empleados, que es la unica
-               celda de la matriz que separa a los dos roles (README 5.8). */
+            /* AJUSTES ENTERO, con datos de mentira.
+
+               Lo de verdad necesita el proceso principal —la reconciliación
+               compara contra el servidor y el buzón habla con él— así que acá
+               van los tres paneles con muestras: es la única forma de mirarlos
+               en los dos shells y en las cuatro variantes de tema, que es lo
+               que `check-diseno` deja explícitamente "a ojo".
+
+               ESTO ESTABA MAS ABAJO Y NUNCA SE DIBUJO. Había un segundo
+               `vista === 'settings'` en la misma cadena de ternarios, después
+               de éste, con la reconciliación adentro: inalcanzable, porque el
+               primero siempre gana. O sea que el panel que existe para poder
+               mirarlo acá llevaba desde F2 sin poder mirarse. Ahora hay uno
+               solo. */
             <div className="ajustes">
               <h1>Ajustes</h1>
+
+              <section className="reconciliacion">
+                <div className="reconciliacion-titulo">
+                  <h2>Reconciliación — {INFORME_DE_MUESTRA.dia}</h2>
+                  <Boton variante="fantasma" onClick={() => undefined}>
+                    Comparar de nuevo
+                  </Boton>
+                </div>
+                <Comparacion informe={INFORME_DE_MUESTRA} />
+              </section>
+
+              {/* EL BUZON, CON SUS TRES CASOS A LA VEZ.
+
+                  Uno con carga —se puede reenviar—, uno sin ella —hay que
+                  rehacerlo a mano— y uno de catálogo, que es el caso que se
+                  olvida al pensar sólo en ventas. En la app de verdad estos
+                  tres estados hay que provocarlos rompiendo algo a propósito. */}
+              <PanelDelBuzon
+                elementos={BUZON_DE_MUESTRA}
+                alReintentar={() => undefined}
+                alDescartar={() => undefined}
+              />
+
+              {/* Y VACIO, que es como tiene que verse casi siempre y por eso
+                  es el estado que nadie prueba. */}
+              <PanelDelBuzon
+                elementos={[]}
+                alReintentar={() => undefined}
+                alDescartar={() => undefined}
+              />
+
               <GestionDeEmpleados
                 empleados={EMPLEADOS_DE_MUESTRA}
                 alCrear={(_n, _r, _p, listo) => listo()}
@@ -645,11 +726,11 @@ export function Banco() {
                  contesta que si, y eso es lo unico que hace falta para poder
                  mirar la pantalla de despues de cobrar por su camino real, en
                  vez de dibujarla suelta con datos inventados. */
-              alCobrar={() => Promise.resolve({ ok: true, numero: 'K1-042' })}
+              alCobrar={() => Promise.resolve({ ok: true, numero: '42' })}
               /* Y TAMBIEN ABRE CUENTAS. Sin esto el boton no se dibuja —es
                  opcional a proposito— y el banco no mostraria la mitad de las
                  salidas que tiene una orden. */
-              alAbrirCuenta={() => Promise.resolve({ ok: true, numero: 'K1-043' })}
+              alAbrirCuenta={() => Promise.resolve({ ok: true, numero: '43' })}
               /* Y SUMA RONDAS A UNA CUENTA. El modo entero —la barra de
                  arriba, el pie sin metodos de pago— solo existe con esto
                  puesto, asi que sin cablearlo el banco no lo mostraria nunca.
@@ -660,7 +741,7 @@ export function Banco() {
                     cuentaDestino: cuentaDelBanco,
                     alSumarALaCuenta: () => {
                       setCuentaDelBanco(null);
-                      return Promise.resolve({ ok: true, numero: 'K1-045' });
+                      return Promise.resolve({ ok: true, numero: '45' });
                     }
                   })}
               alSoltarLaCuenta={() => setCuentaDelBanco(null)}
@@ -809,19 +890,6 @@ export function Banco() {
               alCrearCategoria={() => setEditando('categoria')}
               alVerPromociones={() => setEditando('promociones')}
             />
-          ) : vista === 'settings' ? (
-            <div className="ajustes">
-              <h1>Ajustes</h1>
-              <section className="reconciliacion">
-                <div className="reconciliacion-titulo">
-                  <h2>Reconciliación — {INFORME_DE_MUESTRA.dia}</h2>
-                  <Boton variante="fantasma" onClick={() => undefined}>
-                    Comparar de nuevo
-                  </Boton>
-                </div>
-                <Comparacion informe={INFORME_DE_MUESTRA} />
-              </section>
-            </div>
           ) : (
             <VistaEjemplo />
           )}

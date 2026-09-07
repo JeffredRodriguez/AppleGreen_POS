@@ -11,7 +11,7 @@ import {
 import type { CuentaAbierta, NuevaOrden } from '@agk/core';
 import { escribir, useConsulta } from '../../shared/datos/index.js';
 import { Mostrador } from './Mostrador.js';
-import { clienteDeLaOrden, notaDeLaLinea, ponerCliente } from './carrito.js';
+import { clienteDeLaOrden, notaDeLaLinea, notaDeLaOrden, ponerCliente } from './carrito.js';
 import type { Carrito, PagoDelCobro } from './carrito.js';
 import type { ResultadoDelCobro } from '../../shared/ui/index.js';
 import './tomarOrden.css';
@@ -174,10 +174,13 @@ async function mandarLaOrden(
 ): Promise<ResultadoDelCobro> {
   // El nombre se recorta acá y no al teclearlo: ver `ponerCliente`.
   const cliente = clienteDeLaOrden(carrito);
+  // Y la nota de toda la orden, por lo mismo y en el mismo momento.
+  const nota = notaDeLaOrden(carrito);
   const orden: NuevaOrden = {
     id: ordenId,
     orderType: carrito.tipo,
     ...(cliente === undefined ? {} : { customerName: cliente }),
+    ...(nota === undefined ? {} : { notes: nota }),
     ...(abierta ? { abierta: true } : {}),
     ...(tabId === undefined ? {} : { tabId }),
     items: carrito.lineas.map((l) => {

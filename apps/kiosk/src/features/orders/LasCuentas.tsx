@@ -116,7 +116,7 @@ export function LasCuentas({ cuentas, alCobrar, alAnular, alAgregar }: LasCuenta
                       mesa. */}
                   <span className="cuenta-cliente">{cuenta.cliente ?? 'Sin nombre'}</span>
                   <span className="cuenta-numero">
-                    {cuenta.numero}
+                    Orden {cuenta.numero}
                     {cuenta.rondas.length > 1
                       ? ` · ${String(cuenta.rondas.length)} rondas`
                       : ''}
@@ -153,7 +153,7 @@ export function LasCuentas({ cuentas, alCobrar, alAnular, alAgregar }: LasCuenta
               <ul className="cuenta-rondas">
                 {cuenta.rondas.map((ronda) => (
                   <li className="cuenta-ronda" key={ronda.id}>
-                    <span className="cuenta-ronda-numero">{ronda.numero}</span>
+                    <span className="cuenta-ronda-numero">Orden {ronda.numero}</span>
                     <Cifra tamano="tenue">{formatearColones(ronda.falta)}</Cifra>
 
                     {/* LA UNICA FORMA DE SACAR ALGO DE UNA CUENTA.

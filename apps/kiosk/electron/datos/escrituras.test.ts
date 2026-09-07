@@ -379,7 +379,7 @@ describe('crear una orden', () => {
 
     const r = await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
 
-    expect(r).toMatchObject({ ok: true, id: ORDEN, numero: 'K1-001' });
+    expect(r).toMatchObject({ ok: true, id: ORDEN, numero: '1' });
     expect(inserts(hecho)).toEqual(['orders', 'order_items', 'order_payments']);
   });
 
@@ -438,7 +438,7 @@ describe('crear una orden', () => {
 
     // EL MISMO NUMERO, no uno nuevo: quien reintenta tiene que poder repetir en
     // voz alta el numero que ya dijo. Sale del `seq` que la orden YA tiene.
-    expect(r).toEqual({ ok: true, id: ORDEN, numero: 'K1-007' });
+    expect(r).toEqual({ ok: true, id: ORDEN, numero: '7' });
     expect(inserts(hecho)).toEqual([]);
   });
 
@@ -461,7 +461,7 @@ describe('crear una orden', () => {
     const { db, hecho } = baseFalsa();
     const r = await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
 
-    expect(r).toMatchObject({ ok: true, id: ORDEN, numero: 'K1-001' });
+    expect(r).toMatchObject({ ok: true, id: ORDEN, numero: '1' });
     const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
     expect(cabecera?.params[13]).toBeNull();
   });
@@ -509,7 +509,7 @@ describe('los invariantes de la orden', () => {
       CONTEXTO
     );
 
-    expect(r).toMatchObject({ ok: true, id: ORDEN, numero: 'K1-001' });
+    expect(r).toMatchObject({ ok: true, id: ORDEN, numero: '1' });
     expect(hecho.filter((h) => h.sql.startsWith('INSERT INTO order_payments'))).toHaveLength(2);
   });
 
@@ -538,7 +538,7 @@ describe('los invariantes de la orden', () => {
       CONTEXTO
     );
 
-    expect(r).toMatchObject({ ok: true, id: ORDEN, numero: 'K1-001' });
+    expect(r).toMatchObject({ ok: true, id: ORDEN, numero: '1' });
     const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
     expect(cabecera?.params[7]).toBe(3000);
     expect(cabecera?.params[8]).toBe(500);
@@ -596,6 +596,77 @@ describe('los invariantes de la orden', () => {
   });
 });
 
+/* ==========================================================================
+   LA NOTA DE TODA LA ORDEN.
+
+   Distinta de la nota de una linea, que va en `order_items`. Esta va en
+   `orders.notes` y ademas ADENTRO del ticket, porque el ticket es lo que la
+   cocina lee — una nota que se guarda y no se imprime no le sirve a nadie.
+   ========================================================================== */
+
+describe('la nota de toda la orden', () => {
+  /** El indice de `notes` en el INSERT de orders: es la ultima columna. */
+  const LA_NOTA = 18;
+
+  it('se guarda en su columna y va en el ticket', async () => {
+    const { db, hecho } = baseFalsa();
+    await aplicar(
+      db,
+      { nombre: 'crearOrden', orden: { ...ordenSimple, notes: 'sin cebolla en nada' } },
+      undefined,
+      CONTEXTO
+    );
+
+    const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
+    expect(cabecera?.params[LA_NOTA]).toBe('sin cebolla en nada');
+
+    const ticket = JSON.parse(cabecera?.params[16] as string) as Record<string, unknown>;
+    expect(ticket['notes']).toBe('sin cebolla en nada');
+  });
+
+  /** Sin nota la columna queda NULA, no en cadena vacia: son cosas distintas. */
+  it('sin nota la columna queda nula', async () => {
+    const { db, hecho } = baseFalsa();
+    await aplicar(db, { nombre: 'crearOrden', orden: ordenSimple }, undefined, CONTEXTO);
+
+    const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
+    expect(cabecera?.params[LA_NOTA]).toBe(null);
+    const ticket = JSON.parse(cabecera?.params[16] as string) as Record<string, unknown>;
+    expect(ticket).not.toHaveProperty('notes');
+  });
+
+  /**
+   * Una nota de puros espacios es no tener nota. Guardarla igual obligaria a
+   * todas las consultas a acordarse de los dos casos.
+   */
+  it('una nota en blanco no se guarda', async () => {
+    const { db, hecho } = baseFalsa();
+    await aplicar(
+      db,
+      { nombre: 'crearOrden', orden: { ...ordenSimple, notes: '   ' } },
+      undefined,
+      CONTEXTO
+    );
+
+    const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
+    expect(cabecera?.params[LA_NOTA]).toBe(null);
+  });
+
+  /** Se recorta al escribirla, igual que el nombre del cliente. */
+  it('se recorta al guardarla', async () => {
+    const { db, hecho } = baseFalsa();
+    await aplicar(
+      db,
+      { nombre: 'crearOrden', orden: { ...ordenSimple, notes: '  para las 3pm  ' } },
+      undefined,
+      CONTEXTO
+    );
+
+    const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
+    expect(cabecera?.params[LA_NOTA]).toBe('para las 3pm');
+  });
+});
+
 describe('el ticket que se guarda con la orden', () => {
   /**
    * La columna es NOT NULL y viaja como TEXTO en la replica. Sin el stringify
@@ -608,7 +679,7 @@ describe('el ticket que se guarda con la orden', () => {
 
     const cabecera = hecho.find((h) => h.sql.startsWith('INSERT INTO orders'));
     const ticket = JSON.parse(cabecera?.params[16] as string) as Record<string, unknown>;
-    expect(ticket['number']).toBe('K1-001');
+    expect(ticket['number']).toBe('1');
   });
 
   /** Reimprimir dentro de un mes no puede recalcular con el catalogo de hoy. */
@@ -955,7 +1026,7 @@ describe('el ticket de la orden', () => {
 
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.ticket?.number).toBe('K1-001');
+    expect(r.ticket?.number).toBe('1');
     expect(r.ticket?.employeeName).toBe(CONTEXTO.employeeName);
     expect(r.ticket?.paperWidth).toBe(CONTEXTO.paperWidth);
     expect(r.ticket?.payments).toHaveLength(ordenSimple.payments.length);
@@ -1605,7 +1676,7 @@ describe('abrir una cuenta', () => {
       CONTEXTO
     );
 
-    expect(r).toMatchObject({ ok: true, numero: 'K1-001' });
+    expect(r).toMatchObject({ ok: true, numero: '1' });
     expect(r.ok && r.ticket !== undefined).toBe(true);
   });
 

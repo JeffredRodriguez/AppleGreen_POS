@@ -33,7 +33,7 @@ export function VistaEjemplo() {
           <div className="orden">
             <header>
               <strong>Orden en curso</strong>
-              <Cifra tamano="tenue">K1-042</Cifra>
+              <Cifra tamano="tenue">Orden 42</Cifra>
             </header>
 
             {LINEAS.map((l) => (
