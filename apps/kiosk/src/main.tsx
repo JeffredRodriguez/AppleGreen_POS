@@ -13,6 +13,7 @@ import './app/app.css';
 import './app/fondo.css';
 import './app/shells/shells.css';
 import './app/login.css';
+import './app/arranque.css';
 import './app/identidad.css';
 import './app/ajustes.css';
 

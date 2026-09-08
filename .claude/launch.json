@@ -6,6 +6,12 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["banco", "--port", "5199", "--strictPort"],
       "port": 5199
+    },
+    {
+      "name": "app",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["app", "--port", "5198", "--strictPort"],
+      "port": 5198
     }
   ]
 }

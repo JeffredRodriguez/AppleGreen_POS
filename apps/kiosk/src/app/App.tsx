@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Boton } from '@agk/ui-glass';
 import { businessDayOf } from '@agk/core';
 import type { CuentaAbierta } from '@agk/core';
 import { Ajustes } from './Ajustes.js';
 import { Caja } from './Caja.js';
 import { Conexion } from './Conexion.js';
+import { CortinaDeArranque } from './CortinaDeArranque.js';
 import { Fondo } from './Fondo.js';
 import { Identidad } from './Identidad.js';
 import { Login } from './Login.js';
@@ -51,6 +52,21 @@ export function App() {
   const [aceptado, setAceptado] = useState(false);
   const [hayRed, setHayRed] = useState(() => navigator.onLine);
   const [version, setVersion] = useState<string | undefined>(undefined);
+  /**
+   * LA CORTINA DE ARRANQUE, y lo único que esta pantalla le aporta.
+   *
+   * `arrancando` es si sigue puesta. `maquinaLista` es uno de sus tres pasos:
+   * que el proceso principal haya contestado. Se sabe acá porque acá se le
+   * pregunta la versión, y preguntárselo otra vez desde la cortina serían dos
+   * IPC por arranque para enterarse de lo mismo.
+   *
+   * Es una bandera aparte y no `version !== undefined`: en el navegador
+   * (`pnpm app`) no hay proceso principal y la versión es `undefined` para
+   * siempre, así que ese paso nunca se daría por hecho y la cortina se quedaría
+   * puesta hasta el techo.
+   */
+  const [arrancando, setArrancando] = useState(true);
+  const [maquinaLista, setMaquinaLista] = useState(false);
   const [reloj, setReloj] = useState<EstadoDelReloj | undefined>(undefined);
   /**
    * LA CUENTA A LA QUE SE LE ESTA SUMANDO UNA RONDA, o `null`.
@@ -74,12 +90,20 @@ export function App() {
   useEffect(() => {
     let vivo = true;
     void versionDeLaApp().then((v) => {
-      if (vivo) setVersion(v);
+      if (!vivo) return;
+      setVersion(v);
+      // Contestó, con versión o sin ella: para la cortina lo que importa es que
+      // el puente responde, no qué respondió.
+      setMaquinaLista(true);
     });
     return () => {
       vivo = false;
     };
   }, []);
+
+  /* Estable a propósito: la cortina programa su desmontaje con esto, y una
+     función nueva en cada pintada le reiniciaría el temporizador. */
+  const terminarArranque = useCallback(() => setArrancando(false), []);
 
   /**
    * El reloj se consulta al ENTRAR y no al arrancar: antes del login no hay
@@ -289,6 +313,23 @@ export function App() {
           )}
         </SHELL>
       )}
+
+      {/* ──────────────────────────────────────────────────────────────────
+          LA CORTINA, ÚLTIMA Y ENCIMA DE TODO.
+
+          Va acá abajo y no arriba a propósito: el login se MONTA detrás de
+          ella, así que cuando la cortina se va la pantalla ya está pintada en
+          vez de aparecer un cuadro después. Lo que no puede pasar —que el
+          teclado llegue al PIN mientras nadie ve la pantalla— lo resuelve la
+          cortina tragándose las teclas, no dejando la app sin montar.
+          ────────────────────────────────────────────────────────────────── */}
+      {arrancando ? (
+        <CortinaDeArranque
+          maquinaLista={maquinaLista}
+          {...(version === undefined ? {} : { version })}
+          alTerminar={terminarArranque}
+        />
+      ) : null}
     </>
   );
 }

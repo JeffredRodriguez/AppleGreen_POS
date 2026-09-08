@@ -11,6 +11,7 @@ import '../src/app/app.css';
 import '../src/app/fondo.css';
 import '../src/app/shells/shells.css';
 import '../src/app/login.css';
+import '../src/app/arranque.css';
 import '../src/app/identidad.css';
 import '../src/app/ajustes.css';
 import './banco.css';

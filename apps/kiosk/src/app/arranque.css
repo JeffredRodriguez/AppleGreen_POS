@@ -1,0 +1,207 @@
+/* ============================================================================
+   LA CORTINA DE ARRANQUE.
+   Cromo de la aplicación, como el fondo, el login y los shells: se adueña de la
+   ventana porque ES la ventana. Ninguna vista tiene permitido hacer esto.
+
+   La forma es la del demo —logo con anillo, nombre, barra y versión—, con los
+   tokens de este proyecto. Lo que NO se portó: framer-motion, el título con
+   degradado y su barrido (regla 5), las partículas y el halo que respira. El
+   porqué está arriba de `Arranque.tsx`.
+
+   Cuánto dura no se decide acá: lo decide `arranque.ts` mirando qué terminó de
+   cargar. Esta hoja solo sabe dibujar el 0 % y el 100 %.
+   ============================================================================ */
+
+.arranque {
+  position: fixed;
+  inset: 0;
+  /* Por encima de todo lo que existe hoy: el fondo está en -1, los diálogos en
+     5 y la barra del shell en 10. Es una cortina — si algo queda arriba, queda
+     a la vista de alguien que todavía no entró. */
+  z-index: 20;
+
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 22px;
+
+  /* Opaco, no un velo: lo que hay detrás es la app a medio montar, y verla
+     asomarse es exactamente lo que la cortina existe para evitar. El centro
+     apenas más claro es lo único que queda del fondo del demo. */
+  background:
+    radial-gradient(58% 52% at 50% 42%, var(--sup-base) 0%, var(--sup-fondo) 74%),
+    var(--sup-fondo);
+
+  /* La duración la pone Arranque.tsx, que es quien tiene que desmontarla: dos
+     números que se tienen que parecer terminan distintos. */
+  transition: opacity var(--arranque-salida) var(--curva);
+}
+
+/* El fundido NO se apaga con `prefers-reduced-motion`. Esa preferencia es sobre
+   MOVIMIENTO, y acá no se mueve nada: solo opacidad. Apagarlo dejaría la
+   cortina desapareciendo de golpe, que es más brusco, no menos. */
+.arranque[data-saliendo='si'] {
+  opacity: 0;
+}
+
+/* --- El logo y su anillo --------------------------------------------------- */
+.arranque-escena {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 186px;
+  height: 186px;
+}
+
+/* EL ANILLO NO CUENTA NADA, y es a propósito: lo que cuenta es la barra. Está
+   porque un logo quieto sobre una pantalla vacía se lee como una app colgada, y
+   porque es la única pieza decorativa del demo que sobrevive a las reglas.
+
+   Un `conic-gradient` recortado por una máscara circular: un solo elemento, sin
+   sombra teñida —eso sería resplandor, regla 10— y sin un SVG que mantener. */
+.arranque-anillo {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-pastilla);
+  background: conic-gradient(
+    from 0deg,
+    transparent 0 58%,
+    var(--acc-apagado) 78%,
+    var(--acc) 95%,
+    transparent 100%
+  );
+  /* El color de la máscara da igual mientras sea opaco: lo que dibuja es la
+     forma. Va un token igual, porque un literal acá es un color crudo suelto
+     esperando a que alguien lo copie a un lugar donde sí importe. */
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 2px),
+    var(--acc) calc(100% - 1px)
+  );
+  mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 2px),
+    var(--acc) calc(100% - 1px)
+  );
+  animation: arranque-girar 5.5s linear infinite;
+}
+
+@keyframes arranque-girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.arranque-logo {
+  position: relative;
+  width: 106px;
+  height: 106px;
+  object-fit: contain;
+  user-select: none;
+  animation: arranque-aparece 620ms var(--curva) both;
+}
+
+@keyframes arranque-aparece {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* --- El nombre ------------------------------------------------------------- */
+.arranque-nombre {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  text-align: center;
+}
+
+/* Sin degradado y sin barrido: un nombre de marca que cambia de color mientras
+   se lee es el efecto que delata una pantalla generada (regla 5). */
+.arranque-titulo {
+  font-family: var(--fuente-titulo);
+  font-size: 27px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+  animation: arranque-sube 520ms var(--curva) 120ms both;
+}
+
+/* Qué app es, no relleno: la misma marca tiene un panel administrativo, y son
+   dos programas distintos. Sin mayúsculas forzadas —regla 6— y sin tracking. */
+.arranque-que-es {
+  font-size: 13px;
+  color: var(--txt-tenue);
+  animation: arranque-sube 520ms var(--curva) 220ms both;
+}
+
+@keyframes arranque-sube {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* --- La barra -------------------------------------------------------------- */
+/* Avanza por PASOS TERMINADOS, no por reloj: el ancho lo escribe Arranque.tsx
+   con lo que de verdad cargó. Una barra por reloj llega al final y se queda ahí
+   mintiendo justo el día que algo se colgó. */
+.arranque-barra {
+  width: 176px;
+  height: 4px;
+  border-radius: var(--r-pastilla);
+  background: var(--sup-elevada);
+  overflow: hidden;
+}
+
+.arranque-barra-hecho {
+  display: block;
+  height: 100%;
+  width: var(--arranque-hecho);
+  border-radius: var(--r-pastilla);
+  background: var(--acc);
+  transition: width var(--t-medio) var(--curva);
+}
+
+.arranque-version {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  color: var(--txt-tenue);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Lo que se apaga con la preferencia es el MOVIMIENTO: el anillo que gira y las
+   dos entradas. La opacidad se queda —un fundido no es movimiento, y sin él las
+   piezas aparecerían de golpe. */
+@media (prefers-reduced-motion: reduce) {
+  .arranque-anillo {
+    animation: none;
+  }
+  .arranque-logo {
+    animation: arranque-solo-aparece 300ms var(--curva) both;
+  }
+  .arranque-titulo,
+  .arranque-que-es {
+    animation: arranque-solo-aparece 300ms var(--curva) both;
+  }
+}
+
+@keyframes arranque-solo-aparece {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

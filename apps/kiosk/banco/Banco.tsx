@@ -39,6 +39,7 @@ import { Caja } from '../src/features/cash';
 import { Reportes } from '../src/features/reports';
 import { Tablero } from '../src/features/dashboard';
 import { Catalogo } from './Catalogo';
+import { CortinaEjemplo } from './CortinaEjemplo';
 import { LoginEjemplo } from './LoginEjemplo';
 import { VistaEjemplo } from './VistaEjemplo';
 
@@ -637,7 +638,7 @@ export function Banco() {
   const [editando, setEditando] = useState<
     'nada' | 'producto' | 'categoria' | 'promociones' | 'promocion'
   >('nada');
-  const [modo, setModo] = useState<'catalogo' | 'shell' | 'login'>('catalogo');
+  const [modo, setModo] = useState<'catalogo' | 'shell' | 'login' | 'arranque'>('catalogo');
   const [shell, setShell] = useState<TipoShell>('sidebar');
   /* Los dos estados de Caja. Abrir y cerrar los alternan; ver mas abajo. */
   const [cajaAbierta, setCajaAbierta] = useState(true);
@@ -739,6 +740,12 @@ export function Banco() {
             <Boton variante={modo === 'login' ? 'acento' : 'normal'} onClick={() => setModo('login')}>
               login
             </Boton>
+            <Boton
+              variante={modo === 'arranque' ? 'acento' : 'normal'}
+              onClick={() => setModo('arranque')}
+            >
+              arranque
+            </Boton>
           </div>
         </div>
       </div>
@@ -753,6 +760,8 @@ export function Banco() {
         <Catalogo />
       ) : modo === 'login' ? (
         <LoginEjemplo />
+      ) : modo === 'arranque' ? (
+        <CortinaEjemplo />
       ) : (
         <Shell
           items={ITEMS_NAVEGACION}

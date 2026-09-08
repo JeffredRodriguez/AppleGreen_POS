@@ -164,6 +164,8 @@ codeKiosk/
 │        │  ├─ sesion.ts          # el costurón donde entra auth-pin en F1
 │        │  ├─ Login.tsx          # entrada por PIN: el PIN es la identidad
 │        │  ├─ pin.ts             # el teclado, sin React y con tests
+│        │  ├─ CortinaDeArranque.tsx # la cortina del arranque (§5.13)
+│        │  ├─ arranque.ts        # qué espera y hasta cuándo, con tests
 │        │  ├─ Fondo.tsx          # las capas del fondo, animadas
 │        │  ├─ VistaPendiente.tsx # relleno de las 7 vistas, con su fase
 │        │  ├─ navigation.ts      # las 7 vistas + gating por rol
@@ -826,6 +828,39 @@ existe. Un instalador que pisa la base del negocio con el catálogo del build bo
 operación del día — y en modo WAL, un archivo que *parece* chico puede tener los datos
 recientes en el `-wal`, así que "está vacía" no es criterio para reemplazarla. Si se sospecha
 corrupción, se respalda y se avisa; no se borra.
+
+#### La cortina de arranque
+
+La forma viene del demo —logo con su anillo, nombre, barra y versión— y recibió el mismo trato
+que el login: los tokens de este proyecto, y sin `framer-motion`. Quedaron afuera el título con
+degradado y su barrido de brillo (regla 5), las partículas y el halo que respira; entró un
+`@keyframes` por pieza.
+
+Lo que sí cambió de fondo es **cuánto dura**. El demo la mostraba tres segundos exactos con un
+`setTimeout`: tres segundos aunque la app estuviera lista al medio segundo, y pocos el día que
+algo tardara. Acá espera tres cosas de verdad —las fuentes, el logo decodificado y que el
+proceso principal conteste— y la barra avanza por **pasos terminados, no por reloj**. Es lo
+mismo que pide la pantalla de sincronización inicial de más arriba: progreso real, no un
+spinner indefinido. Una barra por reloj llega al final y se queda ahí mintiendo justo el día
+que algo se colgó.
+
+Con dos límites, y el segundo es el que importa:
+
+- **Un piso de 1 s**, para que no parpadee. Medido en el navegador, el arranque tarda ~800 ms
+  con el servidor de desarrollo, así que el piso casi siempre alcanza y no se nota.
+- **Un techo de 5 s**, y esto es un POS: si una fuente no resuelve o el proceso principal no
+  contesta, **la app abre igual**, con un aviso en la consola diciendo qué faltó. Una cortina
+  que espera para siempre es una caja registradora que no vende.
+
+Dos detalles que no se ven y sí importan. La cortina **se traga las teclas** mientras está
+puesta (un escucha en fase de captura sobre `window`): el login manda solo al sexto dígito, así
+que sin eso alguien que llega y empieza a teclear su PIN antes de ver la pantalla arma un
+intento de login a ciegas detrás de la cortina. Y el login **se monta detrás** de ella, no
+después: cuando la cortina se va, la pantalla ya está pintada.
+
+Se mira en el banco (`Qué mirar → arranque`), que la vuelve a poner sola en cuanto se va —en la
+app de verdad dura menos de lo que uno tarda en mirarla— y tiene un interruptor para simular el
+proceso principal colgado.
 
 ### 5.14 Diagnóstico
 

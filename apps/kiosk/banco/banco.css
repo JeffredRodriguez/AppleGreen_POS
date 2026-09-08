@@ -174,3 +174,21 @@ code {
   background: color-mix(in oklab, var(--avi) 12%, transparent);
   border-bottom: 1px solid color-mix(in oklab, var(--avi) 30%, transparent);
 }
+
+/* --- La ventana de la app, para mirar lo que se adueña de ella --------------
+   La cortina de arranque es `position: fixed` porque ES la ventana de la app.
+   Suelta en el banco taparía el mando con el que se la está mirando, así que
+   se la mete en un marco: un ancestro con `position: relative` no alcanza para
+   un `fixed` —lo que sí alcanza es que la cortina pase a `absolute`, y eso se
+   escribe acá y no en `arranque.css`, que dibuja la de verdad. */
+.banco-ventana {
+  position: relative;
+  overflow: hidden;
+  height: 520px;
+  margin: 16px;
+  border: 1px solid var(--bor-encuentro);
+  border-radius: var(--r-panel);
+}
+.banco-ventana .arranque {
+  position: absolute;
+}
