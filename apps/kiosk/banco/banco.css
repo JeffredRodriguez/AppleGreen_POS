@@ -192,3 +192,14 @@ code {
 .banco-ventana .arranque {
   position: absolute;
 }
+
+/* El marco cuando la cortina ya se fue: en la app acá estaría el login. */
+.banco-ventana-vacia {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 0 24px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--txt-tenue);
+}

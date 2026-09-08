@@ -166,6 +166,7 @@ codeKiosk/
 │        │  ├─ pin.ts             # el teclado, sin React y con tests
 │        │  ├─ CortinaDeArranque.tsx # la cortina del arranque (§5.13)
 │        │  ├─ arranque.ts        # qué espera y hasta cuándo, con tests
+│        │  ├─ campanada.ts       # el acorde del arranque, sintetizado
 │        │  ├─ Fondo.tsx          # las capas del fondo, animadas
 │        │  ├─ VistaPendiente.tsx # relleno de las 7 vistas, con su fase
 │        │  ├─ navigation.ts      # las 7 vistas + gating por rol
@@ -831,10 +832,24 @@ corrupción, se respalda y se avisa; no se borra.
 
 #### La cortina de arranque
 
-La forma viene del demo —logo con su anillo, nombre, barra y versión— y recibió el mismo trato
-que el login: los tokens de este proyecto, y sin `framer-motion`. Quedaron afuera el título con
-degradado y su barrido de brillo (regla 5), las partículas y el halo que respira; entró un
-`@keyframes` por pieza.
+Es la splash del demo, entera: las ocho partículas que suben, la onda de encendido, los dos
+anillos girando al revés uno del otro, el halo que respira, el logo que entra desenfocado y
+después flota, el nombre con el brillo que lo barre, la barra, la versión en la esquina y la
+campanada. Mismos tiempos, mismos tamaños, mismas curvas.
+
+Dos diferencias no se ven. **No entra `framer-motion`**: el demo animaba desde JavaScript y por
+eso la necesitaba, acá lo hace la hoja de estilos con `@keyframes`, y la lista de dependencias
+del §2 no se paga por una intro. Y **ni un color literal**: los verdes del demo son tokens de
+este proyecto, así que la cortina cambia con la paleta en vez de quedarse verde cuando alguien
+elige carbón. El título con degradado va contra la regla 5 de DESIGN_RULES y está a pedido: es
+la intro de marca, y la regla sigue valiendo para el resto de la app.
+
+La campanada se sintetiza con Web Audio, sin archivo de audio: un acorde de Do con ataque lento
+—el bloom gradual es lo que evita el susto— y caída larga. **No se espera a que termine**: dura
+~2,6 s y la cortina se va antes, así que la cola sigue sonando sobre el login, como en el demo.
+Lo que no puede pasar es lo contrario, que el sonido demore la apertura de la caja, y por eso no
+es uno de los pasos que la cortina espera. Sin audio, bloqueado por el navegador o roto a mitad
+de camino: falla en silencio, y lo fijan cuatro pruebas.
 
 Lo que sí cambió de fondo es **cuánto dura**. El demo la mostraba tres segundos exactos con un
 `setTimeout`: tres segundos aunque la app estuviera lista al medio segundo, y pocos el día que

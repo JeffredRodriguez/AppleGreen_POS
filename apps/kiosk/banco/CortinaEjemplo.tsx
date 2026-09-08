@@ -7,8 +7,11 @@ import { CortinaDeArranque } from '../src/app/CortinaDeArranque';
  *
  * Dura lo que tarda la app en estar lista —en esta máquina, menos de un
  * segundo—, así que en la app de verdad no hay forma de mirarla con calma: se
- * fue antes de que uno llegue a verla. Acá se vuelve a poner sola en cuanto se
- * va, y así se puede mirar en las dos paletas y con los cuatro ejes.
+ * fue antes de que uno llegue a verla. Acá se vuelve a poner con un botón.
+ *
+ * SE VUELVE A PONER CON UN BOTÓN Y NO SOLA, aunque sola sería más cómodo: la
+ * cortina hace sonar la campanada al montarse, y una que se reinicia cada
+ * segundo y medio convierte el banco en una alarma.
  *
  * Adentro de un marco y no encima del banco: la cortina es `position: fixed`
  * porque ES la ventana de la app, y suelta acá taparía el mando con el que se
@@ -23,7 +26,13 @@ import { CortinaDeArranque } from '../src/app/CortinaDeArranque';
  */
 export function CortinaEjemplo() {
   const [pase, setPase] = useState(0);
+  const [puesta, setPuesta] = useState(true);
   const [contesta, setContesta] = useState(true);
+
+  const otraVez = (): void => {
+    setPase((p) => p + 1);
+    setPuesta(true);
+  };
 
   return (
     <>
@@ -35,7 +44,7 @@ export function CortinaEjemplo() {
               variante={contesta ? 'acento' : 'normal'}
               onClick={() => {
                 setContesta(true);
-                setPase((p) => p + 1);
+                otraVez();
               }}
             >
               contesta
@@ -44,7 +53,7 @@ export function CortinaEjemplo() {
               variante={contesta ? 'normal' : 'acento'}
               onClick={() => {
                 setContesta(false);
-                setPase((p) => p + 1);
+                otraVez();
               }}
             >
               colgado
@@ -52,9 +61,9 @@ export function CortinaEjemplo() {
           </div>
         </div>
         <div className="mando-grupo">
-          <span>Se vuelve a poner sola al irse</span>
+          <span>Dura lo que tarda: hay que volver a ponerla</span>
           <div className="mando-opciones">
-            <Boton variante="fantasma" onClick={() => setPase((p) => p + 1)}>
+            <Boton variante="normal" onClick={otraVez}>
               otra vez
             </Boton>
           </div>
@@ -62,14 +71,20 @@ export function CortinaEjemplo() {
       </div>
 
       <div className="banco-ventana">
-        <CortinaDeArranque
-          key={pase}
-          maquinaLista={contesta}
-          version="1.5.0"
-          /* En la app esto la desmonta. Acá la vuelve a montar, que es lo que
-             hace que se pueda mirar más de una vez sin recargar la página. */
-          alTerminar={() => setPase((p) => p + 1)}
-        />
+        {puesta ? (
+          <CortinaDeArranque
+            key={pase}
+            maquinaLista={contesta}
+            version="1.5.0"
+            /* En la app esto la desmonta y aparece el login. Acá deja el marco
+               vacío, que es lo mismo: la cortina cumplió. */
+            alTerminar={() => setPuesta(false)}
+          />
+        ) : (
+          <p className="banco-ventana-vacia">
+            Se fue: acá ya estaría el login. Tocá «otra vez» para verla de nuevo.
+          </p>
+        )}
       </div>
     </>
   );
