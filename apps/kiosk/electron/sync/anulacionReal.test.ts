@@ -200,7 +200,17 @@ describe.skipIf(process.env['E2E'] !== '1')('avanzar y anular contra dev', () =>
     expect(rastro.map((h) => h.status)).toEqual(['pending', 'preparing', 'ready']);
   }, 60_000);
 
-  it('una anulacion sin motivo no deja rastro, y por eso no se hace', async () => {
+  /**
+   * EL MOTIVO ES OPCIONAL DESDE F6. Antes el RPC rechazaba la anulacion sin
+   * texto; ahora la acepta y `cancel_reason` queda en NULL.
+   *
+   * Lo que sigue siendo obligatorio es el rastro: `cancelled_by` con la sesion
+   * que autorizo y una fila en `order_status_history`. Eso es lo que separa una
+   * anulacion de un borrado (README 5.12), y por eso se comprueban las dos
+   * cosas en el mismo test — sin ellas, "el motivo es opcional" seria otra
+   * frase para "se puede borrar sin dejar nada".
+   */
+  it('una anulacion sin motivo se hace, y el rastro queda igual', async () => {
     const { token, empleado } = await entrar();
     const orden = randomUUID();
     await rpc('create_order', unaVenta(orden, empleado, 'sinpe'), token);
@@ -210,8 +220,21 @@ describe.skipIf(process.env['E2E'] !== '1')('avanzar y anular contra dev', () =>
       { id: randomUUID(), orderId: orden, status: 'cancelled' },
       token
     );
-    expect(sinMotivo.status).toBe(400);
-    expect(sinMotivo.cuerpo).toMatch(/motivo/);
+    expect(sinMotivo.status).toBe(200);
+
+    const cabecera = (await leer(
+      `orders?id=eq.${orden}&select=status,cancelled_by,cancel_reason`,
+      token
+    )) as { status: string; cancelled_by: string | null; cancel_reason: string | null }[];
+    expect(cabecera[0]?.status).toBe('cancelled');
+    expect(cabecera[0]?.cancelled_by).toBe(empleado);
+    expect(cabecera[0]?.cancel_reason).toBeNull();
+
+    const rastro = (await leer(
+      `order_status_history?order_id=eq.${orden}&select=status`,
+      token
+    )) as { status: string }[];
+    expect(rastro.map((h) => h.status)).toContain('cancelled');
   }, 60_000);
 
   /** Un SINPE devuelto no sale del cajón: anotarlo descuadraría el arqueo. */

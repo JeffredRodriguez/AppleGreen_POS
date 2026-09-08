@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Boton, Cifra, Estado, Panel } from '@agk/ui-glass';
-import { MOTIVOS_DE_ANULACION, formatearColones } from '@agk/core';
+import { formatearColones } from '@agk/core';
 import type { CuentaAbierta, PagoDelCobro, RondaDeLaCuenta } from '@agk/core';
 import { PagoDeLaOrden } from '../../shared/ui/index.js';
 import type { ResultadoDelCobro } from '../../shared/ui/index.js';
+import { MotivoDeAnulacion } from './MotivoDeAnulacion.js';
 
 /**
  * LAS CUENTAS ABIERTAS: lo que el negocio todavía no cobró.
@@ -77,8 +78,8 @@ export function LasCuentas({ cuentas, alCobrar, alAnular, alAgregar }: LasCuenta
    * habría forma de saber cuál se está por confirmar.
    */
   const [cobrando, setCobrando] = useState<string | null>(null);
-  /** La RONDA a la que se le están pidiendo los motivos, o `null`. */
-  const [anulando, setAnulando] = useState<string | null>(null);
+  /** La RONDA a la que se le está preguntando el motivo, o `null`. */
+  const [anulando, setAnulando] = useState<RondaDeLaCuenta | null>(null);
 
   if (cuentas.length === 0) return null;
 
@@ -114,15 +115,14 @@ export function LasCuentas({ cuentas, alCobrar, alAnular, alAgregar }: LasCuenta
             arriba, entero, así que lo que se recorta es la lista, no el número
             que dice cuánta plata anda afuera.
 
-            MIENTRAS ALGO ESTÁ ABIERTO, NO SE RECORTA. El panel de cobro y los
-            motivos de anulación se despliegan DEBAJO de su fila: con el tope
-            puesto, abrir el cobro de la tercera cuenta dejaría la casilla del
-            efectivo a medias contra el borde. Se está haciendo una cosa a la
-            vez y esa cosa se ve entera. */}
-        <ul
-          className="cuentas-lista"
-          data-abierta={cobrando === null && anulando === null ? 'no' : 'si'}
-        >
+            MIENTRAS SE COBRA, NO SE RECORTA. El panel de cobro se despliega
+            DEBAJO de su fila: con el tope puesto, abrir el cobro de la tercera
+            cuenta dejaría la casilla del efectivo a medias contra el borde. Se
+            está haciendo una cosa a la vez y esa cosa se ve entera.
+
+            Anular no necesita esto: pregunta en un diálogo, que se dibuja
+            encima y no depende de cuánto mida la lista. */}
+        <ul className="cuentas-lista" data-abierta={cobrando === null ? 'no' : 'si'}>
           {cuentas.map((cuenta) => (
             <li className="cuenta" key={cuenta.id}>
               <div className="cuenta-fila">
@@ -188,38 +188,21 @@ export function LasCuentas({ cuentas, alCobrar, alAnular, alAgregar }: LasCuenta
                         en ningún otro lado —el tablero mira `business_day =
                         hoy`—, así que sin esto la fila se queda para siempre
                         sumando a "Sin cobrar" una plata que ya no existe. */}
+                    {/* EL MISMO DIÁLOGO QUE EL TABLERO, y por eso se abre y no
+                        se despliega acá adentro: es la misma anulación, y verla
+                        distinta según dónde se tocó el botón sería hacerla
+                        parecer otra cosa. Se dibuja al final, fuera de la
+                        lista, porque un diálogo abierto desde adentro de una
+                        fila queda recortado contra su propia fila. */}
                     <Boton
                       variante="peligro"
                       onClick={() => {
                         setCobrando(null);
-                        setAnulando(anulando === ronda.id ? null : ronda.id);
+                        setAnulando(ronda);
                       }}
                     >
                       Anular
                     </Boton>
-
-                    {/* Los mismos motivos y el mismo dibujo que el tablero: es
-                        la misma anulación, y verla distinta según dónde se
-                        tocó sería hacerla parecer otra cosa. */}
-                    {anulando === ronda.id ? (
-                      <div className="orden-anular">
-                        <span>¿Por qué se anula?</span>
-                        <div className="orden-anular-motivos">
-                          {MOTIVOS_DE_ANULACION.map((motivo) => (
-                            <Boton
-                              key={motivo}
-                              variante="fantasma"
-                              onClick={() => {
-                                setAnulando(null);
-                                alAnular(ronda, motivo);
-                              }}
-                            >
-                              {motivo}
-                            </Boton>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -249,6 +232,18 @@ export function LasCuentas({ cuentas, alCobrar, alAnular, alAgregar }: LasCuenta
           ))}
         </ul>
       </div>
+
+      {anulando === null ? null : (
+        <MotivoDeAnulacion
+          numero={anulando.numero}
+          alCerrar={() => setAnulando(null)}
+          alElegir={(motivo) => {
+            const ronda = anulando;
+            setAnulando(null);
+            alAnular(ronda, motivo);
+          }}
+        />
+      )}
     </Panel>
   );
 }

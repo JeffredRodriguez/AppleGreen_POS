@@ -169,7 +169,11 @@ export const escrituraSchema = z.discriminatedUnion('nombre', [
      * que este campo existiera, no para los que se escriben hoy.
      */
     porQuien: idSchema,
-    motivo: z.string().trim().min(1).max(200).optional()
+    /* Libre y opcional desde F6: el rastro es `order_status_history` y
+       `cancelled_by`, no esto. Ver `cambiarEstado`, mas abajo. Sin `min(1)`
+       porque la pantalla manda lo que se escribio, y lo que se escribio puede
+       ser nada — normalizarlo a NULL es de quien escribe, no del schema. */
+    motivo: z.string().trim().max(200).optional()
   }),
 
   /* --- La caja (README 5.6) ------------------------------------------------
@@ -1141,10 +1145,24 @@ async function cambiarEstado(
       return { ok: true as const, id: que.id };
     }
 
-    const motivo = (que.motivo ?? '').trim();
-    if (motivo === '') {
-      return { ok: false as const, motivo: 'Una anulación sin motivo no deja rastro.' };
-    }
+    /*
+     * EL MOTIVO ES OPCIONAL, y hasta F6 no lo era.
+     *
+     * Era obligatorio y de una lista de seis frases. El argumento era el
+     * reporte de fin de mes; lo que ese argumento no miraba es que quien anula
+     * tiene a alguien enfrente esperando, y que ninguna de las seis dice lo que
+     * de verdad paso — se elige la mas parecida, y el reporte termina contando
+     * frases que nadie eligio por su significado.
+     *
+     * Lo que hace auditable una anulacion no es esto: es `order_status_history`
+     * —quien y cuando— y `cancelled_by`, que dice desde que sesion se autorizo
+     * la devolucion. Eso es lo que la separa de un borrado (README 5.12).
+     *
+     * Vacio se guarda como NULL y no como cadena vacia: son la misma cosa y
+     * tener las dos obliga a preguntar por las dos en cada consulta.
+     */
+    const escrito = (que.motivo ?? '').trim();
+    const motivo = escrito === '' ? null : escrito;
 
     /*
      * EL EFECTIVO QUE SALE DEL CAJON. Solo el efectivo: un SINPE devuelto no
@@ -1176,7 +1194,12 @@ async function cambiarEstado(
           turno,
           'payout',
           -efectivo,
-          `Devolución por anular la orden: ${motivo}`,
+          /* El movimiento de caja SIEMPRE lleva texto: es plata saliendo del
+             cajón y su `reason` es lo que se lee en el arqueo. Sin motivo
+             escrito dice qué fue, aunque no diga por qué. */
+          motivo === null
+            ? 'Devolución por anular la orden'
+            : `Devolución por anular la orden: ${motivo}`,
           que.id,
           ahora
         ]

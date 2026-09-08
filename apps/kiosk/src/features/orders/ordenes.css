@@ -456,12 +456,6 @@ button.tablero-columna-cabeza {
   color: var(--txt-tenue);
 }
 
-/* Los seis motivos, uno por renglón: son frases y en dos columnas se parten. */
-.anular-motivos {
-  display: grid;
-  gap: 6px;
-}
-
 /* --- ¿Quién la movió? ----------------------------------------------------- */
 .quien-lista {
   display: grid;
@@ -514,22 +508,6 @@ button.tablero-columna-cabeza {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* --- Anular -------------------------------------------------------------- */
-.orden-anular {
-  display: grid;
-  gap: 8px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--bor-encuentro);
-  font-size: 13px;
-  color: var(--txt);
-}
-.orden-anular-motivos {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
 }
 
 /* --- Qué lleva la orden --------------------------------------------------- */
@@ -704,10 +682,6 @@ button.tablero-columna-cabeza {
      distinta altura no. */
   flex: 1;
   min-width: 0;
-}
-/* Los motivos de anulación ocupan la fila entera, debajo de su ronda. */
-.cuenta-ronda > .orden-anular {
-  flex-basis: 100%;
 }
 
 /* El cobro se despliega DEBAJO de su fila, no en un modal: la fila de arriba

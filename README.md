@@ -781,7 +781,7 @@ Una orden nunca se borra. Se pasa a `cancelled`, con `cancelled_by` y `cancel_re
 queda en `OrderStatusHistory`.
 
 - **Los dos roles pueden anular** (§5.8). Queda `cancelled_by` y la fila en
-  `OrderStatusHistory`: quién, cuándo y por qué motivo tipificado.
+  `OrderStatusHistory`: quién y cuándo. El motivo es **libre y opcional** (ver abajo).
 - Una orden anulada **no cuenta** en `expected_amount` del turno ni en los reportes de ventas.
 - Si ya se había cobrado, la anulación genera un `CashMovement` de tipo `payout` con el monto
   devuelto. El dinero que sale de la caja siempre deja rastro.
@@ -810,6 +810,38 @@ El payout va al turno **abierto hoy**, no al turno en que se cobró: la plata sa
 el momento de devolverla. Por eso, si hay efectivo que devolver y no hay caja abierta, la
 anulación se rechaza con esas palabras — "el dinero que sale de la caja siempre deja rastro" no
 admite un caso sin rastro.
+
+#### El motivo dejó de ser una lista cerrada, y dejó de ser obligatorio
+
+Eran seis frases —"se equivocó el pedido", "el cliente se arrepintió"…— y el argumento era el
+mismo que el de los descuentos (§5.16): con texto libre, "se equivocó" y "error" son dos cosas
+distintas en el reporte de fin de mes.
+
+Lo que ese argumento no miraba es lo que pasa en el mostrador. Quien anula tiene a alguien
+enfrente esperando, y ninguna de las seis dice lo que de verdad pasó: se elige la más parecida
+y el reporte termina contando frases que nadie eligió por su significado. Un número limpio de
+datos sucios.
+
+Ahora es **un renglón de texto y se puede dejar vacío**. Lo que hace auditable una anulación no
+es el texto, y eso no cambió:
+
+| | |
+|---|---|
+| `OrderStatusHistory` | quién la anuló y cuándo |
+| `cancelled_by` | desde qué sesión se autorizó la devolución |
+| `cash_movements` | la plata que salió del cajón, con su turno |
+
+Eso es lo que la separa de un borrado. Vacío se guarda como `NULL` y no como cadena vacía —dos
+valores que significan lo mismo obligan a preguntar por los dos en cada consulta— y el
+`cash_movement` **sí** lleva texto siempre: es plata saliendo del cajón y su `reason` es lo que
+se lee en el arqueo, así que sin motivo escrito dice qué fue aunque no diga por qué.
+
+**El costo, escrito:** no hay forma de agrupar las anulaciones por causa. El día que ese número
+haga falta habrá que leer los textos a mano, o volver a cerrar la lista — y esa vez con las
+frases que la gente escribió, que es mejor punto de partida que seis inventadas de antemano.
+
+El descuento manual (§5.16) **sigue con motivo tipificado**: ahí el motivo decide un precio, y
+es lo que el dueño audita cuando revisa quién regala plata.
 
 ### 5.13 Primer arranque
 
@@ -1304,7 +1336,7 @@ está resuelto.
 | | |
 |---|---|
 | **Dos caminos** | El botón manda al paso siguiente del camino normal —el 90 % de los movimientos— y arrastrar lleva a cualquier columna, incluso hacia atrás. Los dos preguntan quién la movió: un camino que no preguntara sería el que todos usan para saltarse la pregunta |
-| **A anuladas no se arrastra** | Es la única columna que no recibe, y tampoco dice "Soltá acá" durante el gesto. Anular pide motivo tipificado y devuelve el efectivo del cajón; un gesto de un dedo que puede hacerse sin querer no es la puerta para eso |
+| **A anuladas también se arrastra** | Antes era la única columna que no recibía: anular mueve plata y un gesto de un dedo puede hacerse sin querer. Lo que ese argumento no miraba es que soltar ahí **no anula** — abre el diálogo del motivo y después el de quién lo hizo, con lo que va a pasar escrito arriba. Y una columna que se ve pero no recibe enseña a desconfiar del gesto entero, que sí se paga en las otras cuatro |
 | **Sin librería de drag & drop** | `DESIGN_RULES` no admite librerías de animación y `check-shells` rechaza `position: fixed` en una vista, que es como casi todas sacan la tarjeta del flujo. Quedaron eventos de puntero, un umbral de 8 px y cuatro comparaciones contra el rectángulo de cada columna |
 | **Se arrastra un fantasma** | La tarjeta vive dentro de una columna con `overflow`, así que moverla la recortaría contra su propio borde. La copia se dibuja en la raíz del tablero, posicionada contra él y no contra la ventana |
 

@@ -442,11 +442,24 @@ describe('cambiar el estado de una orden', () => {
     expect(trabajo.payload).not.toHaveProperty('payoutId');
   });
 
-  it('una anulacion sin motivo no cumple el contrato', () => {
+  /**
+   * UNA ANULACION SIN MOTIVO SUBE IGUAL, y hasta F6 se rechazaba aca.
+   *
+   * El motivo dejo de ser obligatorio: lo que hace auditable la anulacion es el
+   * rastro —`order_status_history` con quien y cuando— y `cancelled_by`. El
+   * campo `reason` ni siquiera viaja, en vez de viajar vacio: el RPC distingue
+   * ausente de vacio y guardar `''` seria un segundo valor que significa lo
+   * mismo que NULL.
+   */
+  it('una anulacion sin motivo sube, y el motivo no viaja', () => {
     const { trabajos, rechazos } = agrupar([parche({ status: 'cancelled' }), rastro('cancelled')]);
 
-    expect(trabajos).toEqual([]);
-    expect(rechazos[0]?.motivo).toMatch(/motivo/i);
+    expect(rechazos).toEqual([]);
+    expect(trabajos).toHaveLength(1);
+    const [trabajo] = trabajos;
+    if (trabajo?.tipo !== 'rpc') throw new Error('deberia ser un rpc');
+    expect(trabajo.payload).toMatchObject({ status: 'cancelled' });
+    expect(trabajo.payload).not.toHaveProperty('reason');
   });
 
   /** Sin la fila del rastro no hay clave de idempotencia: el reintento anularia dos veces. */

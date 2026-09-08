@@ -139,7 +139,10 @@ export function TableroDeOrdenes({
         );
         return;
       }
-      setPendiente(motivo === undefined ? { orden, estado } : { orden, estado, motivo });
+      /* Un motivo vacío es no haber escrito ninguno: no viaja, y así el título
+         del diálogo siguiente no queda con un « · » colgando al final. */
+      const escrito = motivo?.trim() ?? '';
+      setPendiente(escrito === '' ? { orden, estado } : { orden, estado, motivo: escrito });
     },
     []
   );
@@ -148,6 +151,21 @@ export function TableroDeOrdenes({
     (ordenId: string, estado: OrderStatus): void => {
       const orden = ordenes.find((o) => o.id === ordenId);
       if (orden === undefined) return;
+      /*
+       * SOLTAR EN ANULADAS PREGUNTA EL MOTIVO, no anula de una.
+       *
+       * La columna no recibía nada, y el argumento era que anular mueve plata y
+       * un gesto de un dedo puede hacerse sin querer. Lo que ese argumento no
+       * miraba es que soltar acá NO anula: abre el diálogo, que pide el motivo
+       * y después quién lo hizo. Son dos toques más, con lo que va a pasar
+       * escrito arriba. Una columna que se ve y no recibe enseña a desconfiar
+       * del gesto entero — y eso sí se paga en las otras cuatro.
+       */
+      if (estado === 'cancelled') {
+        setQueja('');
+        setAnulando(orden);
+        return;
+      }
       preguntarQuien(orden, estado);
     },
     [ordenes, preguntarQuien]
@@ -180,9 +198,9 @@ export function TableroDeOrdenes({
       alAbrirColumna={() => alternar(columna.estado)}
       encima={agarrada?.encima === columna.estado}
       arrastrando={agarrada !== null}
-      /* La de anuladas ni se registra ni dice «Soltá acá». Ver arriba. */
-      recibe={columna.estado !== 'cancelled'}
-      registrar={columna.estado === 'cancelled' ? () => undefined : registrar(columna.estado)}
+      /* Las cinco reciben, anuladas incluida: soltar ahí abre el diálogo del
+         motivo, no anula. Ver `alSoltar`. */
+      registrar={registrar(columna.estado)}
     >
       {columna.ordenes.map((orden) => {
         const cuenta = suCuenta(orden);
@@ -269,7 +287,7 @@ export function TableroDeOrdenes({
 
       {anulando === null ? null : (
         <MotivoDeAnulacion
-          orden={anulando}
+          numero={anulando.numero}
           alCerrar={() => setAnulando(null)}
           alElegir={(motivo) => {
             const orden = anulando;

@@ -242,7 +242,6 @@ export {
 export type { Empleado } from './schemas/empleados.js';
 
 export {
-  MOTIVOS_DE_ANULACION,
   cambioDeEstadoPayloadSchema,
   esperaEnElMostrador,
   filaDelHistorialSchema,

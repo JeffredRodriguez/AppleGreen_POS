@@ -941,7 +941,15 @@ describe('cambiar el estado de una orden', () => {
     expect(r).toEqual({ ok: false, motivo: 'Esa orden ya está así.' });
   });
 
-  it('anular sin motivo no escribe nada', async () => {
+  /**
+   * EL MOTIVO ES OPCIONAL DESDE F6, y antes era obligatorio y de una lista
+   * cerrada. Lo que hace auditable la anulacion no es el texto: es el rastro
+   * —quien y cuando— y `cancelled_by`, que dice desde que sesion se autorizo.
+   *
+   * Vacio se guarda como NULL y no como cadena vacia: son la misma cosa, y
+   * tener las dos obliga a preguntar por las dos en cada consulta.
+   */
+  it('anular sin motivo se hace igual, y el motivo queda en null', async () => {
     const { db, hecho } = conEstado('pending');
 
     const r = await aplicar(
@@ -951,8 +959,50 @@ describe('cambiar el estado de una orden', () => {
       CONTEXTO
     );
 
-    expect(r.ok).toBe(false);
-    expect(hecho.some((h) => h.sql.startsWith('UPDATE'))).toBe(false);
+    expect(r).toEqual({ ok: true, id: ORDEN });
+    const parche = hecho.find((h) => h.sql.startsWith('UPDATE orders SET status = ?, cancelled_by'));
+    expect(parche?.params).toContain(null);
+    expect(parche?.params).not.toContain('');
+    // Y el rastro se escribe igual: eso es lo que la separa de un borrado.
+    expect(hecho.some((h) => h.sql.startsWith('INSERT INTO order_status_history'))).toBe(true);
+  });
+
+  /** Ni siquiera hace falta mandarlo: la pantalla puede no traer el campo. */
+  it('anular sin el campo del motivo tampoco falla', async () => {
+    const { db, hecho } = conEstado('ready');
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', porQuien: OTRO_EMPLEADO },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: true, id: ORDEN });
+    expect(hecho.some((h) => h.sql.startsWith('UPDATE orders SET status'))).toBe(true);
+  });
+
+  /**
+   * EL MOVIMIENTO DE CAJA SIEMPRE LLEVA TEXTO, tenga motivo o no: es plata
+   * saliendo del cajon y su `reason` es lo que se lee en el arqueo. Sin motivo
+   * dice que fue, aunque no diga por que.
+   */
+  it('la devolucion sin motivo igual se explica sola en el arqueo', async () => {
+    const { db, hecho } = conEstado('pending', {
+      "method = 'cash'": [{ suma: 4000 }],
+      'FROM cash_shifts WHERE closed_at IS NULL': [{ id: CAT }]
+    });
+
+    const r = await aplicar(
+      db,
+      { nombre: 'cambiarEstado', id: ORDEN, estado: 'cancelled', porQuien: OTRO_EMPLEADO },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r.ok).toBe(true);
+    const movimiento = hecho.find((h) => h.sql.startsWith('INSERT INTO cash_movements'));
+    expect(movimiento?.params).toContain('Devolución por anular la orden');
   });
 
   /** Un SINPE devuelto no sale del cajon: anotarlo descuadraria el arqueo. */

@@ -19,8 +19,13 @@ import type { Columna } from './tablero.js';
  * es lo único que se mira de ellas sin ir a buscar algo puntual.
  *
  * PERO SIGUE RECIBIENDO CERRADA. Arrastrar hasta acá es la forma natural de
- * entregar una orden, y una zona que se ve pero no recibe enseña a desconfiar
- * del gesto entero.
+ * entregar una orden —y de anularla—, y una zona que se ve pero no recibe
+ * enseña a desconfiar del gesto entero.
+ *
+ * LAS CINCO RECIBEN, ANULADAS INCLUIDA. Antes esa no: anular mueve plata y un
+ * gesto de un dedo puede hacerse sin querer. Lo que ese argumento no miraba es
+ * que soltar ahí NO anula — abre el diálogo del motivo y después el de quién lo
+ * hizo, con lo que va a pasar escrito arriba.
  * ────────────────────────────────────────────────────────────────────────────
  */
 export interface ColumnaDelTableroProps {
@@ -32,16 +37,6 @@ export interface ColumnaDelTableroProps {
   encima: boolean;
   /** Se está arrastrando algo, en cualquier parte del tablero. */
   arrastrando: boolean;
-  /**
-   * Si esta columna acepta que le suelten una tarjeta. La de anuladas no:
-   * anular pide un motivo tipificado y devuelve el efectivo del cajón, y un
-   * gesto de un dedo que puede hacerse sin querer no es la puerta para eso.
-   *
-   * Entra como prop en vez de mirarse el estado adentro porque lo que decide
-   * quién recibe es el tablero —es él quien registra las zonas—, y tenerlo en
-   * dos lugares es cómo una columna termina diciendo «Soltá acá» sin escuchar.
-   */
-  recibe: boolean;
   registrar: (nodo: HTMLElement | null) => void;
   children: ReactNode;
 }
@@ -52,7 +47,6 @@ export function ColumnaDelTablero({
   alAbrirColumna,
   encima,
   arrastrando,
-  recibe,
   registrar,
   children
 }: ColumnaDelTableroProps) {
@@ -93,7 +87,7 @@ export function ColumnaDelTablero({
         <div className="tablero-columna-lista">
           {cuantas === 0 ? (
             <p className="tablero-columna-vacia">
-              {encima && recibe ? 'Soltá acá' : 'Nada por ahora'}
+              {encima ? 'Soltá acá' : 'Nada por ahora'}
             </p>
           ) : (
             children
@@ -104,7 +98,7 @@ export function ColumnaDelTablero({
            recibe. Sin la segunda mitad, la zona de soltar sería invisible justo
            en el momento en que hace falta verla. */
         <p className="tablero-columna-guardada">
-          {arrastrando && recibe
+          {arrastrando
             ? 'Soltá acá'
             : cuantas === 0
               ? 'Ninguna todavía'

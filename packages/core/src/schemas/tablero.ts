@@ -267,46 +267,35 @@ export const cambioDeEstadoPayloadSchema = z
      * `cancelled_by`, que es plata y sale de la sesion.
      */
     changedBy: idSchema,
-    reason: z.string().trim().min(1).max(200).optional(),
+    /**
+     * EL MOTIVO DE LA ANULACION, LIBRE Y OPCIONAL.
+     *
+     * ────────────────────────────────────────────────────────────────────────
+     * ANTES ERA OBLIGATORIO Y DE UNA LISTA CERRADA. Las dos cosas cambiaron.
+     *
+     * La lista tenia seis frases y un argumento bueno: con texto libre, "se
+     * equivoco" y "error" son dos cosas distintas en el reporte de fin de mes.
+     * Lo que ese argumento no miraba es lo que pasa en el mostrador — quien
+     * anula tiene a alguien enfrente esperando, y ninguna de las seis dice lo
+     * que de verdad paso. Se elige la mas parecida, y el reporte termina
+     * contando frases que nadie eligio por su significado.
+     *
+     * Ahora es un renglon de texto y se puede dejar vacio. El rastro no
+     * depende de el: `order_status_history` guarda QUIEN la anulo y CUANDO, y
+     * `cancelled_by` guarda desde que sesion se autorizo. Eso es lo que separa
+     * una anulacion de un borrado (README 5.12) — el motivo es lo que ayuda a
+     * entenderla despues, no lo que la hace auditable.
+     *
+     * EL COSTO, escrito: no hay como agrupar las anulaciones por causa. El dia
+     * que el dueño quiera ese numero va a haber que leer los textos a mano o
+     * volver a cerrar la lista.
+     * ────────────────────────────────────────────────────────────────────────
+     */
+    reason: z.string().trim().max(200).optional(),
     payoutId: idSchema.optional()
-  })
-  .refine((c) => c.status !== 'cancelled' || c.reason !== undefined, {
-    message: 'una anulación sin motivo no deja rastro',
-    path: ['reason']
   });
 
 export type CambioDeEstadoPayload = z.infer<typeof cambioDeEstadoPayloadSchema>;
-
-/**
- * LOS MOTIVOS DE ANULACION, cerrados.
- *
- * Por lo mismo que los motivos de descuento: con texto libre, "se equivocó" y
- * "error" son dos cosas distintas en el reporte de fin de mes, y el dueño que
- * quiere saber cuanto se pierde por errores de cocina no lo puede contar.
- *
- * Van como texto en `cancel_reason` —no hay enum en la base para esto— pero la
- * pantalla ofrece estos y nada mas.
- *
- * `Cuenta incobrable` es de las cuentas abiertas y es la razon por la que esta
- * lista tuvo que crecer: una cuenta que nadie va a pagar TIENE que poder
- * cerrarse, y sin un motivo propio se anularia como "el cliente se arrepintio"
- * —que es otra cosa: ahi no se cocino nada—. Cuanto se pierde por comida
- * servida y no cobrada es un numero que el dueño quiere ver solo, no mezclado
- * con los errores de cocina.
- *
- * UNA SOLA LISTA para el tablero y para las cuentas, a proposito. Una cuenta
- * del dia esta en los dos sitios, y dos listas distintas serian dos textos
- * distintos para la misma anulacion segun donde se toco el boton — que es
- * justo lo que un motivo cerrado existe para impedir.
- */
-export const MOTIVOS_DE_ANULACION = [
-  'Se equivocó el pedido',
-  'El cliente se arrepintió',
-  'Se cayó o se dañó',
-  'Se cobró de más',
-  'Cuenta incobrable',
-  'Prueba del sistema'
-] as const;
 
 /** El total que de verdad vendio el negocio: lo anulado no cuenta (README 5.12). */
 export const totalVendido = (ordenes: readonly OrdenDelTablero[]): number =>
