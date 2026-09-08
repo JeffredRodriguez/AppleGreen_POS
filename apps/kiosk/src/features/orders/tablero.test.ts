@@ -6,11 +6,13 @@ import {
   MINUTOS_DE_AVISO,
   MINUTOS_TARDE,
   armarElTablero,
+  cuantasEnCurso,
   cuentaCobrada,
   faltanPorEntregar,
   haceCuanto,
   rondasDeLaCuenta,
   siguientePaso,
+  sinPagar,
   tonoDeLaEspera,
   vieneDeUnaCuenta
 } from './tablero.js';
@@ -316,5 +318,60 @@ describe('las ordenes de una cuenta', () => {
   it('todas anuladas no es una cuenta cobrada', () => {
     const ordenes = [ronda('a', { estado: 'cancelled' }), ronda('b', { estado: 'cancelled' })];
     expect(cuentaCobrada(ordenes, CUENTA)).toBe(false);
+  });
+});
+
+/**
+ * LO QUE DICE EL ENCABEZADO (TESTING capa 3).
+ *
+ * Es el numero que se mira desde lejos para saber cuanto falta. Si cuenta de
+ * mas, alguien busca en la cocina una orden que ya salio; si cuenta de menos,
+ * el tablero dice que no hay nada que hacer mientras hay.
+ */
+describe('cuantas estan en curso', () => {
+  it('son las tres que piden algo: ni entregadas ni anuladas', () => {
+    const ordenes = [
+      orden({ id: 'a', estado: 'pending' }),
+      orden({ id: 'b', estado: 'preparing' }),
+      orden({ id: 'c', estado: 'ready' }),
+      orden({ id: 'd', estado: 'delivered' }),
+      orden({ id: 'e', estado: 'cancelled' })
+    ];
+
+    expect(cuantasEnCurso(ordenes)).toBe(3);
+  });
+
+  it('sin ordenes es cero', () => {
+    expect(cuantasEnCurso([])).toBe(0);
+  });
+});
+
+/**
+ * LA QUE TODAVIA NO SE COBRO (TESTING capa 3).
+ *
+ * Una orden normal nace pagada; la que no, es de una cuenta abierta. Sin la
+ * etiqueta las dos se ven igual en el tablero, y entregar la segunda es soltar
+ * la comida con la plata afuera.
+ */
+describe('lo que falta cobrar de una orden', () => {
+  it('la orden normal nace pagada y no se marca', () => {
+    expect(sinPagar(orden({ total: 4950 }))).toBe(false);
+  });
+
+  it('la ronda de una cuenta abierta se marca', () => {
+    expect(sinPagar(orden({ total: 8400, pagado: 0 }))).toBe(true);
+  });
+
+  /** A medio cobrar sigue debiendo: lo que importa es que falte, no cuanto. */
+  it('cobrada a medias sigue sin pagar', () => {
+    expect(sinPagar(orden({ total: 8400, pagado: 8399 }))).toBe(true);
+  });
+
+  /**
+   * Y UNA ANULADA NO DEBE NADA. No se cobra ni se entrega (README 5.12), asi
+   * que marcarla seria mandar a alguien a cobrar una orden que no existe.
+   */
+  it('una anulada no debe nada', () => {
+    expect(sinPagar(orden({ estado: 'cancelled', total: 1500, pagado: 0 }))).toBe(false);
   });
 });

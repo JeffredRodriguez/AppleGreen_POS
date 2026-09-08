@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Cifra, Estado, Panel } from '@agk/ui-glass';
-import { canTransition, formatearColones, totalVendido } from '@agk/core';
+import { Estado, Panel } from '@agk/ui-glass';
+import { canTransition } from '@agk/core';
 import type { Empleado, OrdenDelTablero, OrderStatus } from '@agk/core';
 import {
   COMO_SE_DICE,
@@ -118,9 +118,6 @@ export function TableroDeOrdenes({
   const [queja, setQueja] = useState('');
 
   const columnas = armarElTablero(ordenes);
-  const enCurso = columnas
-    .filter((c) => !c.guardada)
-    .reduce((suma, c) => suma + c.ordenes.length, 0);
 
   /**
    * El paso previo a escribir: se guarda la intención y se pregunta el autor.
@@ -210,17 +207,11 @@ export function TableroDeOrdenes({
   const guardadas = columnas.filter((c) => c.guardada);
 
   return (
-    <div className="ordenes">
-      <header className="ordenes-encabezado">
-        <h1>Órdenes</h1>
-        <div className="ordenes-resumen">
-          <span>{enCurso === 1 ? '1 en curso' : `${String(enCurso)} en curso`}</span>
-          {/* Lo vendido no cuenta lo anulado (README 5.12). Lo entregado sí:
-              se entregó porque se vendió. */}
-          <Cifra tamano="total">{formatearColones(totalVendido(ordenes))}</Cifra>
-        </div>
-      </header>
-
+    /* EL ENCABEZADO NO ESTÁ ACÁ. Es de la vista, no del tablero: dibujado desde
+       adentro aparecía debajo de las cuentas abiertas —que se pintan antes— y
+       el título de la pantalla quedaba a media página. Ver
+       `EncabezadoDeOrdenes`. */
+    <div className="ordenes-tablero">
       {aviso === '' && queja === '' ? null : (
         <Estado forma="barra" tono="error">
           <span>{aviso === '' ? queja : aviso}</span>

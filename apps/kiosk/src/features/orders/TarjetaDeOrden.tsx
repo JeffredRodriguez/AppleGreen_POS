@@ -2,7 +2,7 @@ import type { PointerEvent as EventoDePuntero } from 'react';
 import { Boton, Cifra } from '@agk/ui-glass';
 import { formatearColones } from '@agk/core';
 import type { OrdenDelTablero, OrderStatus } from '@agk/core';
-import { COMO_SE_DICE, haceCuanto, siguientePaso, tonoDeLaEspera } from './tablero.js';
+import { COMO_SE_DICE, haceCuanto, siguientePaso, sinPagar, tonoDeLaEspera } from './tablero.js';
 
 /**
  * UNA ORDEN EN EL TABLERO.
@@ -64,6 +64,12 @@ export function TarjetaDeOrden({
    */
   const faltaEntregar =
     cuenta !== undefined && cuenta.cobrada && orden.estado !== 'delivered' && !anulada;
+  /*
+   * LA OTRA MITAD DE LO MISMO: esta todavía no se cobró. Las dos no pueden
+   * pasar juntas —una cuenta cobrada no debe nada—, así que la tarjeta dice una
+   * o la otra, nunca las dos.
+   */
+  const deben = sinPagar(orden);
 
   return (
     <article
@@ -77,7 +83,15 @@ export function TarjetaDeOrden({
         {/* «Orden 42» y no «42» a secas: en una tarjeta donde también hay un
             monto y un reloj, un número suelto no dice cuál de los tres es. */}
         <span className="orden-tarjeta-numero">Orden {orden.numero}</span>
-        <Cifra>{formatearColones(orden.total)}</Cifra>
+        <div className="orden-tarjeta-plata">
+          {/* SIN PAGAR VA PEGADO AL MONTO, no en otro renglón: es lo que ese
+              número quiere decir. Una orden normal nace pagada —se cobra en el
+              mostrador y recién ahí se escribe—, así que ₡12 300 en una tarjeta
+              es plata que ya entró; en una cuenta abierta, no. Sin esta
+              etiqueta las dos se ven igual. */}
+          {deben ? <span className="orden-tarjeta-deuda">Sin pagar</span> : null}
+          <Cifra>{formatearColones(orden.total)}</Cifra>
+        </div>
       </div>
 
       <div className="orden-tarjeta-datos">

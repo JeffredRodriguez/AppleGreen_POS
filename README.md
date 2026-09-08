@@ -1676,6 +1676,30 @@ Dos cosas lo arreglan, y las dos hacían falta:
   teñir de aviso las que ya se cobraron y no han salido—. Con una sola ronda no se marca nada:
   una etiqueta que llevan todas no distingue a ninguna.
 
+#### «Sin pagar», y el espacio que ocupaba mirarlo
+
+Lo anterior marcaba la ronda **ya cobrada** que no había salido. Falta la otra mitad, que es la
+más común: la ronda que **todavía no se cobró**. Una orden normal nace pagada —se cobra en el
+mostrador y recién ahí se escribe (§5.1)—, así que un total en una tarjeta es plata que ya entró.
+En una cuenta abierta no lo es, y en el tablero las dos se veían idénticas.
+
+Ahora la tarjeta lleva **«Sin pagar»** pegada al monto, en aviso: es lo que ese número quiere
+decir. Sale de `sinPagar(orden)` —`pagado < total` y no anulada— y no de la lista de cuentas, así
+que también marca la ronda de una cuenta de ayer que todavía anda dando vueltas. Una anulada no
+debe nada (§5.12) y no se marca: mandar a alguien a cobrar una orden que no existe es peor que no
+decir nada.
+
+Las otras dos son de espacio, y las dos salieron de usar la pantalla con datos de verdad:
+
+- **El encabezado va primero.** Vivía adentro del tablero, o sea que se dibujaba *después* del
+  panel de cuentas: con tres cuentas abiertas, el título de la pantalla y el «6 en curso ₡42 150»
+  aparecían a media página. Salió a `EncabezadoDeOrdenes`, que la vista pone arriba de todo.
+- **La lista de cuentas se recorre por dentro a partir de la tercera.** Cada cuenta es un bloque
+  alto —nombre, monto, tres botones y el detalle de sus rondas—, y con cinco abiertas el tablero
+  de la cocina empezaba fuera de la pantalla. El tope está en píxeles y no en `vh`, por lo mismo
+  que el de las columnas (§5.20). Con el cobro o los motivos abiertos **el tope se suelta**: los
+  dos se despliegan debajo de su fila, y recortados dejarían la casilla del efectivo a medias.
+
 #### El mostrador en modo cuenta
 
 Elegida la cuenta en Órdenes, el mostrador cambia el pie entero: **no cobra**. Una barra arriba

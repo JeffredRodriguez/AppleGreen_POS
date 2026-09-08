@@ -18,6 +18,7 @@ import type {
 } from '@agk/core';
 import { escribir, reimprimir, useConsulta } from '../../shared/datos/index.js';
 import { faltanPorEntregar } from './tablero.js';
+import { EncabezadoDeOrdenes } from './EncabezadoDeOrdenes.js';
 import { HistorialDeLaOrden } from './HistorialDeLaOrden.js';
 import { LasCuentas } from './LasCuentas.js';
 import { QuienLoHizo } from './QuienLoHizo.js';
@@ -227,7 +228,16 @@ export function Ordenes({ dia, alAgregarACuenta }: OrdenesProps) {
   const gente = empleados.estado === 'listo' ? empleados.filas : [];
 
   return (
-    <>
+    <div className="ordenes">
+      {/* PRIMERO EL ENCABEZADO, DESPUÉS LAS CUENTAS, DESPUÉS EL TABLERO.
+
+          El encabezado vivía adentro del tablero, o sea que se dibujaba
+          DESPUÉS del panel de cuentas y el título de la pantalla aparecía a
+          media página. El orden de acá es el de la pregunta que se hace quien
+          llega: dónde estoy y cómo va el día, qué plata anda afuera, qué hay
+          que cocinar. */}
+      <EncabezadoDeOrdenes ordenes={ordenes.filas} />
+
       {rondas.estado === 'listo' ? (
         <LasCuentas
           cuentas={agruparLasCuentas(rondas.filas)}
@@ -294,6 +304,6 @@ export function Ordenes({ dia, alAgregarACuenta }: OrdenesProps) {
           }}
         />
       )}
-    </>
+    </div>
   );
 }

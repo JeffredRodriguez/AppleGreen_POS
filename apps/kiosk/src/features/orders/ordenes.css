@@ -38,6 +38,15 @@
   color: var(--txt-tenue);
 }
 
+/* El tablero y lo suyo —el aviso, el panel de vacío— separados igual que el
+   resto de la vista. Es lo que antes daba `.ordenes` cuando el tablero era el
+   marco de la pantalla; ahora el marco es la vista y esto es una pieza. */
+.ordenes-tablero {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
 /* ============================================================================
    EL TABLERO — cinco columnas.
 
@@ -160,6 +169,14 @@ button.tablero-columna-cabeza {
    estire el tablero — que es lo que hace posible el kanban. */
 .tablero-columna-lista {
   display: grid;
+  /* LA COLUMNA MANDA SOBRE LA TARJETA, y hay que decirlo: una pista de grilla
+     mide por el contenido más ancho, así que sin esto la tarjeta con el nombre
+     largo estiraba la pista más allá de la columna. Como el `overflow-y` de
+     acá abajo convierte también el horizontal en `auto`, lo que sobraba se
+     recortaba: en una pantalla de 1000px el monto quedaba en «₡12» contra el
+     borde. Con `minmax(0, 1fr)` la pista no puede pasarse y el contenido se
+     acomoda adentro. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   align-content: start;
   min-height: 0;
@@ -179,6 +196,10 @@ button.tablero-columna-cabeza {
 /* --- Una tarjeta ---------------------------------------------------------- */
 .orden-tarjeta {
   display: grid;
+  /* Y la tarjeta tampoco se planta: sin esto un renglón que no parte —un
+     nombre largo, «Orden 38 · Sin pagar · ₡8 400»— le pone un piso de ancho
+     que la columna no puede cumplir. */
+  min-width: 0;
   gap: 4px;
   padding: 8px 10px;
   background: var(--sup-base);
@@ -210,6 +231,11 @@ button.tablero-columna-cabeza {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+  /* «Orden 44» y «Sin pagar ₡2 600» son dos bloques que no parten por dentro:
+     en una columna angosta la única salida honesta es que el segundo baje de
+     renglón. Sin esto le ponen a la tarjeta un ancho mínimo que la columna no
+     puede dar, y lo que sobra se recorta contra el borde. */
+  flex-wrap: wrap;
 }
 
 /* El número es lo que se lee en voz alta: es lo más grande de la tarjeta. */
@@ -226,6 +252,32 @@ button.tablero-columna-cabeza {
 
 .orden-tarjeta .cifra {
   color: var(--dinero);
+}
+
+/* El monto y, cuando corresponde, la etiqueta de que todavía no se cobró. */
+.orden-tarjeta-plata {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* SIN PAGAR.
+
+   En aviso y no en error: no está mal, es una cuenta abierta y el cliente paga
+   al irse. Pero tiene que verse desde el otro lado del mostrador, porque es la
+   diferencia entre entregar y terminar, y entregar y quedar esperando la plata.
+
+   Es una pastilla y no texto tenue como el resto de los datos: al lado de un
+   monto en verde, un renglón gris más se lee como una aclaración de las que se
+   dejan de mirar. */
+.orden-tarjeta-deuda {
+  font-size: 12px;
+  color: var(--avi);
+  border: 1px solid var(--avi);
+  border-radius: var(--r-pastilla);
+  padding: 0 7px;
+  white-space: nowrap;
 }
 
 .orden-tarjeta-datos {
@@ -537,12 +589,45 @@ button.tablero-columna-cabeza {
   color: var(--txt-tenue);
 }
 
+/* DOS CUENTAS A LA VISTA, EL RESTO SE DESPLAZA ACÁ ADENTRO.
+
+   Este panel va arriba del tablero de la cocina, y cada cuenta es un bloque
+   alto: nombre, monto, tres botones y el detalle de sus rondas. Con cinco
+   abiertas, el tablero empieza fuera de la pantalla — o sea que la lista de la
+   plata que anda afuera tapaba la lista de lo que hay que cocinar.
+
+   EL TOPE ESTÁ EN PÍXELES Y NO EN `vh`, por lo mismo que el de las columnas:
+   una vista no mide la ventana, y los dos shells dan alturas distintas. El
+   número es el alto de dos cuentas de una ronda más el borde de la siguiente:
+   una cuenta partida al medio es lo que dice que hay más abajo, y una lista que
+   corta justo en el borde parece que se terminó ahí.
+
+   Las cuentas no miden todas lo mismo —cada ronda suma un renglón—, así que un
+   número fijo a veces muestra dos y media y a veces una y media. Se paga: la
+   otra forma sería medir el segundo elemento con JavaScript y escribir el alto
+   desde el código, que es mucho aparato para un panel que se mira de reojo.
+
+   El total de "Sin cobrar" queda ARRIBA del recorte, entero: lo que se esconde
+   son las filas, nunca el número que contesta cuánta plata falta. */
 .cuentas-lista {
   list-style: none;
   margin: 0;
-  padding: 0;
+  /* El respiro de la derecha es para la barra de desplazamiento: sin él roza
+     el botón de "Cobrar", que es el que hay que poder tocar sin apuntar. */
+  padding: 0 2px 0 0;
   display: grid;
   gap: 6px;
+  max-height: 204px;
+  overflow-y: auto;
+}
+
+/* Con algo abierto —el cobro, los motivos— el tope se suelta: los dos se
+   despliegan debajo de su fila, y recortados contra el borde dejarían la
+   casilla del efectivo a medias. Se hace una cosa a la vez y esa se ve
+   entera. */
+.cuentas-lista[data-abierta='si'] {
+  max-height: none;
+  overflow: visible;
 }
 
 .cuenta {

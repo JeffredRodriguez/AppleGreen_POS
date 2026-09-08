@@ -29,7 +29,12 @@ import {
 import { agruparLasCuentas } from '@agk/core';
 import type { CuentaAbierta } from '@agk/core';
 import { Mostrador } from '../src/features/take-order';
-import { LasCuentas, Recorrido, TableroDeOrdenes } from '../src/features/orders';
+import {
+  EncabezadoDeOrdenes,
+  LasCuentas,
+  Recorrido,
+  TableroDeOrdenes
+} from '../src/features/orders';
 import { Caja } from '../src/features/cash';
 import { Reportes } from '../src/features/reports';
 import { Tablero } from '../src/features/dashboard';
@@ -450,6 +455,20 @@ const RONDAS_DE_MUESTRA = [
     pagado: 0,
     falta: 3200,
     creadaEn: '2026-09-02T18:40:00.000Z'
+  },
+  /* LA TERCERA EXISTE PARA QUE LA LISTA TENGA QUE RECORTARSE. Se ven dos
+     cuentas y el resto se desplaza adentro del panel; con dos de muestra el
+     tope nunca se activa y no habria nada que mirar. */
+  {
+    id: '01930000-cccc-7000-8000-000000000004',
+    cuentaId: '01930000-cccc-7000-8000-000000000004',
+    numero: '46',
+    tipo: 'dine_in' as const,
+    cliente: 'La mesa de afuera',
+    total: 5100,
+    pagado: 0,
+    falta: 5100,
+    creadaEn: '2026-09-02T19:05:00.000Z'
   }
 ];
 
@@ -506,6 +525,37 @@ const ORDENES_DE_MUESTRA = [
     motivoDeAnulacion: null,
     cuenta: 'ffffffff-0000-7000-8000-000000000004',
     pagado: 2400
+  },
+  /* LAS DOS RONDAS DE LA CUENTA DE DON BETO, las mismas que estan arriba en
+     "Cuentas abiertas": mismos ids, mismos totales, y sin pagar.
+
+     Son las unicas del tablero que deben plata, y tienen que estar. Una orden
+     normal NACE PAGADA —se cobra en el mostrador y recien ahi se escribe—, asi
+     que sin una cuenta abierta la etiqueta de "Sin pagar" no aparece nunca y no
+     hay como mirarla. */
+  {
+    id: '01930000-cccc-7000-8000-000000000001',
+    numero: '38',
+    tipo: 'dine_in' as const,
+    estado: 'preparing' as const,
+    cliente: 'Don Beto',
+    total: 8400,
+    creadaEn: haceMinutos(6),
+    motivoDeAnulacion: null,
+    cuenta: '01930000-cccc-7000-8000-000000000001',
+    pagado: 0
+  },
+  {
+    id: '01930000-cccc-7000-8000-000000000003',
+    numero: '44',
+    tipo: 'dine_in' as const,
+    estado: 'pending' as const,
+    cliente: 'Don Beto',
+    total: 2600,
+    creadaEn: haceMinutos(3),
+    motivoDeAnulacion: null,
+    cuenta: '01930000-cccc-7000-8000-000000000001',
+    pagado: 0
   },
   {
     id: 'ffffffff-0000-7000-8000-000000000005',
@@ -878,10 +928,17 @@ export function Banco() {
               }}
             />
           ) : vista === 'orders' ? (
-            <>
+            /* LA VISTA ENTERA, EN SU ORDEN: encabezado, cuentas, tablero. El
+               encabezado dejó de estar adentro del tablero justamente para
+               poder ir arriba de las cuentas, así que mirarlo suelto acá no
+               probaría el cambio. */
+            <div className="ordenes">
+              <EncabezadoDeOrdenes ordenes={ORDENES_DE_MUESTRA} />
+
               {/* LAS CUENTAS ABIERTAS, arriba del tablero y solo cuando hay.
                   Es el estado que hay que poder mirar: plata que anda afuera,
-                  una con dos rondas y otra sin nombre. */}
+                  una con dos rondas, otra sin nombre y una tercera que es la
+                  que hace aparecer el recorte de la lista. */}
               <LasCuentas
                 cuentas={CUENTAS_DE_MUESTRA}
                 alCobrar={() => Promise.resolve({ ok: true })}
@@ -909,7 +966,7 @@ export function Banco() {
                    mitad de la tarjeta abierta que hay que poder mirar. */
                 historial={() => <Recorrido pasos={RECORRIDO_DE_MUESTRA} empleados={EMPLEADOS_DE_MUESTRA} />}
               />
-            </>
+            </div>
           ) : vista === 'products' && editando === 'producto' ? (
             <EditorDeProducto
               producto={PRODUCTOS_DE_MUESTRA[0] as never}

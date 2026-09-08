@@ -105,7 +105,24 @@ export function LasCuentas({ cuentas, alCobrar, alAnular, alAgregar }: LasCuenta
           <span>Cobrá las cuentas antes de cerrar la caja: después ya no se puede.</span>
         </Estado>
 
-        <ul className="cuentas-lista">
+        {/* LA LISTA SE RECORRE POR DENTRO A PARTIR DE LA TERCERA CUENTA.
+
+            Arriba del tablero, cada cuenta abierta es un bloque alto —nombre,
+            monto, tres botones y el detalle de sus rondas— y con cinco el
+            tablero de la cocina empieza fuera de la pantalla. Se ven dos y el
+            resto se desplaza acá adentro: el total de "Sin cobrar" sigue
+            arriba, entero, así que lo que se recorta es la lista, no el número
+            que dice cuánta plata anda afuera.
+
+            MIENTRAS ALGO ESTÁ ABIERTO, NO SE RECORTA. El panel de cobro y los
+            motivos de anulación se despliegan DEBAJO de su fila: con el tope
+            puesto, abrir el cobro de la tercera cuenta dejaría la casilla del
+            efectivo a medias contra el borde. Se está haciendo una cosa a la
+            vez y esa cosa se ve entera. */}
+        <ul
+          className="cuentas-lista"
+          data-abierta={cobrando === null && anulando === null ? 'no' : 'si'}
+        >
           {cuentas.map((cuenta) => (
             <li className="cuenta" key={cuenta.id}>
               <div className="cuenta-fila">

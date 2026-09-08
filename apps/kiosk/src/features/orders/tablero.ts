@@ -86,6 +86,21 @@ export function armarElTablero(ordenes: readonly OrdenDelTablero[]): Columna[] {
 }
 
 /**
+ * CUÁNTAS PIDEN ALGO TODAVÍA: las tres columnas de trabajo, sin las dos que
+ * solo acumulan. Es el número del encabezado, el que contesta «¿cuánto falta
+ * por hacer?» sin leer el tablero.
+ *
+ * Sale de `armarElTablero` y no de un filtro propio para que «en curso» esté
+ * definido una sola vez: el día que una columna cambie de lado, este número
+ * cambia con ella en vez de quedarse contando lo de antes.
+ */
+export function cuantasEnCurso(ordenes: readonly OrdenDelTablero[]): number {
+  return armarElTablero(ordenes)
+    .filter((c) => !c.guardada)
+    .reduce((suma, c) => suma + c.ordenes.length, 0);
+}
+
+/**
  * Cómo se ve una espera. Solo cuentan las que están esperando ALGO: una orden
  * lista lleva media hora hecha y no pasa nada — está esperando a su dueño, no
  * a la cocina.
@@ -175,6 +190,25 @@ export function siguientePaso(
    distinga de las que todavía no se cobraron. Es la fila que se olvida: el
    cliente pagó, se fue, y su comida sigue en el tablero.
    ========================================================================== */
+
+/**
+ * LO QUE TODAVÍA NO SE COBRÓ.
+ *
+ * Una orden normal NACE PAGADA: se cobra en el mostrador y recién ahí se
+ * escribe (README 5.1). La que no está pagada es de una cuenta abierta —el
+ * cliente come y paga al irse (README 5.24)—, y en el tablero se ve exactamente
+ * igual que todas las demás.
+ *
+ * Esa es la diferencia que hay que poder ver de lejos, y no es de adorno:
+ * entregar una orden pagada es terminarla; entregar una sin pagar es soltar la
+ * comida con la plata todavía afuera, y alguien tiene que ir a cobrarla antes
+ * de que el cliente se levante.
+ *
+ * Una anulada no debe nada: no se cobra ni se entrega (README 5.12).
+ */
+export function sinPagar(orden: OrdenDelTablero): boolean {
+  return orden.estado !== 'cancelled' && orden.pagado < orden.total;
+}
 
 /** Las rondas de esa cuenta. Una orden suelta es una cuenta de una ronda. */
 export function rondasDeLaCuenta(
