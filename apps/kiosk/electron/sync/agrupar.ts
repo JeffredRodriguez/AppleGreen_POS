@@ -164,6 +164,17 @@ const leer = (d: Record<string, unknown> | null | undefined, campo: string): unk
 const texto = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /**
+ * UN CAMPO OPCIONAL, SOLO SI DE VERDAD VINO.
+ *
+ * `texto(undefined)` da `''`, y un `''` en un uuid opcional NO es "no vino":
+ * es un uuid invalido, y hace rechazar el payload entero — o sea que una
+ * columna que falta convertiria la operacion en un elemento del buzon en vez
+ * de dejar que el servidor caiga a su valor por omision.
+ */
+const siVino = (v: unknown, clave: string): Record<string, string> =>
+  typeof v === 'string' && v !== '' ? { [clave]: v } : {};
+
+/**
  * QUE CAMPOS LE FALTAN. Y por que hay que preguntarlo antes de convertir nada.
  *
  * `entero(undefined)` da 0 y `leerJson(undefined)` da [], y como [] suma 0, un
@@ -311,7 +322,13 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
             id,
             openedAt: texto(leer(d, 'opened_at')),
             openingAmount: entero(leer(d, 'opening_amount')),
-            openingBreakdown: leerJson(leer(d, 'opening_breakdown'))
+            openingBreakdown: leerJson(leer(d, 'opening_breakdown')),
+            /* QUIEN LO ELIGIO EN LA PANTALLA. La fila local ya lo trae —o trae
+               la sesion, que es donde cae cuando nadie eligio— y de aca sube
+               tal cual. Sacarlo de la sesion de sync seria peor que no
+               mandarlo: el motor sube cuando hay red, que puede ser a la
+               mañana siguiente y con otra persona en la caja. */
+            ...siVino(leer(d, 'opened_by'), 'openedBy')
           },
           operacion,
           'la apertura de caja no cumple su contrato',
@@ -345,7 +362,9 @@ export function agrupar(operaciones: readonly OperacionCruda[]): Agrupado {
             id,
             closedAt: texto(leer(d, 'closed_at')),
             countedAmount: entero(leer(d, 'counted_amount')),
-            closingBreakdown: leerJson(leer(d, 'closing_breakdown'))
+            closingBreakdown: leerJson(leer(d, 'closing_breakdown')),
+            /* Lo mismo que en la apertura. Ver ahi arriba. */
+            ...siVino(leer(d, 'closed_by'), 'closedBy')
           },
           operacion,
           'el cierre de caja no cumple su contrato',

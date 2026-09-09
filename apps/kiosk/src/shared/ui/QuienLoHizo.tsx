@@ -1,6 +1,7 @@
 import { Boton } from '@agk/ui-glass';
-import { Dialogo } from '../../shared/ui/index.js';
+import { Dialogo } from './Dialogo.js';
 import type { Empleado } from '@agk/core';
+import './quien.css';
 
 /**
  * ¿QUIÉN LA MOVIÓ? — un toque y listo.

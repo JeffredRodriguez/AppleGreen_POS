@@ -260,12 +260,23 @@ const CIERRES_DE_MUESTRA = [
     cerradoPor: 'ffffffff-2222-7000-8000-000000000001',
     contado: 186900,
     esperado: 187400,
-    desgloseDeCierre: [{ valor: 10000, cantidad: 18 }],
+    /* EL DESGLOSE SUMA EL MONTO, como lo exige el contrato. Un dato de muestra
+       que se contradice hace dudar de la pantalla y no del dato. */
+    desgloseDeCierre: [
+      { valor: 10000, cantidad: 18 },
+      { valor: 5000, cantidad: 1 },
+      { valor: 1000, cantidad: 1 },
+      { valor: 500, cantidad: 1 },
+      { valor: 100, cantidad: 4 }
+    ],
     ventasEnEfectivo: 137400,
     movimientos: 0,
     diferencia: -500
   },
   {
+    /* EL QUE SE CERRO ESCRIBIENDO EL MONTO: sin desglose. Es la segunda
+       pestaña, y el unico sitio donde se puede mirar lo que el detalle dice
+       cuando no hay renglones que revisar. */
     ...TURNO_DE_MUESTRA,
     id: 'ffffffff-1111-7000-8000-000000000003',
     abiertoEn: '2026-08-31T12:00:00.000Z',
@@ -273,10 +284,27 @@ const CIERRES_DE_MUESTRA = [
     cerradoPor: 'ffffffff-2222-7000-8000-000000000002',
     contado: 142000,
     esperado: 142000,
-    desgloseDeCierre: [{ valor: 10000, cantidad: 14 }],
+    desgloseDeCierre: [],
     ventasEnEfectivo: 92000,
     movimientos: 0,
     diferencia: 0
+  },
+  {
+    /* EL QUE TODAVIA NO SUBIO, y sin firma: es como se ven los turnos de antes
+       de que la pantalla preguntara quien cerraba. El arqueo lo calcula el
+       servidor, asi que hasta que suba no hay diferencia que mostrar — y un
+       cero ahi se leeria como "cuadro". */
+    ...TURNO_DE_MUESTRA,
+    id: 'ffffffff-1111-7000-8000-000000000004',
+    abiertoEn: '2026-08-30T12:00:00.000Z',
+    cerradoEn: '2026-08-30T23:45:00.000Z',
+    cerradoPor: null,
+    contado: 98000,
+    esperado: null,
+    desgloseDeCierre: [{ valor: 10000, cantidad: 9 }, { valor: 2000, cantidad: 4 }],
+    ventasEnEfectivo: null,
+    movimientos: null,
+    diferencia: null
   }
 ];
 
@@ -947,6 +975,9 @@ export function Banco() {
               ventasEnEfectivo={137400}
               movimientos={cajaAbierta ? MOVIMIENTOS_DE_MUESTRA : []}
               cerrados={CIERRES_DE_MUESTRA}
+              /* Los mismos dos del diálogo de "¿quién la movió?": abrir y
+                 cerrar preguntan lo mismo, con la misma lista. */
+              empleados={EMPLEADOS_DE_MUESTRA}
               huerfanas={2}
               /* Las mismas dos cuentas del tablero de órdenes: el aviso de
                  antes de cerrar es el estado que hay que poder mirar. */

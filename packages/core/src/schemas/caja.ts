@@ -44,27 +44,74 @@ export const denominacionSchema = z.object({
 });
 
 /**
- * EL DESGLOSE TIENE QUE SUMAR EL MONTO.
+ * EL DESGLOSE, SI EXISTE, TIENE QUE SUMAR EL MONTO.
  *
  * Se comprueba aca y no en el servidor a proposito. Un desglose que no cuadra
  * con su total es un error de tecleo de quien esta contando el cajon, y el
  * lugar donde se arregla es la pantalla —con la persona ahi, con la plata en
  * la mano—. Rechazarlo desde el servidor lo convertiria en un elemento del
  * buzon a las once de la noche, cuando ya nadie puede recontar.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * VACIO SI VALE, y es lo unico que cambio de esta regla.
+ *
+ * La pantalla tiene dos formas de decir cuanta plata hay: contar denominacion
+ * por denominacion, o escribir el monto. La segunda existe porque hay noches en
+ * que el cajon ya se conto en la mano y volver a teclear nueve renglones es
+ * trabajo repetido — y porque sin ella la unica salida era inventar un conteo
+ * que cuadrara, que es peor que no tener ninguno.
+ *
+ * Asi que la regla dejo de ser "suma" y paso a ser "o no esta, o suma". Un
+ * arreglo vacio significa "no se desgloso" y es una respuesta legitima; uno con
+ * renglones que no dan el total sigue siendo un error de tecleo, y sigue
+ * frenandose aca.
+ *
+ * LO QUE SE PIERDE, dicho: sin desglose no se puede revisar DONDE estuvo la
+ * diferencia — "anote seis de mil y habia cinco" es una conversacion que
+ * necesita los renglones. Por eso contar sigue siendo lo primero que ofrece la
+ * pantalla, y el monto es la segunda pestaña.
+ * ────────────────────────────────────────────────────────────────────────────
  */
 const desgloseSchema = z.array(denominacionSchema);
 
 const sumaDelDesglose = (d: readonly { valor: number; cantidad: number }[]): number =>
   d.reduce((total, x) => total + x.valor * x.cantidad, 0);
 
+/** O no hay desglose, o el desglose es el monto. No hay tercera. */
+const cuadraElDesglose = (
+  desglose: readonly { valor: number; cantidad: number }[],
+  monto: number
+): boolean => desglose.length === 0 || sumaDelDesglose(desglose) === monto;
+
+/**
+ * QUIEN ABRIO Y QUIEN CERRO, elegidos en la pantalla.
+ *
+ * Es la misma excepcion declarada que `changed_by` en el rastro de una orden, y
+ * por el mismo hecho del mostrador: hay UNA sesion abierta y VARIAS manos. La
+ * caja queda logueada desde la mañana, y quien cuenta el cajon a las once de la
+ * noche casi nunca es quien puso el PIN. Sacado de la sesion, "lo cerro" dice
+ * siempre el mismo nombre — y un dato que no distingue a nadie no prueba nada
+ * mientras ocupa lugar fingiendo que si.
+ *
+ * ES OPCIONAL a proposito: en el buzon puede haber aperturas y cierres viejos
+ * que no lo traen, y exigirlo los convertiria en rechazos permanentes. Sin el,
+ * el servidor cae a la sesion, que es lo que decian antes.
+ *
+ * EL COSTO, escrito: pasa a ser una DECLARACION y no una prueba. Quien esta
+ * frente a la pantalla puede abrir la caja a nombre de otro. Se acepta porque
+ * el dato que reemplaza —el mismo nombre todos los dias— no probaba nada
+ * tampoco, y porque el servidor igual comprueba que sea un empleado que existe,
+ * este activo y no este borrado.
+ */
 export const openShiftPayloadSchema = z
   .object({
     id: idSchema,
     openedAt: instanteSchema,
     openingAmount: colonesPositivosSchema,
-    openingBreakdown: desgloseSchema
+    openingBreakdown: desgloseSchema,
+    openedBy: idSchema.optional()
   })
-  .refine((t) => sumaDelDesglose(t.openingBreakdown) === t.openingAmount, {
+  .refine((t) => cuadraElDesglose(t.openingBreakdown, t.openingAmount), {
     message: 'el desglose de apertura no suma el monto de apertura',
     path: ['openingBreakdown']
   });
@@ -75,9 +122,10 @@ export const closeShiftPayloadSchema = z
     closedAt: instanteSchema,
     /** Lo que se CONTO. Lo esperado lo calcula el servidor; ver la cabecera. */
     countedAmount: colonesPositivosSchema,
-    closingBreakdown: desgloseSchema
+    closingBreakdown: desgloseSchema,
+    closedBy: idSchema.optional()
   })
-  .refine((t) => sumaDelDesglose(t.closingBreakdown) === t.countedAmount, {
+  .refine((t) => cuadraElDesglose(t.closingBreakdown, t.countedAmount), {
     message: 'el desglose de cierre no suma el monto contado',
     path: ['closingBreakdown']
   });

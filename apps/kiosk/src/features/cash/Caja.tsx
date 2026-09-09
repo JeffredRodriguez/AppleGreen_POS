@@ -1,18 +1,28 @@
 import { useState } from 'react';
 import { Boton, Campo, Cifra, Estado, Panel } from '@agk/ui-glass';
-import { desgloseDelConteo, formatearColones, totalDelConteo } from '@agk/core';
-import type { Colones, Denominacion, MovimientoDeCaja, TurnoDeCaja } from '@agk/core';
-import { ContadorDeBilletes } from './ContadorDeBilletes.js';
+import { formatearColones } from '@agk/core';
+import type {
+  Colones,
+  Denominacion,
+  Empleado,
+  MovimientoDeCaja,
+  TurnoDeCaja
+} from '@agk/core';
+import { QuienLoHizo } from '../../shared/ui/index.js';
+import { ContarElCajon } from './ContarElCajon.js';
+import { DetalleDelCierre } from './DetalleDelCierre.js';
 import {
   MOTIVOS_DE_SIEMPRE,
   MOVIMIENTOS_A_MANO,
   arqueo,
   comoSeLee,
-  conteoVacio,
+  conteoEnBlanco,
   esDeUnaAnulacion,
+  loContado,
   resumenDelTurno,
-  yaSeConto
+  yaDijoAlgo
 } from './turno.js';
+import type { ElConteo } from './turno.js';
 
 /**
  * LA CAJA: abrir, mover plata, cerrar.
@@ -38,6 +48,20 @@ import {
  * LA DIFERENCIA NO APARECE HASTA QUE SE CUENTA ALGO. Cero contado sobre
  * ¢187 400 esperados no es "faltan ¢187 400": es que todavía no empezó. Una
  * alarma que se enciende sola y se apaga sola deja de mirarse a la tercera vez.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * ABRIR Y CERRAR PREGUNTAN QUIÉN, con el mismo diálogo que el tablero.
+ *
+ * Hay UNA sesión abierta y VARIAS manos: la caja queda logueada desde las seis
+ * de la mañana, y quien cuenta el cajón a las once de la noche casi nunca es
+ * quien puso el PIN. Con la firma sacada de la sesión, la lista de cierres
+ * decía veinte veces el mismo nombre — un dato que no distingue a nadie.
+ *
+ * Es la misma excepción declarada que `changed_by` en el rastro de una orden, y
+ * tiene el mismo costo: pasa a ser una declaración y no una prueba. Lo que
+ * sigue siendo prueba es `expected_amount`, que lo calcula el servidor con las
+ * órdenes que existen allá y ninguna pantalla puede tocar.
+ * ────────────────────────────────────────────────────────────────────────────
  */
 
 export type ResultadoDeCaja = { ok: true } | { ok: false; motivo: string };
@@ -50,6 +74,8 @@ export interface CajaProps {
   movimientos: readonly MovimientoDeCaja[];
   /** Los últimos cierres, para poder mirar el de ayer sin abrir Reportes. */
   cerrados: readonly TurnoDeCaja[];
+  /** Para preguntar quién abre y quién cierra. Los mismos que edita Ajustes. */
+  empleados: readonly Empleado[];
   /**
    * Órdenes cobradas hoy sin ningún turno (README 5.6). Se puede vender con la
    * caja cerrada; al abrir, el servidor las adopta.
@@ -66,23 +92,44 @@ export interface CajaProps {
    */
   deudaSinCobrar: Colones;
   quien: (empleadoId: string) => string;
-  alAbrir: (desglose: Denominacion[]) => Promise<ResultadoDeCaja>;
+  alAbrir: (
+    monto: Colones,
+    desglose: Denominacion[],
+    quien: string
+  ) => Promise<ResultadoDeCaja>;
   alMover: (
     tipo: 'add' | 'drop',
     monto: Colones,
     motivo: string
   ) => Promise<ResultadoDeCaja>;
-  alCerrar: (desglose: Denominacion[]) => Promise<ResultadoDeCaja>;
+  alCerrar: (
+    monto: Colones,
+    desglose: Denominacion[],
+    quien: string
+  ) => Promise<ResultadoDeCaja>;
 }
 
 /** En qué está la pantalla. Uno por vez: contar el cajón no admite distracción. */
 type Paso = 'mirando' | 'cerrando';
+
+/**
+ * LO QUE ESPERA UNA FIRMA.
+ *
+ * El monto y el desglose se congelan al tocar el botón y no se vuelven a leer
+ * del conteo: entre la pregunta y la respuesta nadie puede tocar los campos
+ * —el velo los tapa— pero congelarlos es lo que garantiza que lo que se guarda
+ * es lo que decía el botón que se tocó.
+ */
+type Firmando =
+  | { que: 'abrir' | 'cerrar'; monto: Colones; desglose: Denominacion[] }
+  | null;
 
 export function Caja({
   turno,
   ventasEnEfectivo,
   movimientos,
   cerrados,
+  empleados,
   huerfanas,
   deudaSinCobrar,
   quien,
@@ -90,20 +137,23 @@ export function Caja({
   alMover,
   alCerrar
 }: CajaProps) {
-  const [conteo, setConteo] = useState(conteoVacio);
+  const [conteo, setConteo] = useState<ElConteo>(conteoEnBlanco);
   const [paso, setPaso] = useState<Paso>('mirando');
+  const [firmando, setFirmando] = useState<Firmando>(null);
+  const [mirando, setMirando] = useState<TurnoDeCaja | null>(null);
   const [moviendo, setMoviendo] = useState<'add' | 'drop' | null>(null);
   const [monto, setMonto] = useState('');
   const [motivo, setMotivo] = useState('');
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
 
-  const contado = totalDelConteo(conteo);
-  const empezoAContar = yaSeConto(conteo);
+  const contado = loContado(conteo);
+  const contesto = yaDijoAlgo(conteo);
 
   const limpiar = (): void => {
-    setConteo(conteoVacio());
+    setConteo(conteoEnBlanco());
     setPaso('mirando');
+    setFirmando(null);
     setMoviendo(null);
     setMonto('');
     setMotivo('');
@@ -113,6 +163,7 @@ export function Caja({
   /** Una sola puerta para las tres acciones: nadie se olvida de apagar `ocupado`. */
   const hacer = (accion: () => Promise<ResultadoDeCaja>): void => {
     setError('');
+    setFirmando(null);
     setOcupado(true);
     void accion()
       .then((r) => {
@@ -122,6 +173,33 @@ export function Caja({
       .catch(() => setError('No se pudo escribir en la base local.'))
       .finally(() => setOcupado(false));
   };
+
+  /** La firma, que es el último paso de abrir y de cerrar. */
+  const laFirma =
+    firmando === null ? null : (
+      <QuienLoHizo
+        pregunta={firmando.que === 'abrir' ? '¿Quién abre la caja?' : '¿Quién cierra la caja?'}
+        titulo={
+          firmando.que === 'abrir'
+            ? `Abre con ${formatearColones(firmando.monto)}`
+            : `Cierra con ${formatearColones(firmando.monto)} contados`
+        }
+        empleados={empleados}
+        alElegir={(empleadoId) =>
+          hacer(() =>
+            firmando.que === 'abrir'
+              ? alAbrir(firmando.monto, firmando.desglose, empleadoId)
+              : alCerrar(firmando.monto, firmando.desglose, empleadoId)
+          )
+        }
+        alCerrar={() => setFirmando(null)}
+      />
+    );
+
+  const elDetalle =
+    mirando === null ? null : (
+      <DetalleDelCierre turno={mirando} quien={quien} alCerrar={() => setMirando(null)} />
+    );
 
   /* ---------------------------------------------------------------------- */
   /* LA CAJA CERRADA: contar lo que se pone y abrir.                          */
@@ -134,7 +212,7 @@ export function Caja({
             <section className="caja-abrir">
               <header className="caja-titulo">
                 <h1>Caja cerrada</h1>
-                <p>Contá con cuánto empieza el cajón.</p>
+                <p>Contá con cuánto empieza el cajón, o escribí el monto.</p>
               </header>
 
               {huerfanas > 0 ? (
@@ -143,7 +221,7 @@ export function Caja({
                 </Estado>
               ) : null}
 
-              <ContadorDeBilletes conteo={conteo} alContar={setConteo} total={contado} />
+              <ContarElCajon conteo={conteo} alContar={setConteo} etiqueta="Con cuánto abre" />
 
               {error === '' ? null : (
                 <Estado forma="barra" tono="error">
@@ -151,28 +229,39 @@ export function Caja({
                 </Estado>
               )}
 
+              {/* MIENTRAS NO HAY NADA CONTADO NO ES EL ACENTO. Un botón de
+                  acento apagado al 42% sobre el panel es una mancha verde que
+                  no se lee ni como botón ni como aviso; en neutro se lee como
+                  lo que es: todavía no hay nada que hacer. */}
               <Boton
-                variante="acento"
+                variante={contesto ? 'acento' : 'normal'}
                 peso="principal"
                 ancho="completo"
-                disabled={ocupado || !empezoAContar}
-                onClick={() => hacer(() => alAbrir(desgloseDelConteo(conteo)))}
+                disabled={ocupado || !contesto}
+                onClick={() =>
+                  setFirmando({ que: 'abrir', monto: contado.monto, desglose: contado.desglose })
+                }
               >
-                {empezoAContar ? `Abrir caja con ${formatearColones(contado)}` : 'Contá el cajón'}
+                {contesto
+                  ? `Abrir caja con ${formatearColones(contado.monto)}`
+                  : 'Contá el cajón o escribí el monto'}
               </Boton>
             </section>
           </Panel>
         </div>
 
         <div className="caja-columna">
-          <UltimosCierres cerrados={cerrados} quien={quien} />
+          <UltimosCierres cerrados={cerrados} quien={quien} alVer={setMirando} />
         </div>
+
+        {laFirma}
+        {elDetalle}
       </div>
     );
   }
 
   const resumen = resumenDelTurno(turno, ventasEnEfectivo, movimientos);
-  const cuenta = arqueo(contado, resumen.esperado, empezoAContar);
+  const cuenta = arqueo(contado.monto, resumen.esperado, contesto);
 
   /* ---------------------------------------------------------------------- */
   /* CERRANDO: contar el cajón contra lo que debería haber.                   */
@@ -188,7 +277,7 @@ export function Caja({
                 <p>Contá lo que hay. Lo esperado ya está calculado.</p>
               </header>
 
-              <ContadorDeBilletes conteo={conteo} alContar={setConteo} total={contado} />
+              <ContarElCajon conteo={conteo} alContar={setConteo} etiqueta="Contado" />
 
               <div className="caja-arqueo">
                 <div className="caja-renglon">
@@ -239,12 +328,20 @@ export function Caja({
                   Volver
                 </Boton>
                 <Boton
-                  variante="acento"
+                  variante={contesto ? 'acento' : 'normal'}
                   peso="principal"
-                  disabled={ocupado || !empezoAContar}
-                  onClick={() => hacer(() => alCerrar(desgloseDelConteo(conteo)))}
+                  disabled={ocupado || !contesto}
+                  onClick={() =>
+                    setFirmando({
+                      que: 'cerrar',
+                      monto: contado.monto,
+                      desglose: contado.desglose
+                    })
+                  }
                 >
-                  Cerrar con {formatearColones(contado)}
+                  {contesto
+                    ? `Cerrar con ${formatearColones(contado.monto)}`
+                    : 'Contá el cajón o escribí el monto'}
                 </Boton>
               </div>
             </section>
@@ -254,6 +351,8 @@ export function Caja({
         <div className="caja-columna">
           <Movimientos movimientos={movimientos} />
         </div>
+
+        {laFirma}
       </div>
     );
   }
@@ -346,7 +445,7 @@ export function Caja({
               <Boton
                 variante="acento"
                 onClick={() => {
-                  setConteo(conteoVacio());
+                  setConteo(conteoEnBlanco());
                   setMoviendo(null);
                   setError('');
                   setPaso('cerrando');
@@ -385,6 +484,7 @@ export function Caja({
                     <Boton
                       key={m}
                       variante={motivo === m ? 'normal' : 'fantasma'}
+                      aria-pressed={motivo === m}
                       onClick={() => setMotivo(m)}
                     >
                       {m}
@@ -415,8 +515,10 @@ export function Caja({
 
       <div className="caja-columna">
         <Movimientos movimientos={movimientos} />
-        <UltimosCierres cerrados={cerrados} quien={quien} />
+        <UltimosCierres cerrados={cerrados} quien={quien} alVer={setMirando} />
       </div>
+
+      {elDetalle}
     </div>
   );
 }
@@ -444,11 +546,13 @@ function Movimientos({ movimientos }: { movimientos: readonly MovimientoDeCaja[]
   return (
     <Panel>
       <section className="caja-lista">
-        <h2>Entradas y salidas</h2>
+        <header className="caja-lista-titulo">
+          <h2>Entradas y salidas</h2>
+        </header>
         {movimientos.length === 0 ? (
           <p className="caja-vacio">Todavía no se movió plata en este turno.</p>
         ) : (
-          <ul>
+          <ul className="caja-movimientos">
             {movimientos.map((m) => (
               <li key={m.id} data-anulacion={esDeUnaAnulacion(m) ? 'si' : 'no'}>
                 <span className="caja-mov-que">{comoSeLee(m)}</span>
@@ -467,28 +571,51 @@ function Movimientos({ movimientos }: { movimientos: readonly MovimientoDeCaja[]
   );
 }
 
+/**
+ * LOS CIERRES ANTERIORES.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * ERAN TREINTA RENGLONES DE CUATRO COLUMNAS, y ninguno se podía abrir.
+ *
+ * Ocupaban la columna entera de arriba abajo, todos iguales, y lo que decían
+ * —fecha, nombre, "sin subir", monto— no alcanzaba para revisar nada. Un cierre
+ * viejo se mira por un motivo y uno solo: algo no cuadró y hay que entender
+ * qué pasó esa noche.
+ *
+ * Ahora cada uno es un BOTÓN que abre el arqueo entero, la lista se desplaza en
+ * su propia caja en vez de empujar la pantalla, y arriba dice cuántos hay — que
+ * es el dato que la lista larga daba haciendo scroll.
+ *
+ * LO QUE SE LEE SIN ABRIR SIGUE SIENDO LA DIFERENCIA: si cuadró no hay nada que
+ * revisar, y si no cuadró es lo único que importa. El monto contado va al lado,
+ * tenue, porque es lo que hace falta cuando sí hay algo que revisar.
+ * ────────────────────────────────────────────────────────────────────────────
+ */
 function UltimosCierres({
   cerrados,
-  quien
+  quien,
+  alVer
 }: {
   cerrados: readonly TurnoDeCaja[];
   quien: (empleadoId: string) => string;
+  alVer: (turno: TurnoDeCaja) => void;
 }) {
   return (
     <Panel>
       <section className="caja-lista">
-        <h2>Cierres anteriores</h2>
+        <header className="caja-lista-titulo">
+          <h2>Cierres anteriores</h2>
+          {cerrados.length === 0 ? null : (
+            <span className="caja-lista-cuenta">{cerrados.length}</span>
+          )}
+        </header>
+
         {cerrados.length === 0 ? (
           <p className="caja-vacio">Todavía no se cerró ninguna caja.</p>
         ) : (
-          <ul>
+          <ul className="caja-cierres">
             {cerrados.map((t) => {
               /*
-               * LO QUE SE MIRA DE UN CIERRE VIEJO ES LA DIFERENCIA, no el
-               * monto: si cuadró no hay nada que revisar, y si no cuadró es lo
-               * único que importa. El monto contado va al lado, tenue, porque
-               * es el dato que hace falta cuando sí hay algo que revisar.
-               *
                * `difference` puede ser nula mientras el cierre no subió: la
                * calcula el servidor. Hasta entonces se dice eso y no un cero,
                * que se leería como "cuadró".
@@ -496,22 +623,35 @@ function UltimosCierres({
               const d = t.diferencia;
               return (
                 <li key={t.id}>
-                  <span className="caja-mov-que">{dia(t.cerradoEn)}</span>
-                  <span className="caja-mov-motivo">
-                    {t.cerradoPor === null ? '' : quien(t.cerradoPor)}
-                  </span>
-                  {d === null ? (
-                    <Estado forma="punto" tono="neutro" hueco>
-                      sin subir
-                    </Estado>
-                  ) : (
-                    <Estado forma="punto" tono={d === 0 ? 'ok' : 'aviso'}>
-                      {d === 0
-                        ? 'cuadró'
-                        : `${d > 0 ? 'sobró' : 'faltó'} ${formatearColones(Math.abs(d))}`}
-                    </Estado>
-                  )}
-                  <Cifra tamano="tenue">{formatearColones(t.contado ?? 0)}</Cifra>
+                  <button
+                    type="button"
+                    className="cierre"
+                    onClick={() => alVer(t)}
+                    aria-label={`Ver el cierre del ${dia(t.cerradoEn)}`}
+                  >
+                    <span className="cierre-cuando">
+                      <span className="cierre-dia">
+                        {dia(t.cerradoEn)} · {hora(t.cerradoEn ?? '')}
+                      </span>
+                      <span className="cierre-firma">
+                        {t.cerradoPor === null ? 'sin firma' : quien(t.cerradoPor)}
+                      </span>
+                    </span>
+
+                    {d === null ? (
+                      <Estado forma="punto" tono="neutro" hueco>
+                        sin subir
+                      </Estado>
+                    ) : (
+                      <Estado forma="punto" tono={d === 0 ? 'ok' : 'aviso'}>
+                        {d === 0
+                          ? 'cuadró'
+                          : `${d > 0 ? 'sobró' : 'faltó'} ${formatearColones(Math.abs(d))}`}
+                      </Estado>
+                    )}
+
+                    <Cifra tamano="tenue">{formatearColones(t.contado ?? 0)}</Cifra>
+                  </button>
                 </li>
               );
             })}

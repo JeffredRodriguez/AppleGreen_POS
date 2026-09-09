@@ -65,7 +65,8 @@ export function LaCaja({ dia }: LaCajaProps) {
     );
   }
 
-  const quien = comoSeLlama(empleados.estado === 'listo' ? empleados.filas : []);
+  const equipo = empleados.estado === 'listo' ? empleados.filas : [];
+  const quien = comoSeLlama(equipo);
   const losCerrados = cerrados.estado === 'listo' ? cerrados.filas : [];
   /*
    * Las huérfanas se cuentan aunque la consulta falle: cero es lo mismo que
@@ -87,6 +88,7 @@ export function LaCaja({ dia }: LaCajaProps) {
         ventasEnEfectivo={0}
         movimientos={[]}
         cerrados={losCerrados}
+        empleados={equipo}
         huerfanas={sinTurno}
         deudaSinCobrar={deuda}
         quien={quien}
@@ -102,6 +104,7 @@ export function LaCaja({ dia }: LaCajaProps) {
       turno={turno}
       dia={dia}
       cerrados={losCerrados}
+      empleados={equipo}
       huerfanas={sinTurno}
       deudaSinCobrar={deuda}
       quien={quien}
@@ -113,6 +116,7 @@ function ConElTurnoAbierto({
   turno,
   dia,
   cerrados,
+  empleados,
   huerfanas,
   deudaSinCobrar,
   quien
@@ -120,6 +124,7 @@ function ConElTurnoAbierto({
   turno: TurnoDeCaja;
   dia: string;
   cerrados: readonly TurnoDeCaja[];
+  empleados: readonly Empleado[];
   huerfanas: number;
   deudaSinCobrar: number;
   quien: (id: string) => string;
@@ -140,12 +145,15 @@ function ConElTurnoAbierto({
       ventasEnEfectivo={efectivo.estado === 'listo' ? (efectivo.filas[0] ?? 0) : 0}
       movimientos={movimientos.estado === 'listo' ? movimientos.filas : []}
       cerrados={cerrados}
+      empleados={empleados}
       huerfanas={huerfanas}
       deudaSinCobrar={deudaSinCobrar}
       quien={quien}
       alAbrir={abrir}
       alMover={mover}
-      alCerrar={(desglose) => cerrar(desglose, turno.id)}
+      alCerrar={(monto, desglose, quienCierra) =>
+        cerrar(monto, desglose, quienCierra, turno.id)
+      }
     />
   );
 }
@@ -157,8 +165,12 @@ function ConElTurnoAbierto({
  * reintento de la cola con el mismo id no abre un segundo turno ni anota dos
  * veces la misma plata.
  */
-function abrir(desglose: Denominacion[]): Promise<ResultadoDeCaja> {
-  return escribir({ nombre: 'abrirTurno', id: uuidV7(), desglose });
+function abrir(
+  monto: number,
+  desglose: Denominacion[],
+  quien: string
+): Promise<ResultadoDeCaja> {
+  return escribir({ nombre: 'abrirTurno', id: uuidV7(), monto, desglose, quien });
 }
 
 function mover(
@@ -174,11 +186,16 @@ function mover(
  * esa fila. Sin turno abierto no hay nada que cerrar — el caso existe porque la
  * pantalla cerrada comparte las tres acciones.
  */
-function cerrar(desglose: Denominacion[], turnoId?: string): Promise<ResultadoDeCaja> {
+function cerrar(
+  monto: number,
+  desglose: Denominacion[],
+  quien: string,
+  turnoId?: string
+): Promise<ResultadoDeCaja> {
   if (turnoId === undefined) {
     return Promise.resolve({ ok: false, motivo: 'No hay ninguna caja abierta.' });
   }
-  return escribir({ nombre: 'cerrarTurno', id: turnoId, desglose });
+  return escribir({ nombre: 'cerrarTurno', id: turnoId, monto, desglose, quien });
 }
 
 /** Una función y no un mapa: quien la usa pregunta por un id, no recorre una lista. */

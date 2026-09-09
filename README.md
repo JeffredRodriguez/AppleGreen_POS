@@ -182,7 +182,7 @@ codeKiosk/
 │        │  └─ settings/
 │        ├─ shared/
 │        │  ├─ datos/             # useConsulta(), escribir(), urlDeFoto()
-│        │  ├─ ui/                # componentes de negocio reutilizados
+│        │  ├─ ui/                # negocio reutilizado: diálogos, cobro, quién lo hizo
 │        │  ├─ hooks/
 │        │  ├─ lib/               # formatters, helpers
 │        │  └─ constants/
@@ -512,16 +512,81 @@ pantalla dice que debería haber, la persona cuenta el cajón, le sobra plata qu
 explicar, y anota una diferencia falsa. Con él, el número local es **el mismo** que va a
 calcular `close_shift`, porque las huérfanas del día son exactamente las que el servidor adopta.
 
-**El monto no se teclea: sale del desglose.** No hay un campo "con cuánto abrís" al lado del
-contador de billetes. Los dos payloads tienen un `refine` que exige que el desglose sume el
-monto, y derivándolo esa condición no se puede violar. Pero la razón de fondo es otra: un total
-suelto **no se puede auditar**. Cuando el arqueo no da, lo único que permite encontrar dónde
-estuvo el error es el renglón — "anoté seis de mil y había cinco".
+**El monto sale del desglose, y contar es lo primero que ofrece la pantalla.** La razón no es
+el `refine` del payload: es que un total suelto **no se puede auditar**. Cuando el arqueo no da,
+lo único que permite encontrar dónde estuvo el error es el renglón — "anoté seis de mil y había
+cinco". (Escribir el monto sí se puede, desde F6; es la segunda pestaña y está más abajo.)
 
 **La diferencia no aparece hasta que se cuenta algo.** Cero contado sobre ¢187 400 esperados no
 es "faltan ¢187 400": es que todavía no empezó. Una alarma que se enciende sola al abrir la
 pantalla y se apaga sola al terminar de contar deja de mirarse a la tercera vez, y la que hay
 que mirar es la única que importa en todo el día.
+
+#### La segunda pasada de Caja: contar o escribir, y un cierre que se puede abrir
+
+Cuatro cosas que solo se ven con la pantalla llena de cierres de verdad.
+
+**Contar el cajón era la única forma de decir cuánta plata hay.** Y contar es mejor —es lo único
+que después permite revisar DÓNDE estuvo la diferencia—, pero hay noches en que el cajón ya se
+contó en la mano, con la plata sobre la mesa, y repartir el total en nueve casillas es hacer dos
+veces el mismo trabajo. Sin una salida, la salida se inventa: **se teclean billetes cualquiera
+hasta que el total dé**, y eso es un desglose falso — peor que ninguno, porque miente con la
+forma de un dato bueno.
+
+Así que abrir y cerrar tienen **dos pestañas**: *Contar el cajón* (la que abre) y *Escribir el
+monto*. La regla del contrato dejó de ser "el desglose suma el monto" y pasó a ser **"o no está,
+o suma"**: un arreglo vacío significa "no se desglosó" y es una respuesta legítima; uno con
+renglones que no dan el total sigue siendo un error de tecleo, y se sigue frenando en la
+pantalla — con la persona ahí y la plata en la mano.
+
+Tres detalles que no se ven:
+
+- **Cambiar de pestaña no copia nada.** Copiar el total a la casilla del monto crearía la
+  ilusión de que los dos números son el mismo: se escribe 50 000, se vuelve a contar para
+  comprobar, sale 48 000 — y ahí hay dos respuestas y ninguna regla que diga cuál gana. Vale la
+  del modo que esté a la vista, que es el número que dice el botón.
+- **Un cero escrito SÍ es una respuesta.** Un cajón que abre con ¢0 existe —no hay fondo para
+  vuelto—. Lo que no se puede guardar es el cero de no haber tocado nada, y son dos ceros
+  distintos.
+- **Son pestañas de verdad** (`role="tablist"`, flechas del teclado) y no dos botones con
+  `aria-pressed` como el resto de la app: `aria-pressed` dice "esto queda puesto", y acá lo que
+  pasa es que cambia lo de abajo.
+
+**Quién abrió y quién cerró decía siempre el mismo nombre.** Salía de `auth_employee_id()`, y en
+el mostrador hay **una sesión abierta y varias manos**: la caja queda logueada desde las seis de
+la mañana y quien cuenta el cajón a las once de la noche casi nunca es quien puso el PIN. La
+lista de cierres eran veinte renglones firmados por la misma persona — un dato que no distingue
+a nadie mientras ocupa lugar fingiendo que sí.
+
+Ahora abrir y cerrar **preguntan quién**, con el mismo diálogo que el tablero de órdenes. Es la
+misma excepción declarada que `changed_by` (§5.12), con el mismo costo escrito: **pasa a ser una
+declaración y no una prueba** — quien está frente a la pantalla puede cerrar la caja a nombre de
+otro. Se acepta porque el dato que reemplaza no probaba nada tampoco, y porque lo que de verdad
+sostiene el arqueo no es la firma: es `expected_amount`, que lo calcula el servidor con las
+órdenes que existen allá y ninguna pantalla puede tocar. El campo es **opcional** —en el buzón
+puede haber aperturas encoladas antes de hoy— y **se valida**: tiene que ser un empleado que
+exista, esté activo y no esté borrado.
+
+Y como el diálogo ahora lo usan dos rebanadas, `QuienLoHizo` subió a `shared/ui/` (README 3,
+regla 1: al segundo cliente se sube).
+
+**"Cierres anteriores" eran treinta renglones que no se podían abrir.** Ocupaban la columna
+entera de arriba abajo, todos iguales, y lo que decían —fecha, nombre, "sin subir", monto— no
+alcanzaba para revisar nada. Un cierre viejo se mira por un motivo y uno solo: algo no cuadró y
+hay que entender qué pasó esa noche.
+
+Ahora cada uno es un **botón que abre el arqueo entero**: a qué hora se abrió y a qué hora se
+cerró, cuánto duró el turno, quién hizo cada cosa, los tres sumandos de lo que debería haber, el
+veredicto, y **el desglose guardado** — que es lo único que permite encontrar dónde estuvo el
+error. Si se cerró escribiendo el monto no hay ninguno, y eso también se dice: el hueco es un
+dato, y "no se anotó" no es lo mismo que "no se puede saber". La lista se desplaza en su propia
+caja en vez de empujar la pantalla, y arriba dice cuántos hay.
+
+**Y dos cosas del dibujo.** Los renglones del conteo se leen ahora como una multiplicación
+—"₡20 000 × 3 = ₡60 000"— porque el valor iba pegado a la derecha y el total de la fila flotaba
+en el hueco que sobrara, así que las dos columnas no alineaban entre sí. Y el botón de abrir
+dejó de ser un acento apagado al 42% sobre el panel —una mancha verde que no se lee ni como
+botón ni como aviso— mientras no hay nada contado.
 
 ### 5.7 Impresión: puerto y adaptadores
 
@@ -599,22 +664,28 @@ reportes, apertura y cierre de caja y anulaciones, lo puede hacer cualquiera de 
 `closed_by`, `changed_by`— y eso queda para siempre. En un negocio de dos personas, un permiso
 que nadie puede ejercer solo hace que el dueño tenga que estar presente para todo.
 
-**Y todos salen de la sesión menos uno.** `applied_by`, `cancelled_by`, `opened_by` y
-`closed_by` los pone el proceso principal con el empleado autenticado, precisamente para que la
-pantalla no pueda escribirlos a nombre de otro.
+**Y todos salen de la sesión menos tres.** `applied_by` y `cancelled_by` los pone el proceso
+principal con el empleado autenticado, precisamente para que la pantalla no pueda escribirlos a
+nombre de otro.
 
-`changed_by` es la excepción, declarada en F6 con el costo escrito: **lo elige la pantalla**, en
-un diálogo de un toque. La razón es un hecho del mostrador, no una comodidad — hay **una sesión
-abierta y varias manos**: la caja queda logueada todo el día y la orden la prepara quien esté
-libre. Con el autor sacado de la sesión, el recorrido de una orden diría el mismo nombre en sus
-cuatro renglones, y un historial que no distingue a nadie no prueba nada mientras ocupa lugar
-fingiendo que sí.
+`changed_by`, `opened_by` y `closed_by` son la excepción, declarada en F6 con el costo escrito:
+**los elige la pantalla**, en un diálogo de un toque. La razón es un hecho del mostrador, no una
+comodidad — hay **una sesión abierta y varias manos**: la caja queda logueada todo el día, la
+orden la prepara quien esté libre, y quien cuenta el cajón a las once de la noche casi nunca es
+quien puso el PIN a las seis de la mañana. Con el autor sacado de la sesión, el recorrido de una
+orden decía el mismo nombre en sus cuatro renglones y la lista de cierres el mismo nombre veinte
+veces: un dato que no distingue a nadie no prueba nada mientras ocupa lugar fingiendo que sí.
 
-Lo que se pierde: ese campo pasa a ser una **declaración**, no una prueba. Quien esté frente a
-la pantalla puede anotar un avance a nombre de otro. Lo que sigue siendo prueba es
-`cancelled_by` —que es plata— y se dejó saliendo de la sesión, aunque el rastro de esa misma
-anulación lleve otro nombre: son dos preguntas distintas, quién lo hizo y desde dónde se
-autorizó, y juntarlas en una columna era perder la segunda.
+Lo que se pierde: esos campos pasan a ser una **declaración**, no una prueba. Quien esté frente
+a la pantalla puede anotar un avance —o un cierre— a nombre de otro. Los tres se validan del
+lado del servidor (que sea un empleado que existe, esté activo y no esté borrado) y los tres son
+opcionales, porque en el buzón hay operaciones encoladas de antes que no los traen.
+
+Lo que sigue siendo prueba es `cancelled_by` —que es plata— y se dejó saliendo de la sesión,
+aunque el rastro de esa misma anulación lleve otro nombre: son dos preguntas distintas, quién lo
+hizo y desde dónde se autorizó, y juntarlas en una columna era perder la segunda. En la caja, lo
+que hace ese papel no es ninguna firma: es `expected_amount`, que lo calcula el servidor con las
+órdenes que existen allá y ninguna pantalla puede tocar.
 
 El servidor valida el autor declarado: tiene que ser un empleado que exista, esté activo y no
 esté borrado. Y lo acepta ausente, porque en el buzón hay cambios encolados antes de que el
@@ -2029,7 +2100,8 @@ Notas:
   la pantalla: cada tarjeta del tablero abre su recorrido —qué estados tuvo, a qué hora y quién
   la movió—. Un rastro que ninguna pantalla puede mirar no es un rastro, es una columna.
 - **`OrderStatusHistory.changed_by` es la persona que se declaró en la pantalla**, no la de la
-  sesión. Es la excepción de §5.8, con su costo escrito ahí.
+  sesión — y desde F6, `cash_shifts.opened_by` y `closed_by` también. Son la excepción de §5.8,
+  con su costo escrito ahí.
 - Las columnas `discount_total` y `tax_total` existen desde la primera migración aunque hoy
   vayan en cero (§12, decisiones pendientes). Agregarlas después es migrar todas las órdenes
   históricas.

@@ -1262,7 +1262,7 @@ describe('abrir la caja', () => {
 
     const r = await aplicar(
       db,
-      { nombre: 'abrirTurno', id: TURNO, desglose: CINCUENTA_MIL },
+      { nombre: 'abrirTurno', id: TURNO, monto: 50000, desglose: CINCUENTA_MIL },
       '2026-09-01T12:00:00.000Z',
       CONTEXTO
     );
@@ -1284,7 +1284,7 @@ describe('abrir la caja', () => {
     const { db, hecho } = baseFalsa();
     await aplicar(
       db,
-      { nombre: 'abrirTurno', id: TURNO, desglose: [] },
+      { nombre: 'abrirTurno', id: TURNO, monto: 0, desglose: [] },
       '2026-01-01T00:00:00.000Z',
       CONTEXTO
     );
@@ -1303,7 +1303,7 @@ describe('abrir la caja', () => {
 
     const r = await aplicar(
       db,
-      { nombre: 'abrirTurno', id: MOV, desglose: CINCUENTA_MIL },
+      { nombre: 'abrirTurno', id: MOV, monto: 50000, desglose: CINCUENTA_MIL },
       undefined,
       CONTEXTO
     );
@@ -1312,9 +1312,83 @@ describe('abrir la caja', () => {
     expect(inserts(hecho)).toEqual([]);
   });
 
+  /*
+   * EL MONTO ESCRITO, SIN DESGLOSE. Es la segunda pestaña de la pantalla, y
+   * existe porque sin ella la salida se inventa: se teclean billetes cualquiera
+   * hasta que el total de, y eso es un desglose FALSO.
+   */
+  it('abre con el monto escrito y el desglose vacio', async () => {
+    const { db, hecho } = baseFalsa();
+
+    const r = await aplicar(
+      db,
+      { nombre: 'abrirTurno', id: TURNO, monto: 27050, desglose: [] },
+      '2026-09-01T12:00:00.000Z',
+      CONTEXTO
+    );
+
+    expect(r).toEqual({ ok: true, id: TURNO });
+    const abrir = hecho.find((h) => h.sql.startsWith('INSERT INTO cash_shifts'));
+    expect(abrir?.params[3]).toBe(27050);
+    expect(abrir?.params[4]).toBe('[]');
+  });
+
+  /**
+   * UN DESGLOSE QUE EXISTE Y NO CUADRA SIGUE SIENDO UN ERROR DE TECLEO, y se
+   * frena aca — con la persona delante y la plata en la mano. La regla cambio
+   * de "suma" a "o no esta, o suma"; no desaparecio.
+   */
+  it('un monto que no cuadra con el desglose no se escribe', async () => {
+    const { db, hecho } = baseFalsa();
+
+    const r = await aplicar(
+      db,
+      { nombre: 'abrirTurno', id: TURNO, monto: 48000, desglose: CINCUENTA_MIL },
+      undefined,
+      CONTEXTO
+    );
+
+    expect(r.ok).toBe(false);
+    expect(inserts(hecho)).toEqual([]);
+  });
+
+  /**
+   * QUIEN LA ABRIO LO ELIGE LA PANTALLA. Una sesion abierta y varias manos: la
+   * caja queda logueada desde la mañana y quien la abre no siempre es quien
+   * puso el PIN.
+   */
+  it('el turno lo firma quien se eligio en la pantalla', async () => {
+    const { db, hecho } = baseFalsa();
+    const otro = '01930000-7777-7000-8000-000000000002';
+
+    await aplicar(
+      db,
+      { nombre: 'abrirTurno', id: TURNO, monto: 0, desglose: [], quien: otro },
+      undefined,
+      CONTEXTO
+    );
+
+    const abrir = hecho.find((h) => h.sql.startsWith('INSERT INTO cash_shifts'));
+    expect(abrir?.params[2]).toBe(otro);
+  });
+
+  /** Sin firma elegida, la sesion: es lo que se escribia antes. */
+  it('sin firma elegida queda la sesion', async () => {
+    const { db, hecho } = baseFalsa();
+    await aplicar(
+      db,
+      { nombre: 'abrirTurno', id: TURNO, monto: 0, desglose: [] },
+      undefined,
+      CONTEXTO
+    );
+
+    const abrir = hecho.find((h) => h.sql.startsWith('INSERT INTO cash_shifts'));
+    expect(abrir?.params[2]).toBe(CONTEXTO.employeeId);
+  });
+
   it('sin saber quien abre no se escribe: el turno lleva firma', async () => {
     const { db, hecho } = baseFalsa();
-    const r = await aplicar(db, { nombre: 'abrirTurno', id: TURNO, desglose: [] });
+    const r = await aplicar(db, { nombre: 'abrirTurno', id: TURNO, monto: 0, desglose: [] });
 
     expect(r).toEqual({ ok: false, motivo: 'No se pudo saber quién abre la caja.' });
     expect(inserts(hecho)).toEqual([]);
@@ -1425,7 +1499,7 @@ describe('cerrar la caja', () => {
 
     await aplicar(
       db,
-      { nombre: 'cerrarTurno', id: TURNO, desglose: CINCUENTA_MIL },
+      { nombre: 'cerrarTurno', id: TURNO, monto: 50000, desglose: CINCUENTA_MIL },
       '2026-09-01T23:00:00.000Z',
       CONTEXTO
     );
@@ -1449,7 +1523,7 @@ describe('cerrar la caja', () => {
     const { db, hecho } = baseFalsa(ABIERTO);
     await aplicar(
       db,
-      { nombre: 'cerrarTurno', id: TURNO, desglose: [] },
+      { nombre: 'cerrarTurno', id: TURNO, monto: 0, desglose: [] },
       undefined,
       CONTEXTO
     );
@@ -1462,7 +1536,7 @@ describe('cerrar la caja', () => {
   /** Las anuladas cuentan: lo que saca su plata es el payout (README 5.12). */
   it('el efectivo del turno no filtra por estado', async () => {
     const { db, hecho } = baseFalsa(ABIERTO);
-    await aplicar(db, { nombre: 'cerrarTurno', id: TURNO, desglose: [] }, undefined, CONTEXTO);
+    await aplicar(db, { nombre: 'cerrarTurno', id: TURNO, monto: 0, desglose: [] }, undefined, CONTEXTO);
 
     const consulta = hecho.find((h) => h.sql.includes('FROM order_payments p'));
     expect(consulta?.sql).not.toContain('status');
@@ -1478,7 +1552,7 @@ describe('cerrar la caja', () => {
 
     const r = await aplicar(
       db,
-      { nombre: 'cerrarTurno', id: TURNO, desglose: CINCUENTA_MIL },
+      { nombre: 'cerrarTurno', id: TURNO, monto: 50000, desglose: CINCUENTA_MIL },
       undefined,
       CONTEXTO
     );
@@ -1487,11 +1561,61 @@ describe('cerrar la caja', () => {
     expect(hecho.filter((h) => h.sql.startsWith('UPDATE'))).toEqual([]);
   });
 
+  /** Lo mismo que en la apertura, del otro lado del turno. */
+  it('el cierre lo firma quien se eligio en la pantalla', async () => {
+    const { db, hecho } = baseFalsa(ABIERTO);
+    const otro = '01930000-7777-7000-8000-000000000002';
+
+    await aplicar(
+      db,
+      { nombre: 'cerrarTurno', id: TURNO, monto: 0, desglose: [], quien: otro },
+      undefined,
+      CONTEXTO
+    );
+
+    const cierre = hecho.find((h) => h.sql.startsWith('UPDATE cash_shifts'));
+    expect(cierre?.params[1]).toBe(otro);
+  });
+
+  it('sin firma elegida el cierre queda a nombre de la sesion', async () => {
+    const { db, hecho } = baseFalsa(ABIERTO);
+    await aplicar(
+      db,
+      { nombre: 'cerrarTurno', id: TURNO, monto: 0, desglose: [] },
+      undefined,
+      CONTEXTO
+    );
+
+    const cierre = hecho.find((h) => h.sql.startsWith('UPDATE cash_shifts'));
+    expect(cierre?.params[1]).toBe(CONTEXTO.employeeId);
+  });
+
+  /** Cerrar escribiendo el monto: el arqueo se calcula igual. */
+  it('cierra con el monto escrito y sin desglose', async () => {
+    const { db, hecho } = baseFalsa({
+      ...ABIERTO,
+      'FROM order_payments p': [{ total: 137400 }],
+      'FROM cash_movements WHERE shift_id': [{ total: -100000 }]
+    });
+
+    await aplicar(
+      db,
+      { nombre: 'cerrarTurno', id: TURNO, monto: 87400, desglose: [] },
+      undefined,
+      CONTEXTO
+    );
+
+    const cierre = hecho.find((h) => h.sql.startsWith('UPDATE cash_shifts'));
+    expect(cierre?.params[2]).toBe(87400);
+    expect(cierre?.params[3]).toBe('[]');
+    expect(cierre?.params[7]).toBe(0);
+  });
+
   it('un turno que no existe no se cierra', async () => {
     const { db } = baseFalsa();
     const r = await aplicar(
       db,
-      { nombre: 'cerrarTurno', id: TURNO, desglose: [] },
+      { nombre: 'cerrarTurno', id: TURNO, monto: 0, desglose: [] },
       undefined,
       CONTEXTO
     );

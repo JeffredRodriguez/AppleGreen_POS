@@ -116,6 +116,113 @@ describe('cerrar', () => {
   });
 });
 
+/* ==========================================================================
+   EL MONTO ESCRITO, SIN DESGLOSE.
+
+   La pantalla tiene dos formas de decir cuanta plata hay: contarla renglon por
+   renglon, o escribir el total. La segunda existe porque sin ella la salida se
+   inventa —se teclean billetes cualquiera hasta que el total de— y eso es un
+   desglose FALSO, peor que ninguno: miente con la forma de un dato bueno.
+   ========================================================================== */
+
+describe('el monto escrito, sin desglose', () => {
+  it('una apertura con monto y sin desglose pasa', () => {
+    expect(
+      openShiftPayloadSchema.safeParse({
+        id: ID.turno,
+        openedAt: AHORA,
+        openingAmount: 50000,
+        openingBreakdown: []
+      }).success
+    ).toBe(true);
+  });
+
+  it('un cierre con monto y sin desglose tambien', () => {
+    expect(
+      closeShiftPayloadSchema.safeParse({
+        id: ID.turno,
+        closedAt: AHORA,
+        countedAmount: 27050,
+        closingBreakdown: []
+      }).success
+    ).toBe(true);
+  });
+
+  /**
+   * LA REGLA CAMBIO DE "SUMA" A "O NO ESTA, O SUMA". Un desglose que existe y
+   * no cuadra sigue siendo un error de tecleo de quien esta contando, y se
+   * sigue frenando aca — con la persona delante y la plata en la mano.
+   */
+  it('vacio vale, pero uno que no cuadra sigue sin valer', () => {
+    const conError = openShiftPayloadSchema.safeParse({
+      id: ID.turno,
+      openedAt: AHORA,
+      openingAmount: 50000,
+      openingBreakdown: [{ valor: 10000, cantidad: 1 }]
+    });
+    expect(conError.success).toBe(false);
+  });
+});
+
+/* ==========================================================================
+   QUIEN ABRIO Y QUIEN CERRO.
+
+   Lo elige la pantalla, y es la misma excepcion declarada que `changed_by` en
+   el rastro de una orden: una sesion abierta y varias manos.
+   ========================================================================== */
+
+describe('quien abrio y quien cerro', () => {
+  const empleado = '01930000-9999-7000-8000-000000000009';
+
+  it('la apertura acepta quien la abrio', () => {
+    const leido = openShiftPayloadSchema.safeParse({
+      id: ID.turno,
+      openedAt: AHORA,
+      openingAmount: 0,
+      openingBreakdown: [],
+      openedBy: empleado
+    });
+    expect(leido.success).toBe(true);
+    expect(leido.data?.openedBy).toBe(empleado);
+  });
+
+  /** Sin el campo, el servidor cae a la sesion: es lo que decian los de antes. */
+  it('sin el campo tambien pasa: en el buzon hay aperturas viejas', () => {
+    const leido = openShiftPayloadSchema.safeParse({
+      id: ID.turno,
+      openedAt: AHORA,
+      openingAmount: 0,
+      openingBreakdown: []
+    });
+    expect(leido.success).toBe(true);
+    expect(leido.data?.openedBy).toBeUndefined();
+  });
+
+  it('un autor que no es un id no pasa', () => {
+    expect(
+      closeShiftPayloadSchema.safeParse({
+        id: ID.turno,
+        closedAt: AHORA,
+        countedAmount: 0,
+        closingBreakdown: [],
+        closedBy: 'jafet'
+      }).success
+    ).toBe(false);
+  });
+
+  it('el cierre acepta quien lo cerro', () => {
+    const leido = closeShiftPayloadSchema.safeParse({
+      id: ID.turno,
+      closedAt: AHORA,
+      countedAmount: 27050,
+      closingBreakdown: [],
+      closedBy: empleado
+    });
+    expect(leido.success).toBe(true);
+    expect(leido.data?.closedBy).toBe(empleado);
+  });
+});
+
 describe('mover plata', () => {
   const base = {
     id: ID.mov,

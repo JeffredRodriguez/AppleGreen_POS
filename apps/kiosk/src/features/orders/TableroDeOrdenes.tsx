@@ -13,7 +13,7 @@ import {
 import { ColumnaDelTablero } from './ColumnaDelTablero.js';
 import { DetalleDeLaOrden } from './DetalleDeLaOrden.js';
 import { MotivoDeAnulacion } from './MotivoDeAnulacion.js';
-import { QuienLoHizo } from './QuienLoHizo.js';
+import { QuienLoHizo } from '../../shared/ui/index.js';
 import { TarjetaDeOrden } from './TarjetaDeOrden.js';
 import { usarArrastre } from './usarArrastre.js';
 

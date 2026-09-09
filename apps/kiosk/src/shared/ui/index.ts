@@ -5,3 +5,6 @@ export type { Metodo, PagoDeLaOrdenProps, ResultadoDelCobro } from './PagoDeLaOr
 
 export { Confirmacion, Dialogo } from './Dialogo.js';
 export type { ConfirmacionProps, DialogoProps } from './Dialogo.js';
+
+export { QuienLoHizo } from './QuienLoHizo.js';
+export type { QuienLoHizoProps } from './QuienLoHizo.js';

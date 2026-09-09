@@ -1,0 +1,62 @@
+/* ============================================================================
+   ¿QUIEN LO HIZO? — la lista de empleados de un diálogo.
+
+   Vivía en `ordenes.css`. Se mudó con el componente cuando la caja pidió la
+   misma pregunta: quién abrió el turno y quién lo cerró (README 3, regla 1 —
+   al segundo cliente se sube).
+   ============================================================================ */
+
+/* --- ¿Quién la movió? ----------------------------------------------------- */
+.quien-lista {
+  display: grid;
+  gap: 6px;
+}
+.quien-vacio {
+  font-size: 13px;
+  color: var(--txt-tenue);
+  margin: 0;
+}
+
+/* Elegir a la persona ES confirmar: son botones grandes, para un solo toque. */
+.quien {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--sup-base);
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-control);
+  color: var(--txt-fuerte);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.quien:hover {
+  border-color: var(--bor-encuentro);
+}
+.quien:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 2px;
+}
+
+.quien-inicial {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: var(--r-pastilla);
+  border: 1px solid var(--bor-encuentro);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--txt-tenue);
+}
+
+.quien-nombre {
+  font-size: var(--d-texto);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+

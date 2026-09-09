@@ -579,6 +579,96 @@ describe('la caja', () => {
     expect(t.payload).not.toHaveProperty('cashSales');
   });
 
+  /*
+   * QUIEN LA ABRIO SUBE CON ELLA, y sale de la FILA y no de la sesion de sync:
+   * el motor sube cuando hay red, que puede ser a la mañana siguiente y con
+   * otra persona en la caja.
+   */
+  it('quien abrio y quien cerro viajan al RPC', () => {
+    const empleado = '01930000-7777-7000-8000-000000000002';
+
+    const { trabajos: abre } = agrupar([
+      {
+        op: 'PUT',
+        table: 'cash_shifts',
+        id: TURNO,
+        opData: {
+          opened_at: '2026-09-01T17:00:00.000Z',
+          opened_by: empleado,
+          opening_amount: 50000,
+          opening_breakdown: DESGLOSE
+        }
+      }
+    ]);
+    const a = abre[0];
+    if (a?.tipo !== 'rpc' || a.funcion !== 'open_shift') throw new Error('no es la apertura');
+    expect(a.payload.openedBy).toBe(empleado);
+
+    const { trabajos: cierra } = agrupar([
+      {
+        op: 'PATCH',
+        table: 'cash_shifts',
+        id: TURNO,
+        opData: {
+          closed_at: '2026-09-02T01:00:00.000Z',
+          closed_by: empleado,
+          counted_amount: 50000,
+          closing_breakdown: DESGLOSE
+        }
+      }
+    ]);
+    const c = cierra[0];
+    if (c?.tipo !== 'rpc' || c.funcion !== 'close_shift') throw new Error('no es el cierre');
+    expect(c.payload.closedBy).toBe(empleado);
+  });
+
+  /**
+   * SIN LA COLUMNA, LA CLAVE NO VIAJA — y no viaja VACIA. Un `''` en un uuid
+   * opcional no es "no vino": es un uuid invalido, y convertiria una apertura
+   * encolada antes de que este campo existiera en un rechazo permanente.
+   */
+  it('sin la columna, la firma no viaja vacia: la operacion sale igual', () => {
+    const { trabajos, rechazos } = agrupar([
+      {
+        op: 'PUT',
+        table: 'cash_shifts',
+        id: TURNO,
+        opData: {
+          opened_at: '2026-09-01T17:00:00.000Z',
+          opening_amount: 50000,
+          opening_breakdown: DESGLOSE
+        }
+      }
+    ]);
+
+    expect(rechazos).toEqual([]);
+    const t = trabajos[0];
+    if (t?.tipo !== 'rpc' || t.funcion !== 'open_shift') throw new Error('no es la apertura');
+    expect(t.payload).not.toHaveProperty('openedBy');
+  });
+
+  /** El monto escrito sube con el desglose vacio, que es lo que se guardo. */
+  it('una apertura sin desglose sale a la red igual', () => {
+    const { trabajos, rechazos } = agrupar([
+      {
+        op: 'PUT',
+        table: 'cash_shifts',
+        id: TURNO,
+        opData: {
+          opened_at: '2026-09-01T17:00:00.000Z',
+          opening_amount: 27050,
+          opening_breakdown: '[]'
+        }
+      }
+    ]);
+
+    expect(rechazos).toEqual([]);
+    const t = trabajos[0];
+    if (t?.tipo !== 'rpc' || t.funcion !== 'open_shift') throw new Error('no es la apertura');
+    expect(t.payload.openingAmount).toBe(27050);
+    expect(t.payload.openingBreakdown).toEqual([]);
+  });
+
   it('un PATCH que no cierra nada se rechaza', () => {
     // Un turno no se retoca: su expected_amount ya es un numero que el dueno
     // leyo (README 5.6, regla 3).

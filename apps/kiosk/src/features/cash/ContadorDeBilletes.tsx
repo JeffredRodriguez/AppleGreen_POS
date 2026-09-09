@@ -1,6 +1,5 @@
-import { Cifra } from '@agk/ui-glass';
 import { formatearColones } from '@agk/core';
-import type { Colones, Conteo } from '@agk/core';
+import type { Conteo } from '@agk/core';
 import { RENGLONES_DEL_CONTEO, ponerCuantas } from './turno.js';
 
 /**
@@ -26,45 +25,43 @@ import { RENGLONES_DEL_CONTEO, ponerCuantas } from './turno.js';
 export interface ContadorDeBilletesProps {
   conteo: Conteo;
   alContar: (conteo: Conteo) => void;
-  total: Colones;
 }
 
-export function ContadorDeBilletes({ conteo, alContar, total }: ContadorDeBilletesProps) {
+/*
+ * EL TOTAL YA NO ESTA ACA. Se fue a `ContarElCajon`, que es quien tiene las dos
+ * pestañas: el renglon "Contado ¢27 050" es el mismo en las dos, y tenerlo
+ * adentro de una de ellas lo hacia aparecer y desaparecer al cambiar de
+ * pestaña — justo el numero que no se puede perder de vista.
+ */
+export function ContadorDeBilletes({ conteo, alContar }: ContadorDeBilletesProps) {
   return (
-    <div className="conteo">
-      <div className="conteo-renglones">
-        {RENGLONES_DEL_CONTEO.map((valor) => {
-          const cuantas = conteo[valor] ?? 0;
-          return (
-            <div className="conteo-renglon" key={valor} data-hay={cuantas > 0 ? 'si' : 'no'}>
-              <span className="conteo-valor">{formatearColones(valor)}</span>
-              <input
-                className="conteo-cuantas"
-                type="text"
-                inputMode="numeric"
-                aria-label={`Cuántas de ${formatearColones(valor)}`}
-                value={cuantas === 0 ? '' : String(cuantas)}
-                placeholder="0"
-                maxLength={4}
-                onChange={(evento) => {
-                  // Solo dígitos: el teclado numérico de una PC deja escribir
-                  // 'e' y '-', y `Number('1e3')` son mil billetes de mil.
-                  const limpio = evento.target.value.replace(/[^\d]/g, '');
-                  alContar(ponerCuantas(conteo, valor, limpio === '' ? 0 : Number(limpio)));
-                }}
-              />
-              <span className="conteo-fila-total">
-                {cuantas === 0 ? '' : formatearColones(valor * cuantas)}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="conteo-total">
-        <span>Contado</span>
-        <Cifra tamano="total">{formatearColones(total)}</Cifra>
-      </div>
+    <div className="conteo-renglones">
+      {RENGLONES_DEL_CONTEO.map((valor) => {
+        const cuantas = conteo[valor] ?? 0;
+        return (
+          <div className="conteo-renglon" key={valor} data-hay={cuantas > 0 ? 'si' : 'no'}>
+            <span className="conteo-valor">{formatearColones(valor)}</span>
+            <input
+              className="conteo-cuantas"
+              type="text"
+              inputMode="numeric"
+              aria-label={`Cuántas de ${formatearColones(valor)}`}
+              value={cuantas === 0 ? '' : String(cuantas)}
+              placeholder="0"
+              maxLength={4}
+              onChange={(evento) => {
+                // Solo dígitos: el teclado numérico de una PC deja escribir
+                // 'e' y '-', y `Number('1e3')` son mil billetes de mil.
+                const limpio = evento.target.value.replace(/[^\d]/g, '');
+                alContar(ponerCuantas(conteo, valor, limpio === '' ? 0 : Number(limpio)));
+              }}
+            />
+            <span className="conteo-fila-total">
+              {cuantas === 0 ? '' : formatearColones(valor * cuantas)}
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }

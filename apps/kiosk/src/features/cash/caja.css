@@ -16,6 +16,22 @@
   grid-template-columns: 1fr 25rem;
   gap: 18px;
   align-items: start;
+  /* La referencia de los dos diálogos de esta pantalla: la firma y el detalle
+     de un cierre. `absolute` y no `fixed`, que en una vista es cromo y lo
+     rechaza `check-shells`. */
+  position: relative;
+}
+
+/* El velo tapa la caja entera, pero el panel se queda pegado arriba de lo que
+   se está mirando: con la lista de cierres al lado, esta pantalla es más alta
+   que la ventana, y centrar el panel en el alto TOTAL lo dejaría fuera de la
+   vista justo al tocar un cierre de abajo. */
+.caja > .dialogo {
+  align-items: start;
+}
+.caja > .dialogo > .panel {
+  position: sticky;
+  top: 12px;
 }
 @media (max-width: 1100px) {
   .caja {
@@ -57,10 +73,12 @@
   border-radius: var(--r-panel);
   background: var(--sup-elevada);
 }
+/* SIN VERSALITAS ESPACIADAS. "DEBERÍA HABER EN EL CAJÓN" en mayúsculas sobre
+   el número es uno de los 18 patrones que DESIGN_RULES prohíbe —etiquetas en
+   mayúsculas sobre cada sección— y estaba acá desde el primer día, igual que en
+   el editor de promociones. Es un rótulo: se escribe como se lee. */
 .caja-deberia > span {
   font-size: 12px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--txt-tenue);
 }
 
@@ -110,10 +128,67 @@
   gap: 6px;
 }
 
-/* --- Contar el cajón ------------------------------------------------------ */
+/* --- Contar el cajón, de las dos formas -----------------------------------
+   Contar por denominación es lo que después permite revisar DÓNDE estuvo la
+   diferencia; escribir el monto existe para las noches en que el cajón ya se
+   contó en la mano. Sin la segunda, la salida se inventa: se teclean billetes
+   cualquiera hasta que el total dé.
+   -------------------------------------------------------------------------- */
 .conteo {
   display: grid;
   gap: 12px;
+}
+
+/* Un control segmentado: las dos caben en el mismo riel y se ve cuál está
+   puesta sin leer. El riel lleva `--r-control` y las pestañas `--r-ajustado`
+   adentro — radios anidados, no el mismo dos veces. */
+.conteo-pestanas {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  background: var(--sup-base);
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-control);
+}
+.conteo-pestana {
+  flex: 1 1 0;
+  min-height: calc(var(--d-toque) - 10px);
+  padding: 0 12px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--txt-tenue);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-ajustado);
+  cursor: pointer;
+  transition:
+    background var(--t-rapido) var(--curva),
+    color var(--t-rapido) var(--curva);
+}
+.conteo-pestana:hover {
+  color: var(--txt);
+}
+.conteo-pestana[data-puesta='si'] {
+  color: var(--txt-fuerte);
+  font-weight: 600;
+  background: var(--sup-elevada);
+}
+/* Hacia adentro: el riel ya está pegado al borde del panel, y un anillo por
+   fuera se comería el borde. */
+.conteo-pestana:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: -2px;
+}
+
+.conteo-escrito {
+  display: grid;
+  gap: 8px;
+  max-width: 22rem;
+}
+.conteo-aviso {
+  margin: 0;
+  font-size: 12px;
+  color: var(--txt-tenue);
 }
 .conteo-renglones {
   display: grid;
@@ -129,10 +204,15 @@
 }
 .conteo-renglon {
   display: grid;
-  grid-template-columns: 5rem 3.5rem 1fr;
+  /* LAS TRES COLUMNAS SE LEEN COMO UNA MULTIPLICACION: "₡20 000 × 3 = ₡60 000".
+     Antes el valor iba pegado a la derecha y el total de la fila flotaba en el
+     hueco que sobrara, así que las dos columnas de renglones no alineaban entre
+     sí y el ojo tenía que ir a buscar cada número. */
+  grid-template-columns: minmax(0, 1fr) 3.5rem 6rem;
   align-items: center;
   gap: 8px;
-  padding: 2px 0;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--bor-sutil);
   /* Lo que se lee mientras se cuenta crece con la densidad. El total de la
      fila NO: es una comprobación que se mira de cerca, y agrandarlo es lo que
      rompía la segunda columna en kiosko. */
@@ -140,7 +220,6 @@
 }
 .conteo-valor {
   color: var(--txt-tenue);
-  text-align: right;
 }
 /* El renglón contado se marca: al recontar, lo que se busca es dónde iba uno. */
 .conteo-renglon[data-hay='si'] .conteo-valor {
@@ -165,6 +244,7 @@
   font-size: 14px;
   color: var(--txt-tenue);
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .conteo-total {
@@ -204,18 +284,36 @@
 }
 
 /* --- Las listas de la derecha --------------------------------------------- */
+.caja-lista-titulo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
 .caja-lista h2 {
-  margin: 0 0 10px;
+  margin: 0;
   font-size: 15px;
 }
-.caja-lista ul {
+/* Cuántos hay. Es el dato que la lista larga daba haciendo scroll hasta el
+   final, y que ahora la lista corta tendría que callar. */
+.caja-lista-cuenta {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--txt-fuerte);
+  background: var(--sup-elevada);
+  border-radius: var(--r-ajustado);
+  padding: 1px 7px;
+}
+
+.caja-movimientos {
   margin: 0;
   padding: 0;
   list-style: none;
   display: grid;
   gap: 2px;
 }
-.caja-lista li {
+.caja-movimientos li {
   display: grid;
   grid-template-columns: auto 1fr auto auto;
   align-items: baseline;
@@ -224,7 +322,7 @@
   border-top: 1px solid var(--bor-sutil);
   font-size: 13px;
 }
-.caja-lista li:first-child {
+.caja-movimientos li:first-child {
   border-top: none;
 }
 .caja-mov-que {
@@ -241,11 +339,203 @@
 /* La devolución de una anulación no se anotó a mano: la escribió el sistema al
    anular una orden cobrada. Leerla junto a un retiro a la bóveda mezcla dos
    cosas que el dueño revisa por motivos distintos. */
-.caja-lista li[data-anulacion='si'] .caja-mov-que {
+.caja-movimientos li[data-anulacion='si'] .caja-mov-que {
   color: var(--avi);
 }
 .caja-vacio {
   margin: 0;
   color: var(--txt-tenue);
   font-size: 13px;
+}
+
+/* --- Los cierres anteriores ----------------------------------------------
+   Treinta renglones de cuatro columnas ocupaban la columna entera de arriba
+   abajo, todos iguales y ninguno se podía abrir. Ahora son botones, la lista se
+   desplaza en su propia caja en vez de empujar la pantalla, y el corte queda a
+   la mitad del séptimo: un borde partido es lo que dice que sigue habiendo, sin
+   ningún texto que lo explique.
+   -------------------------------------------------------------------------- */
+.caja-cierres {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  max-height: 20rem;
+  overflow-y: auto;
+  /* Para que el anillo de foco del botón no quede cortado por el desborde. */
+  padding: 2px;
+  margin: -2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bor-encuentro) transparent;
+}
+
+.cierre {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  font: inherit;
+  text-align: start;
+  color: var(--txt);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  cursor: pointer;
+  transition:
+    background var(--t-rapido) var(--curva),
+    border-color var(--t-rapido) var(--curva);
+}
+.cierre:hover {
+  background: var(--sup-elevada);
+  border-color: var(--bor-sutil);
+}
+.cierre:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 1px;
+}
+.cierre-cuando {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.cierre-dia {
+  font-size: 13px;
+  color: var(--txt-fuerte);
+}
+/* Quién lo cerró. Antes decía siempre el mismo nombre —salía de la sesión— y
+   por eso se leía como relleno; desde que la pantalla lo pregunta, distingue. */
+.cierre-firma {
+  font-size: 12px;
+  color: var(--txt-tenue);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ============================================================================
+   EL DETALLE DE UN CIERRE.
+
+   La lista contesta "¿cuadró?"; esto contesta "¿por qué no?".
+   ============================================================================ */
+
+.cierre-detalle {
+  display: grid;
+  gap: 14px;
+}
+
+/* Las dos puntas del turno, una al lado de la otra: es la primera pregunta que
+   se hace sobre un cierre viejo. */
+.cierre-puntas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 8px;
+}
+.cierre-punta {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--r-control);
+  background: var(--sup-base);
+}
+.cierre-punta-que {
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
+.cierre-punta-cuando {
+  font-size: 14px;
+  color: var(--txt-fuerte);
+}
+.cierre-punta-quien {
+  font-size: 13px;
+  color: var(--txt);
+  overflow-wrap: anywhere;
+}
+.cierre-punta-monto {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
+
+.cierre-duro {
+  margin: -6px 0 0;
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+
+.cierre-cuentas {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+.cierre-cuentas > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+.cierre-cuentas dt {
+  margin: 0;
+  color: var(--txt-tenue);
+}
+.cierre-cuentas dd {
+  margin: 0;
+}
+
+/* El veredicto, con el mismo borde que la diferencia de la pantalla de cerrar:
+   es el mismo dato, mirado un día después. */
+.cierre-veredicto {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  font-size: 14px;
+  color: var(--txt);
+  border-radius: var(--r-control);
+  border: 1px solid var(--bor-encuentro);
+  background: var(--sup-base);
+}
+.cierre-veredicto[data-como='cuadra'] {
+  border-color: var(--ok);
+}
+.cierre-veredicto[data-como='sobra'],
+.cierre-veredicto[data-como='falta'] {
+  border-color: var(--avi);
+}
+
+.cierre-desglose h4 {
+  margin: 0 0 6px;
+  font-family: var(--fuente-titulo);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-fuerte);
+}
+.cierre-desglose ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 3px;
+}
+.cierre-desglose li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--txt);
+}
+/* El hueco es un dato: "no se anotó" y "no se puede saber" no son lo mismo. */
+.cierre-sin-desglose {
+  margin: 0;
+  font-size: 13px;
+  color: var(--txt-tenue);
 }

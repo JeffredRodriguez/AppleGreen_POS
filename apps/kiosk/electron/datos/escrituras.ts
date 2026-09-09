@@ -52,7 +52,6 @@ import {
   numeroVisible,
   pagoNuevoSchema,
   productoSchema,
-  sumaDelDesglose,
   uuidV7,
   varianteSchema
 } from '@agk/core';
@@ -186,25 +185,37 @@ export const escrituraSchema = z.discriminatedUnion('nombre', [
    *                            el turno en el dia de negocio equivocado, y las
    *                            huerfanas que adopta salen de ese dia.
    *
-   *   el desglose manda        el monto NO se teclea aparte: sale de sumar lo
-   *                            contado. Los dos payloads tienen un `refine`
-   *                            que exige que cuadren, y derivandolo no existe
-   *                            la pantalla donde alguien escribe 50 000 y
-   *                            cuenta 48 000.
+   *   el monto Y el desglose   desde que la pantalla tiene dos formas de decir
+   *                            cuanta plata hay —contarla o escribirla— el
+   *                            monto ya no se puede derivar: cuando se
+   *                            escribio no hay conteo del que sacarlo. Viajan
+   *                            los dos y el `refine` del payload exige que
+   *                            cuadren SI hay desglose. Derivarlo cuando lo
+   *                            hay seria peor que comprobarlo: TAPARIA un bug
+   *                            de la pantalla en vez de decirlo.
    *
    *   el monto es POSITIVO     el signo lo pone el tipo, aca abajo. La persona
    *                            elige "entra" o "sale" y escribe cuanto; pedirle
    *                            un menos delante es pedirle que traduzca.
+   *
+   *   `quien` es opcional      lo elige la pantalla, como `porQuien` en el
+   *                            cambio de estado y por el mismo hecho: una
+   *                            sesion y varias manos. Sin el se cae al
+   *                            empleado de la sesion, que es lo que habia.
    */
   z.object({
     nombre: z.literal('abrirTurno'),
     id: idSchema,
-    desglose: z.array(denominacionSchema)
+    monto: colonesPositivosSchema,
+    desglose: z.array(denominacionSchema),
+    quien: idSchema.optional()
   }),
   z.object({
     nombre: z.literal('cerrarTurno'),
     id: idSchema,
-    desglose: z.array(denominacionSchema)
+    monto: colonesPositivosSchema,
+    desglose: z.array(denominacionSchema),
+    quien: idSchema.optional()
   }),
   /* --- Las promociones (README 5.16) ---------------------------------------
    *
@@ -1292,15 +1303,16 @@ const enPalabras = (estado: string): string => ESTADOS[estado] ?? estado;
  */
 async function abrirTurno(
   db: BaseEscribible,
-  que: { id: string; desglose: Denominacion[] },
+  que: { id: string; monto: number; desglose: Denominacion[]; quien?: string },
   contexto: ContextoDeOrden,
   ahora: string
 ): Promise<ResultadoEscritura> {
   const apertura = openShiftPayloadSchema.safeParse({
     id: que.id,
     openedAt: ahora,
-    openingAmount: sumaDelDesglose(que.desglose),
-    openingBreakdown: que.desglose
+    openingAmount: que.monto,
+    openingBreakdown: que.desglose,
+    ...(que.quien === undefined ? {} : { openedBy: que.quien })
   });
   if (!apertura.success) {
     return { ok: false, motivo: apertura.error.issues.map((i) => i.message).join('; ') };
@@ -1316,10 +1328,11 @@ async function abrirTurno(
       [
         apertura.data.id,
         apertura.data.openedAt,
-        // `opened_by` es para MOSTRAR quien abrio mientras esto no sube. El que
-        // queda escrito lo pone `open_shift` con `auth_employee_id()`: el rastro
-        // no puede salir de lo que manda una pantalla (README 5.8).
-        contexto.employeeId,
+        // QUIEN LO ELIGIO EN LA PANTALLA, y si no eligio nadie, la sesion.
+        // `open_shift` valida del otro lado que sea un empleado que existe,
+        // este activo y no este borrado; sin el campo cae a `auth_employee_id()`,
+        // que es lo que se escribia antes. Ver la nota de `openShiftPayloadSchema`.
+        apertura.data.openedBy ?? contexto.employeeId,
         apertura.data.openingAmount,
         JSON.stringify(apertura.data.openingBreakdown)
       ]
@@ -1394,15 +1407,16 @@ async function movimientoDeCaja(
  */
 async function cerrarTurno(
   db: BaseEscribible,
-  que: { id: string; desglose: Denominacion[] },
+  que: { id: string; monto: number; desglose: Denominacion[]; quien?: string },
   contexto: ContextoDeOrden,
   ahora: string
 ): Promise<ResultadoEscritura> {
   const cierre = closeShiftPayloadSchema.safeParse({
     id: que.id,
     closedAt: ahora,
-    countedAmount: sumaDelDesglose(que.desglose),
-    closingBreakdown: que.desglose
+    countedAmount: que.monto,
+    closingBreakdown: que.desglose,
+    ...(que.quien === undefined ? {} : { closedBy: que.quien })
   });
   if (!cierre.success) {
     return { ok: false, motivo: cierre.error.issues.map((i) => i.message).join('; ') };
@@ -1430,7 +1444,9 @@ async function cerrarTurno(
         'difference = ? WHERE id = ?',
       [
         cierre.data.closedAt,
-        contexto.employeeId,
+        // Lo mismo que en la apertura: quien lo eligio en la pantalla, y si no
+        // eligio nadie, la sesion.
+        cierre.data.closedBy ?? contexto.employeeId,
         cierre.data.countedAmount,
         JSON.stringify(cierre.data.closingBreakdown),
         esperado,

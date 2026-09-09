@@ -21,7 +21,7 @@ import { faltanPorEntregar } from './tablero.js';
 import { EncabezadoDeOrdenes } from './EncabezadoDeOrdenes.js';
 import { HistorialDeLaOrden } from './HistorialDeLaOrden.js';
 import { LasCuentas } from './LasCuentas.js';
-import { QuienLoHizo } from './QuienLoHizo.js';
+import { QuienLoHizo } from '../../shared/ui/index.js';
 import { TableroDeOrdenes } from './TableroDeOrdenes.js';
 import { TicketDeLaOrden } from './TicketDeLaOrden.js';
 // La hoja de la rebanada la trae la rebanada. Ver el comentario de main.tsx.

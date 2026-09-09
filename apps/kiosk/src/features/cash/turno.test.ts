@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { MovimientoDeCaja, TurnoDeCaja } from '@agk/core';
 import {
+  MODOS_DE_CONTEO,
   MOTIVOS_DE_SIEMPRE,
   MOVIMIENTOS_A_MANO,
   arqueo,
   comoSeLee,
+  conteoEnBlanco,
   conteoVacio,
+  cuantoDuro,
   esDeUnaAnulacion,
+  loContado,
   ponerCuantas,
   resumenDelTurno,
+  yaDijoAlgo,
   yaSeConto
 } from './turno.js';
+import type { ElConteo } from './turno.js';
 
 /**
  * LO QUE LA CAJA DECIDE (TESTING capa 3).
@@ -152,5 +158,114 @@ describe('los movimientos', () => {
     for (const m of MOVIMIENTOS_A_MANO) {
       expect(MOTIVOS_DE_SIEMPRE[m.valor].length).toBeGreaterThan(0);
     }
+  });
+});
+
+/* ==========================================================================
+   LAS DOS FORMAS DE DECIR CUANTA PLATA HAY.
+   ========================================================================== */
+
+describe('contar o escribir', () => {
+  const contando: ElConteo = {
+    modo: 'contando',
+    conteo: { ...conteoVacio(), 10000: 2, 1000: 3 },
+    escrito: ''
+  };
+
+  it('abre en el modo de contar: es el que deja auditar despues', () => {
+    expect(conteoEnBlanco().modo).toBe('contando');
+  });
+
+  it('contando, el monto sale del conteo y el desglose viaja', () => {
+    const { monto, desglose } = loContado(contando);
+    expect(monto).toBe(23000);
+    expect(desglose).toContainEqual({ valor: 10000, cantidad: 2 });
+  });
+
+  /** Escribiendo no hay desglose. Vacio, no inventado: ver `ContarElCajon`. */
+  it('escribiendo, el desglose va VACIO y no inventado', () => {
+    const { monto, desglose } = loContado({ ...contando, modo: 'monto', escrito: '27050' });
+    expect(monto).toBe(27050);
+    expect(desglose).toEqual([]);
+  });
+
+  it('lo que se teclea se limpia: solo digitos', () => {
+    expect(loContado({ ...contando, modo: 'monto', escrito: '¢27 050' }).monto).toBe(27050);
+  });
+
+  /**
+   * CAMBIAR DE PESTAÑA NO COPIA NADA. Cada modo guarda su respuesta, y vale la
+   * del modo que este a la vista — que es el numero que dice el boton. Copiar
+   * el total a la casilla crearia dos respuestas y ninguna regla que diga cual
+   * gana.
+   */
+  it('cada modo guarda lo suyo: cambiar de pestaña no pisa el otro', () => {
+    const conLas_dos: ElConteo = { ...contando, escrito: '99999' };
+    expect(loContado({ ...conLas_dos, modo: 'contando' }).monto).toBe(23000);
+    expect(loContado({ ...conLas_dos, modo: 'monto' }).monto).toBe(99999);
+  });
+
+  it('las dos pestañas de la pantalla son los dos modos que sabe leer', () => {
+    expect(MODOS_DE_CONTEO.map((m) => m.valor)).toEqual(['contando', 'monto']);
+  });
+});
+
+describe('si ya contesto', () => {
+  const vacio = conteoEnBlanco();
+
+  it('el silencio no se puede guardar', () => {
+    expect(yaDijoAlgo(vacio)).toBe(false);
+    expect(yaDijoAlgo({ ...vacio, modo: 'monto' })).toBe(false);
+  });
+
+  /**
+   * UN CAJON QUE ABRE CON ¢0 EXISTE —no hay fondo para vuelto— y es una
+   * respuesta legitima. Lo que no se puede guardar es el cero de no haber
+   * tocado nada, y son dos ceros distintos.
+   */
+  it('un cero escrito SI es una respuesta', () => {
+    expect(yaDijoAlgo({ ...vacio, modo: 'monto', escrito: '0' })).toBe(true);
+    expect(loContado({ ...vacio, modo: 'monto', escrito: '0' }).monto).toBe(0);
+  });
+
+  it('contando, contesto quien puso alguna cantidad', () => {
+    expect(yaDijoAlgo({ ...vacio, conteo: { ...conteoVacio(), 500: 1 } })).toBe(true);
+  });
+
+  it('escribir no cuenta como contar, ni al reves', () => {
+    expect(yaDijoAlgo({ ...vacio, modo: 'contando', escrito: '5000' })).toBe(false);
+    expect(yaDijoAlgo({ ...vacio, modo: 'monto', conteo: { ...conteoVacio(), 500: 1 } })).toBe(
+      false
+    );
+  });
+});
+
+describe('cuanto duro el turno', () => {
+  const abrio = '2026-09-01T12:00:00.000Z';
+
+  it('horas y minutos', () => {
+    expect(cuantoDuro(abrio, '2026-09-01T20:40:00.000Z')).toBe('8 h 40 min');
+  });
+
+  it('solo minutos cuando no llega a la hora', () => {
+    expect(cuantoDuro(abrio, '2026-09-01T12:25:00.000Z')).toBe('25 min');
+  });
+
+  it('solo horas cuando son redondas', () => {
+    expect(cuantoDuro(abrio, '2026-09-01T15:00:00.000Z')).toBe('3 h');
+  });
+
+  /** Un turno abierto no duro nada TODAVIA, que no es lo mismo que "0 min". */
+  it('sin cierre no hay duracion', () => {
+    expect(cuantoDuro(abrio, null)).toBeNull();
+  });
+
+  it('una fecha ilegible tampoco inventa una duracion', () => {
+    expect(cuantoDuro(abrio, 'anoche')).toBeNull();
+  });
+
+  /** Los relojes de dos PC pueden discrepar: al reves no se devuelve un negativo. */
+  it('un cierre anterior a la apertura no da un numero al reves', () => {
+    expect(cuantoDuro(abrio, '2026-09-01T11:00:00.000Z')).toBeNull();
   });
 });
