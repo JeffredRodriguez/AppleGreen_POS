@@ -5,7 +5,9 @@ import { formatearColones, productoSchema } from '@agk/core';
 import type { Categoria, Producto } from '@agk/core';
 import { escribir, subirFoto, urlDeFoto } from '../../shared/datos/index.js';
 import { RecorteDeFoto } from './RecorteDeFoto.js';
+import { Selector } from './Selector.js';
 import { VariantesDelProducto } from './VariantesDelProducto.js';
+import { IconoFoto } from './iconos.js';
 import { precioDesdeTexto } from './catalogo.js';
 
 /**
@@ -214,7 +216,13 @@ export function EditorDeProducto({
           {/* --- La foto ------------------------------------------------- */}
           <div className="editor-foto">
             {direccion === null ? (
+              /* El cuadro punteado solo decía "Sin foto" y se leía como una
+                 imagen que no cargó. Con el dibujo adentro se lee como lo que
+                 es: el sitio de una foto, todavía vacío. */
               <div className="editor-foto-hueca">
+                <span className="editor-foto-dibujo">
+                  <IconoFoto />
+                </span>
                 <span>Sin foto</span>
               </div>
             ) : (
@@ -278,25 +286,21 @@ export function EditorDeProducto({
             />
             {/* Lo que se va a guardar, formateado. En un campo de dinero, ver
                 el numero final evita el error de un cero de mas. */}
-            <p className="editor-eco">
+            <p className="editor-eco" data-listo={colones === null ? 'no' : 'si'}>
               {colones === null ? 'Escribí el precio' : `Se guarda ${formatearColones(colones)}`}
             </p>
 
-            <label className="editor-select">
-              <span>Categoría</span>
-              <select
-                value={categoriaId}
-                onChange={(evento) => setCategoriaId(evento.target.value)}
-              >
-                {categorias.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nombre}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Selector
+              etiqueta="Categoría"
+              value={categoriaId}
+              opciones={categorias.map((c) => ({ valor: c.id, texto: c.nombre }))}
+              onChange={setCategoriaId}
+            />
 
-            <label className="editor-interruptor">
+            {/* "Hay para vender hoy" es una decisión, no un renglón de texto
+                con una casilla al lado: va en su propia caja, y la caja cambia
+                de estado con ella. */}
+            <label className="editor-interruptor" data-puesto={disponible ? 'si' : 'no'}>
               <input
                 type="checkbox"
                 checked={disponible}

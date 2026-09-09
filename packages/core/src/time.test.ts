@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { BUSINESS_DAY_CUTOFF_HOUR, BUSINESS_TZ, businessDayOf } from './time.js';
+import {
+  BUSINESS_DAY_CUTOFF_HOUR,
+  BUSINESS_TZ,
+  arranqueDelDia,
+  businessDayOf,
+  cierreDelDia,
+  diaCalendarioDe
+} from './time.js';
 
 /**
  * Costa Rica es UTC-6 todo el año, asi que la hora local + 6 es la UTC. Los
@@ -84,5 +91,80 @@ describe('businessDayOf', () => {
 
   it('corta antes de devolver un dia inventado si la fecha es invalida', () => {
     expect(() => businessDayOf(new Date('no es una fecha'))).toThrow(RangeError);
+  });
+});
+
+/* ==========================================================================
+   DE UN DIA DEL CALENDARIO A UN INSTANTE, Y DE VUELTA.
+
+   Lo estrena la vigencia de las promociones: la pantalla elige "del 10 al 30 de
+   setiembre" y lo que se guarda —y lo que `estaVigente` compara— es un
+   instante.
+   ========================================================================== */
+
+describe('el arranque y el cierre de un dia', () => {
+  /**
+   * EL ERROR DE SEIS HORAS. `new Date('2026-09-10')` es medianoche UTC, o sea
+   * las 6 de la tarde del 9 en Bagaces: una promo "desde el 10" arrancaria
+   * media tarde antes, sin un solo mensaje en ninguna parte.
+   */
+  it('el dia empieza a la medianoche de Costa Rica, no a la de UTC', () => {
+    expect(arranqueDelDia('2026-09-10')).toBe('2026-09-10T06:00:00.000Z');
+  });
+
+  /** Y termina con el ultimo milisegundo adentro: `estaVigente` usa `t > hasta`. */
+  it('el dia termina un milisegundo antes de la medianoche siguiente', () => {
+    expect(cierreDelDia('2026-09-30')).toBe('2026-10-01T05:59:59.999Z');
+  });
+
+  it('el cierre es posterior al arranque del mismo dia', () => {
+    expect(cierreDelDia('2026-09-30') > arranqueDelDia('2026-09-30')).toBe(true);
+  });
+
+  it('un texto que no es una fecha no devuelve un instante inventado', () => {
+    expect(() => arranqueDelDia('30 de setiembre')).toThrow(RangeError);
+    expect(() => cierreDelDia('')).toThrow(RangeError);
+  });
+
+  it('aguanta el 29 de febrero de un año bisiesto', () => {
+    expect(arranqueDelDia('2024-02-29')).toBe('2024-02-29T06:00:00.000Z');
+  });
+});
+
+describe('el dia del calendario de un instante', () => {
+  /**
+   * ESTE ES EL QUE IMPORTA. El cierre del 30 de setiembre en Bagaces cae el 1
+   * de octubre en UTC: recortar el ISO con `slice(0, 10)` —que es lo que hacia
+   * la pantalla de promociones— diria "hasta el 1 de octubre" sobre una promo
+   * que se apaga el 30.
+   */
+  it('el cierre del 30 sigue siendo el 30, aunque en UTC ya sea el 1', () => {
+    const cierre = cierreDelDia('2026-09-30');
+    expect(cierre.slice(0, 10)).toBe('2026-10-01');
+    expect(diaCalendarioDe(cierre)).toBe('2026-09-30');
+  });
+
+  it('ida y vuelta devuelve el mismo dia', () => {
+    for (const dia of ['2026-01-01', '2026-09-10', '2026-12-31', '2024-02-29']) {
+      expect(diaCalendarioDe(arranqueDelDia(dia))).toBe(dia);
+      expect(diaCalendarioDe(cierreDelDia(dia))).toBe(dia);
+    }
+  });
+
+  /**
+   * NO ES EL DIA DE NEGOCIO. A la 1 de la mañana la caja todavia cuenta la
+   * venta como del dia anterior; una promo "hasta el 30" que siguiera
+   * aplicando a la 1 del 31 seria un descuento fuera de fecha.
+   */
+  it('a la una de la mañana ya es el dia nuevo, al reves que el dia de negocio', () => {
+    const laUna = '2026-09-01T07:00:00.000Z';
+    expect(diaCalendarioDe(laUna)).toBe('2026-09-01');
+    expect(businessDayOf(new Date(laUna))).toBe('2026-08-31');
+  });
+
+  /** Un campo de fecha vacio pregunta por '' y tiene que poder contestarse. */
+  it('un instante que no se puede leer devuelve vacio, no una fecha inventada', () => {
+    expect(diaCalendarioDe('')).toBe('');
+    expect(diaCalendarioDe('cualquier cosa')).toBe('');
   });
 });

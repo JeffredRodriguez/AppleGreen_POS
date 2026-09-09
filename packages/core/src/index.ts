@@ -22,7 +22,15 @@ export {
 } from './money.js';
 export type { Colones, LineaCobrable, TotalesDeOrden } from './money.js';
 
-export { BUSINESS_DAY_CUTOFF_HOUR, BUSINESS_TZ, businessDayOf, relojDelNegocio } from './time.js';
+export {
+  BUSINESS_DAY_CUTOFF_HOUR,
+  BUSINESS_TZ,
+  arranqueDelDia,
+  businessDayOf,
+  cierreDelDia,
+  diaCalendarioDe,
+  relojDelNegocio
+} from './time.js';
 export type { RelojDelNegocio } from './time.js';
 
 export { numeroVisible, uuidV7 } from './ids.js';

@@ -1,12 +1,19 @@
 import { useState } from 'react';
 import { Boton, Campo, Estado, Panel } from '@agk/ui-glass';
-import { estaEnElMenu, seMuestraLaCategoria } from '@agk/core';
+import {
+  arranqueDelDia,
+  cierreDelDia,
+  diaCalendarioDe,
+  estaEnElMenu,
+  seMuestraLaCategoria
+} from '@agk/core';
 import type { Categoria, Producto, Promocion, PromotionRule, Scope } from '@agk/core';
 import {
   DIAS_DE_LA_SEMANA,
   TIPOS_DE_PROMO,
   comoSeLlaman,
   explicarLaRegla,
+  explicarLaVigencia,
   loQueFalta,
   reglaEnBlanco
 } from './promociones.js';
@@ -86,6 +93,30 @@ export function EditorDePromocion({
     });
   };
 
+  /**
+   * LAS FECHAS: SE ELIGE UN DIA Y SE GUARDA UN INSTANTE.
+   *
+   * El calendario devuelve '2026-09-30' y `estaVigente` compara instantes, así
+   * que guardar el texto tal cual lo dejaría en medianoche **UTC** — las 6 de
+   * la tarde del 29 en Bagaces. La promo "hasta el 30" se apagaría media tarde
+   * antes, sin ningún error a la vista. `arranqueDelDia` y `cierreDelDia` son
+   * la conversión, y viven en `@agk/core/time` junto al resto de la zona
+   * horaria del negocio.
+   *
+   * La de inicio agarra el primer milisegundo del día y la de fin el último:
+   * las dos fechas que se eligen están ADENTRO de la vigencia, que es lo que
+   * cualquiera entiende al leer "del 10 al 30".
+   */
+  const cambiarFecha = (campo: 'desde' | 'hasta', dia: string): void => {
+    setTocado(true);
+    setBorrador((b) => {
+      const copia: Promocion = { ...b };
+      if (dia === '') delete copia[campo];
+      else copia[campo] = campo === 'desde' ? arranqueDelDia(dia) : cierreDelDia(dia);
+      return copia;
+    });
+  };
+
   const delMenu = productos.filter(estaEnElMenu);
   const visibles = categorias.filter(seMuestraLaCategoria);
 
@@ -95,9 +126,17 @@ export function EditorDePromocion({
         <section className="promo-forma">
           <header className="promo-titulo">
             <h1>{esNueva ? 'Nueva promoción' : 'Editar la promoción'}</h1>
-            {/* La promo, leída. Se rearma con cada toque. */}
-            <p className="promo-frase">{frase}</p>
           </header>
+
+          {/* LA PROMO LEIDA, en su propia ficha y no como un renglón suelto
+              debajo del título. Se rearma con cada toque, y ahora dice las dos
+              mitades: qué le hace a la cuenta y cuándo. La segunda es la que
+              contesta "configuré el 2x1 y no funciona". */}
+          <div className="promo-lectura">
+            <span className="promo-lectura-etiqueta">Así va a quedar</span>
+            <p className="promo-frase">{frase}</p>
+            <p className="promo-cuando">{explicarLaVigencia(borrador)}</p>
+          </div>
 
           <Campo
             etiqueta="¿Cómo se llama?"
@@ -169,16 +208,41 @@ export function EditorDePromocion({
 
             <div className="promo-horas">
               <Campo
-                etiqueta="Desde (opcional)"
+                etiqueta="De qué hora (opcional)"
                 type="time"
                 value={borrador.horaDesde ?? ''}
                 onChange={(e) => cambiarHora('horaDesde', e.target.value)}
               />
               <Campo
-                etiqueta="Hasta (opcional)"
+                etiqueta="A qué hora (opcional)"
                 type="time"
                 value={borrador.horaHasta ?? ''}
                 onChange={(e) => cambiarHora('horaHasta', e.target.value)}
+              />
+            </div>
+
+            {/*
+              LAS FECHAS, que hasta hoy no tenían dónde escribirse.
+
+              Las columnas existían, el evaluador las respetaba y la lista ya
+              sabía imprimirlas —"hasta el 30/09/2026"— pero ninguna pantalla
+              las llenaba: una promo de temporada había que acordarse de
+              apagarla a mano. Es el mismo caso de los tres cables sin
+              interruptor del README 5.23.
+            */}
+            <p className="promo-ayuda">Sin fechas, la promoción no se vence.</p>
+            <div className="promo-horas">
+              <Campo
+                etiqueta="Desde el día (opcional)"
+                type="date"
+                value={diaCalendarioDe(borrador.desde ?? '')}
+                onChange={(e) => cambiarFecha('desde', e.target.value)}
+              />
+              <Campo
+                etiqueta="Hasta el día (opcional)"
+                type="date"
+                value={diaCalendarioDe(borrador.hasta ?? '')}
+                onChange={(e) => cambiarFecha('hasta', e.target.value)}
               />
             </div>
           </fieldset>

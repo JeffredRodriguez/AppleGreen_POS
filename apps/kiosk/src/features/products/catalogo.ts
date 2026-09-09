@@ -6,7 +6,7 @@
  * por la que `agrupar.ts` es puro: un error de estos no se ve como un error,
  * se ve como un producto que falta.
  */
-import { estaEnElMenu, seMuestraLaCategoria } from '@agk/core';
+import { buscarProductos, estaEnElMenu, seMuestraLaCategoria } from '@agk/core';
 import type { Categoria, Producto } from '@agk/core';
 
 /**
@@ -57,37 +57,214 @@ export function deltaDesdeTexto(texto: string): number | null {
  * (regla 'feature-no-importa-feature' de depcruise). Se reexporta con el mismo
  * nombre para que quien ya la usaba no se entere.
  */
-export { buscarProductos as buscar } from '@agk/core';
+export { buscarProductos as buscar };
 
-export interface GrupoDeCatalogo {
-  categoria: Categoria;
-  productos: Producto[];
+/* ==========================================================================
+   COMO SE MIRA LA LISTA.
+
+   Antes eran dos controles: el buscador y un interruptor de "ver lo
+   eliminado". El interruptor se fue a su propia pantalla —la papelera— y en su
+   lugar quedaron los dos filtros que una lista de treinta o cuarenta productos
+   pide de verdad: en que orden, y cual subconjunto.
+   ========================================================================== */
+
+/**
+ * EL ORDEN LO ELIGE QUIEN MIRA, y ya no se escribe al crear la categoria.
+ *
+ * `categories.sort_order` sigue existiendo y sigue mandando en el mostrador
+ * —es el orden en que salen las pestañas— pero se llena solo: una categoria
+ * nueva va al final. Lo que se gana es el paso que se ahorra cada vez que se
+ * crea una; lo que se pierde es poder MOVER una categoria dentro del menu, y
+ * esta escrito en el README 5.21.
+ */
+export type OrdenDelCatalogo = 'menu' | 'az' | 'za' | 'barato' | 'caro';
+
+export const ORDENES_DEL_CATALOGO: readonly { valor: OrdenDelCatalogo; texto: string }[] = [
+  { valor: 'menu', texto: 'Como en el menú' },
+  { valor: 'az', texto: 'Nombre, de la A a la Z' },
+  { valor: 'za', texto: 'Nombre, de la Z a la A' },
+  { valor: 'barato', texto: 'Precio, del más barato' },
+  { valor: 'caro', texto: 'Precio, del más caro' }
+];
+
+/** Cual subconjunto. "Lo que se acabó" es la lista que mira el empleado. */
+export type QueMostrar = 'todo' | 'menu' | 'agotado';
+
+export const QUE_MOSTRAR: readonly { valor: QueMostrar; texto: string }[] = [
+  { valor: 'todo', texto: 'Todo' },
+  { valor: 'menu', texto: 'Lo que se vende hoy' },
+  { valor: 'agotado', texto: 'Lo que se acabó' }
+];
+
+/** Los tres controles de arriba de la lista, juntos. */
+export interface ComoSeMira {
+  texto: string;
+  orden: OrdenDelCatalogo;
+  mostrar: QueMostrar;
 }
 
 /**
- * El catalogo agrupado, en el orden en que se muestra.
+ * COMPARAR NOMBRES COMO SE LEEN EN CASTELLANO.
  *
- * `verEliminados` decide si se ve lo borrado —de los dos lados: categorias y
- * productos—. Es lo que hace que restaurar sea posible sin una pantalla
- * aparte: se prende el interruptor, aparecen apagados, se restaura el que era.
- *
- * Una categoria SIN productos igual aparece. Esconderla dejaria a alguien que
- * acaba de crearla mirando una pantalla donde no paso nada.
+ * Con el orden de los codigos, `'Ñoquis' < 'Pollo'` es falso —la Ñ vive
+ * despues de la Z en Unicode— y "Ávila" cae al final de la lista. Es
+ * exactamente el error que un orden alfabetico existe para no cometer.
  */
-export function agrupar(
+const porNombre = (a: { nombre: string }, b: { nombre: string }): number =>
+  a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' });
+
+/**
+ * EL DESEMPATE POR NOMBRE NO ES COSMETICA.
+ *
+ * Dos productos del mismo precio sin criterio de desempate se cruzan de lugar
+ * cada vez que la replica emite —`Array.prototype.sort` es estable, pero la
+ * lista de entrada no lo es— y la pantalla parpadea sola mientras alguien la
+ * esta mirando.
+ */
+function ordenarProductos(productos: readonly Producto[], orden: OrdenDelCatalogo): Producto[] {
+  const copia = [...productos];
+  switch (orden) {
+    // El menu no tiene un orden propio para los productos: la consulta los
+    // baja por nombre y eso es lo que significa "como en el menu".
+    case 'menu':
+    case 'az':
+      return copia.sort(porNombre);
+    case 'za':
+      return copia.sort((a, b) => porNombre(b, a));
+    case 'barato':
+      return copia.sort((a, b) => a.precio - b.precio || porNombre(a, b));
+    case 'caro':
+      return copia.sort((a, b) => b.precio - a.precio || porNombre(a, b));
+  }
+}
+
+/**
+ * Las categorias, en el orden pedido.
+ *
+ * Por precio no se reordenan: una categoria no tiene precio, y ordenarlas por
+ * el del producto mas caro que tienen adentro seria inventar un dato que nadie
+ * escribio. Ahi se quedan como en el menu y lo que se ordena es lo de adentro.
+ */
+function ordenarCategorias(
+  categorias: readonly Categoria[],
+  orden: OrdenDelCatalogo
+): Categoria[] {
+  if (orden === 'az') return [...categorias].sort(porNombre);
+  if (orden === 'za') return [...categorias].sort((a, b) => porNombre(b, a));
+  return [...categorias];
+}
+
+/** El subconjunto pedido. Lo eliminado ya quedo afuera antes de llegar aca. */
+export function soloLoQue(productos: readonly Producto[], mostrar: QueMostrar): Producto[] {
+  if (mostrar === 'menu') return productos.filter(estaEnElMenu);
+  if (mostrar === 'agotado') return productos.filter((p) => !p.disponible);
+  return [...productos];
+}
+
+export interface GrupoDeCatalogo {
+  categoria: Categoria;
+  /** Los que se ven ahora: ya buscados, filtrados y ordenados. */
+  productos: Producto[];
+  /** Cuantos hay en la categoria, SIN filtro: el encabezado no miente. */
+  cuantos: number;
+  /** Y cuantos de esos se estan vendiendo hoy. */
+  enElMenu: number;
+}
+
+/**
+ * EL CATALOGO COMO SE VE: buscado, filtrado, ordenado y agrupado.
+ *
+ * Lo eliminado no entra por ningun lado —vive en la papelera, que es su propia
+ * pantalla— asi que esta lista es siempre la del negocio andando.
+ *
+ * UNA CATEGORIA VACIA SE VE SOLO CUANDO NO HAY FILTRO. Sin filtro, esconderla
+ * dejaria a alguien que acaba de crearla mirando una pantalla donde no paso
+ * nada; con un filtro puesto, once encabezados que dicen "ninguno" son once
+ * renglones de ruido entre los tres resultados que se buscaban.
+ */
+export function armarElCatalogo(
   categorias: readonly Categoria[],
   productos: readonly Producto[],
-  verEliminados: boolean
+  como: ComoSeMira
 ): GrupoDeCatalogo[] {
-  const visibles = categorias.filter((c) => verEliminados || !c.eliminada);
+  const vivos = productos.filter((p) => !p.eliminado);
+  const aLaVista = soloLoQue(buscarProductos(vivos, como.texto), como.mostrar);
+  const filtrando = como.texto.trim() !== '' || como.mostrar !== 'todo';
 
-  return visibles.map((categoria) => ({
-    categoria,
-    productos: productos.filter(
-      (p) => p.categoriaId === categoria.id && (verEliminados || !p.eliminado)
-    )
-  }));
+  return ordenarCategorias(
+    categorias.filter((c) => !c.eliminada),
+    como.orden
+  )
+    .map((categoria) => {
+      const dentro = vivos.filter((p) => p.categoriaId === categoria.id);
+      return {
+        categoria,
+        productos: ordenarProductos(
+          aLaVista.filter((p) => p.categoriaId === categoria.id),
+          como.orden
+        ),
+        cuantos: dentro.length,
+        enElMenu: cuantosEnElMenu(dentro)
+      };
+    })
+    .filter((grupo) => !filtrando || grupo.productos.length > 0);
 }
+
+/* ==========================================================================
+   LA PAPELERA.
+
+   Lo eliminado dejo de ser un interruptor en medio del catalogo y paso a ser
+   una pantalla. El motivo es que son dos trabajos distintos: en el catalogo se
+   busca algo para venderlo o corregirlo, y en la papelera se busca algo para
+   traerlo de vuelta. Mezclados, la lista del dia a dia carga con filas
+   tachadas que nadie va a tocar.
+
+   Y sigue siendo BORRADO SUAVE (README 5.12): nada de esto se fue de la base.
+   ========================================================================== */
+
+export interface EnLaPapelera {
+  categorias: Categoria[];
+  productos: {
+    producto: Producto;
+    /** Donde estaba, porque restaurarlo lo devuelve ahi. */
+    categoria: string;
+    /**
+     * Su categoria tambien esta eliminada —o ya no existe—. Restaurar el
+     * producto solo NO lo devuelve al menu, y sin decirlo parece que la
+     * restauracion no funciono.
+     */
+    huerfano: boolean;
+  }[];
+}
+
+export function loEliminado(
+  categorias: readonly Categoria[],
+  productos: readonly Producto[]
+): EnLaPapelera {
+  const porId = new Map(categorias.map((c) => [c.id, c]));
+
+  return {
+    categorias: categorias.filter((c) => c.eliminada).sort(porNombre),
+    productos: productos
+      .filter((p) => p.eliminado)
+      .sort(porNombre)
+      .map((producto) => {
+        const suya = porId.get(producto.categoriaId);
+        return {
+          producto,
+          categoria: suya?.nombre ?? 'una categoría que ya no está',
+          huerfano: suya === undefined || suya.eliminada
+        };
+      })
+  };
+}
+
+/** Cuantas cosas hay adentro. Es el numero que lleva el basurero al lado. */
+export const cuantoHayEliminado = (
+  categorias: readonly Categoria[],
+  productos: readonly Producto[]
+): number =>
+  categorias.filter((c) => c.eliminada).length + productos.filter((p) => p.eliminado).length;
 
 /**
  * Los productos que quedaron sin categoria visible.

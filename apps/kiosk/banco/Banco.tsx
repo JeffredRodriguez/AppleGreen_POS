@@ -24,7 +24,8 @@ import {
   EditorDePromocion,
   EditorDeVariantes,
   ListaDeCatalogo,
-  ListaDePromociones
+  ListaDePromociones,
+  Papelera
 } from '../src/features/products';
 import { agruparLasCuentas } from '@agk/core';
 import type { CuentaAbierta } from '@agk/core';
@@ -170,7 +171,11 @@ const PRODUCTOS_DE_MUESTRA = [
   { id: 'bbbbbbbb-0000-7000-8000-000000000003', categoriaId: FUERTES, nombre: 'Casado con pollo', precio: 4500, foto: null, disponible: true, activo: true, eliminado: false },
   { id: 'bbbbbbbb-0000-7000-8000-000000000004', categoriaId: FUERTES, nombre: 'Chifrijo del que ya no se hace', precio: 3800, foto: null, disponible: true, activo: false, eliminado: true },
   /* El huerfano: su categoria no esta en la lista de arriba. */
-  { id: 'bbbbbbbb-0000-7000-8000-000000000005', categoriaId: 'cccccccc-0000-7000-8000-000000000009', nombre: 'Producto sin categoría', precio: 900, foto: null, disponible: true, activo: true, eliminado: false }
+  { id: 'bbbbbbbb-0000-7000-8000-000000000005', categoriaId: 'cccccccc-0000-7000-8000-000000000009', nombre: 'Producto sin categoría', precio: 900, foto: null, disponible: true, activo: true, eliminado: false },
+  /* EL CASO QUE SOLO SE VE EN LA PAPELERA: eliminado, y adentro de una
+     categoria que TAMBIEN esta eliminada. Restaurarlo solo no lo devuelve al
+     menu, y esa es la unica fila que lo dice. */
+  { id: 'bbbbbbbb-0000-7000-8000-000000000006', categoriaId: 'aaaaaaaa-0000-7000-8000-000000000003', nombre: 'Tamal de temporada', precio: 2500, foto: null, disponible: true, activo: false, eliminado: true }
 ];
 
 /* El café lleva tamaño (obligatorio) y agregados (hasta dos): es el producto
@@ -322,6 +327,27 @@ const PROMOS_DE_MUESTRA = [
       kind: 'combo_price' as const,
       productIds: [CAFE, 'bbbbbbbb-0000-7000-8000-000000000003'],
       price: 3500
+    }
+  },
+  /*
+   * LA PROMO ROTA: encendida, con fechas, y apuntando a un producto que se
+   * elimino. No falla — no descuenta, callada— y es el unico caso donde la
+   * lista tiene algo que avisar. Sin este dato de muestra el aviso no se puede
+   * mirar en ninguna parte.
+   */
+  {
+    id: 'ffffffff-4444-7000-8000-000000000004',
+    nombre: 'Setiembre del chifrijo',
+    activa: true,
+    dias: [] as number[],
+    desde: '2026-09-01T06:00:00.000Z',
+    hasta: '2026-10-01T05:59:59.999Z',
+    orden: 4,
+    apilable: true,
+    regla: {
+      kind: 'percent_off' as const,
+      scope: { on: 'products' as const, ids: ['bbbbbbbb-0000-7000-8000-000000000004'] },
+      percent: 15
     }
   }
 ];
@@ -636,7 +662,7 @@ export function Banco() {
      los dos shells y las dos paletas sin levantar Electron. Guardar falla con
      "no hay proceso principal detras", que tambien vale la pena ver. */
   const [editando, setEditando] = useState<
-    'nada' | 'producto' | 'categoria' | 'promociones' | 'promocion'
+    'nada' | 'producto' | 'categoria' | 'promociones' | 'promocion' | 'papelera'
   >('nada');
   const [modo, setModo] = useState<'catalogo' | 'shell' | 'login' | 'arranque'>('catalogo');
   const [shell, setShell] = useState<TipoShell>('sidebar');
@@ -1023,6 +1049,18 @@ export function Banco() {
               esNueva={false}
               alTerminar={() => setEditando('nada')}
             />
+          ) : vista === 'products' && editando === 'papelera' ? (
+            /* LA PAPELERA con las dos cosas que hay que poder mirar: una
+               categoría eliminada con productos adentro, y un producto
+               eliminado cuya categoría también lo está —el huérfano, que es el
+               único caso donde restaurar no alcanza—. Las dos están en los
+               datos de muestra desde antes. */
+            <Papelera
+              categorias={CATEGORIAS_DE_MUESTRA}
+              productos={PRODUCTOS_DE_MUESTRA}
+              alHacer={() => undefined}
+              alVolver={() => setEditando('nada')}
+            />
           ) : vista === 'products' ? (
             <ListaDeCatalogo
               categorias={CATEGORIAS_DE_MUESTRA}
@@ -1033,6 +1071,7 @@ export function Banco() {
               alCrearProducto={() => setEditando('producto')}
               alCrearCategoria={() => setEditando('categoria')}
               alVerPromociones={() => setEditando('promociones')}
+              alVerPapelera={() => setEditando('papelera')}
             />
           ) : (
             <VistaEjemplo />

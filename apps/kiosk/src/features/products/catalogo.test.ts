@@ -1,15 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import type { Categoria, Producto } from '@agk/core';
 import {
-  agrupar,
+  ORDENES_DEL_CATALOGO,
+  QUE_MOSTRAR,
+  armarElCatalogo,
   buscar,
+  cuantoHayEliminado,
   cuantosEnElMenu,
   deltaDesdeTexto,
   hayCatalogo,
   huerfanos,
+  loEliminado,
   precioDesdeTexto,
-  siguienteOrden
+  siguienteOrden,
+  soloLoQue
 } from './catalogo.js';
+import type { ComoSeMira, OrdenDelCatalogo, QueMostrar } from './catalogo.js';
+
+/** Como se mira por defecto: sin buscar nada, como en el menu, todo. */
+const COMO_ABRE: ComoSeMira = { texto: '', orden: 'menu', mostrar: 'todo' };
+const mirando = (cambios: Partial<ComoSeMira>): ComoSeMira => ({ ...COMO_ABRE, ...cambios });
 
 const id = (n: number): string => `01930000-5555-7000-8000-00000000000${String(n)}`;
 
@@ -93,22 +103,210 @@ describe('el catalogo agrupado', () => {
   const cafe = producto(3, bebidas.id);
   const viejo = producto(4, bebidas.id, { eliminado: true, activo: false });
 
-  it('esconde lo borrado por defecto', () => {
-    const grupos = agrupar([bebidas, postres], [cafe, viejo], false);
+  /**
+   * LO ELIMINADO YA NO ENTRA POR NINGUN LADO. Antes se prendia con un
+   * interruptor y aparecia tachado en medio de la lista; ahora vive en la
+   * papelera, y esta funcion es siempre la del negocio andando.
+   */
+  it('no muestra lo eliminado, de los dos lados', () => {
+    const grupos = armarElCatalogo([bebidas, postres], [cafe, viejo], COMO_ABRE);
     expect(grupos).toHaveLength(1);
     expect(grupos[0]?.productos).toEqual([cafe]);
   });
 
-  /** Sin esto no habria forma de restaurar nada sin una pantalla aparte. */
-  it('lo muestra cuando se pide ver lo borrado', () => {
-    const grupos = agrupar([bebidas, postres], [cafe, viejo], true);
-    expect(grupos).toHaveLength(2);
-    expect(grupos[0]?.productos).toHaveLength(2);
+  /**
+   * Sin filtro, esconder una categoria vacia deja a quien acaba de crearla
+   * mirando una pantalla donde no paso nada.
+   */
+  it('una categoria vacia igual aparece cuando no hay filtro', () => {
+    const grupos = armarElCatalogo([bebidas], [], COMO_ABRE);
+    expect(grupos).toHaveLength(1);
+    expect(grupos[0]?.productos).toEqual([]);
   });
 
-  it('una categoria vacia igual aparece', () => {
-    const grupos = agrupar([bebidas], [], false);
-    expect(grupos[0]?.productos).toEqual([]);
+  /**
+   * Y CON FILTRO NO: once encabezados que dicen "ninguno" son once renglones de
+   * ruido entre los tres resultados que se estaban buscando.
+   */
+  it('con una busqueda puesta, las categorias sin resultados no salen', () => {
+    const grupos = armarElCatalogo([bebidas, categoria(9)], [cafe], mirando({ texto: 'Producto 3' }));
+    expect(grupos).toHaveLength(1);
+    expect(grupos[0]?.categoria.id).toBe(bebidas.id);
+  });
+
+  /**
+   * LA CUENTA DEL ENCABEZADO NO SE FILTRA. Con "lo que se acabó" puesto, un
+   * "0 en el menú de 0" seria una categoria que parece vacia y no lo esta.
+   */
+  it('la cuenta del encabezado es de la categoria entera, no de lo filtrado', () => {
+    const agotado = producto(5, bebidas.id, { disponible: false });
+    const grupos = armarElCatalogo([bebidas], [cafe, agotado], mirando({ mostrar: 'agotado' }));
+    expect(grupos[0]?.productos).toEqual([agotado]);
+    expect(grupos[0]?.cuantos).toBe(2);
+    expect(grupos[0]?.enElMenu).toBe(1);
+  });
+});
+
+describe('el orden que elige quien mira', () => {
+  const bebidas = categoria(1, { nombre: 'Bebidas' });
+  const asados = categoria(2, { nombre: 'Asados' });
+  const barato = producto(3, bebidas.id, { nombre: 'Agua', precio: 500 });
+  const caro = producto(4, bebidas.id, { nombre: 'Zumo', precio: 3000 });
+
+  const nombres = (orden: OrdenDelCatalogo): string[] =>
+    armarElCatalogo([bebidas, asados], [barato, caro], mirando({ orden })).flatMap((g) =>
+      g.productos.map((p) => p.nombre)
+    );
+
+  it('de la A a la Z ordena tambien las categorias', () => {
+    const grupos = armarElCatalogo([bebidas, asados], [], mirando({ orden: 'az' }));
+    expect(grupos.map((g) => g.categoria.nombre)).toEqual(['Asados', 'Bebidas']);
+  });
+
+  it('de la Z a la A las da vuelta', () => {
+    const grupos = armarElCatalogo([bebidas, asados], [], mirando({ orden: 'za' }));
+    expect(grupos.map((g) => g.categoria.nombre)).toEqual(['Bebidas', 'Asados']);
+  });
+
+  /**
+   * POR PRECIO LAS CATEGORIAS NO SE MUEVEN: una categoria no tiene precio, y
+   * ordenarlas por el del producto mas caro de adentro es inventar un dato.
+   */
+  it('por precio las categorias se quedan como en el menu', () => {
+    const grupos = armarElCatalogo([bebidas, asados], [], mirando({ orden: 'caro' }));
+    expect(grupos.map((g) => g.categoria.nombre)).toEqual(['Bebidas', 'Asados']);
+  });
+
+  it('del mas barato y del mas caro son al reves uno del otro', () => {
+    expect(nombres('barato')).toEqual(['Agua', 'Zumo']);
+    expect(nombres('caro')).toEqual(['Zumo', 'Agua']);
+  });
+
+  /**
+   * EL CASO DE LA Ñ Y DE LAS TILDES. Con el orden de los codigos, 'Ñoquis' cae
+   * despues de 'Pollo' —la Ñ vive detras de la Z en Unicode— y 'Ávila' termina
+   * al final de la lista. Es justo el error que un orden alfabetico existe
+   * para no cometer.
+   */
+  it('la Ñ va entre la N y la O, y las tildes no mandan a nadie al final', () => {
+    const cat = categoria(1);
+    const lista = [
+      producto(1, cat.id, { nombre: 'Pollo' }),
+      producto(2, cat.id, { nombre: 'Ñoquis' }),
+      producto(3, cat.id, { nombre: 'Ávila' }),
+      producto(4, cat.id, { nombre: 'Bebida' })
+    ];
+    const grupos = armarElCatalogo([cat], lista, mirando({ orden: 'az' }));
+    expect(grupos[0]?.productos.map((p) => p.nombre)).toEqual([
+      'Ávila',
+      'Bebida',
+      'Ñoquis',
+      'Pollo'
+    ]);
+  });
+
+  /**
+   * EL DESEMPATE NO ES COSMETICA: sin el, dos productos del mismo precio se
+   * cruzan de lugar cada vez que la replica emite y la lista parpadea sola.
+   */
+  it('dos del mismo precio quedan siempre en el mismo orden', () => {
+    const cat = categoria(1);
+    const a = producto(1, cat.id, { nombre: 'Aaa', precio: 1000 });
+    const z = producto(2, cat.id, { nombre: 'Zzz', precio: 1000 });
+    const alDerecho = armarElCatalogo([cat], [a, z], mirando({ orden: 'caro' }));
+    const alReves = armarElCatalogo([cat], [z, a], mirando({ orden: 'caro' }));
+    expect(alDerecho[0]?.productos.map((p) => p.nombre)).toEqual(['Aaa', 'Zzz']);
+    expect(alReves[0]?.productos.map((p) => p.nombre)).toEqual(['Aaa', 'Zzz']);
+  });
+
+  it('ordenar no toca la lista que recibio', () => {
+    const cat = categoria(1);
+    const lista = [
+      producto(1, cat.id, { nombre: 'Zzz' }),
+      producto(2, cat.id, { nombre: 'Aaa' })
+    ];
+    armarElCatalogo([cat], lista, mirando({ orden: 'az' }));
+    expect(lista.map((p) => p.nombre)).toEqual(['Zzz', 'Aaa']);
+  });
+
+  it('los ordenes de la pantalla son los cinco que sabe ordenar', () => {
+    const valores: OrdenDelCatalogo[] = ['menu', 'az', 'za', 'barato', 'caro'];
+    expect(ORDENES_DEL_CATALOGO.map((o) => o.valor)).toEqual(valores);
+  });
+});
+
+describe('que subconjunto se mira', () => {
+  const cat = categoria(1);
+  const enElMenu = producto(1, cat.id);
+  const agotado = producto(2, cat.id, { disponible: false });
+
+  it('todo es todo', () => {
+    expect(soloLoQue([enElMenu, agotado], 'todo')).toHaveLength(2);
+  });
+
+  it('"lo que se vende hoy" deja afuera lo agotado', () => {
+    expect(soloLoQue([enElMenu, agotado], 'menu')).toEqual([enElMenu]);
+  });
+
+  /** La lista que revisa el empleado al abrir. */
+  it('"lo que se acabo" es exactamente lo contrario', () => {
+    expect(soloLoQue([enElMenu, agotado], 'agotado')).toEqual([agotado]);
+  });
+
+  it('filtrar no toca la lista que recibio', () => {
+    const lista = [enElMenu, agotado];
+    soloLoQue(lista, 'menu');
+    expect(lista).toHaveLength(2);
+  });
+
+  it('los tres filtros de la pantalla son los tres que sabe filtrar', () => {
+    const valores: QueMostrar[] = ['todo', 'menu', 'agotado'];
+    expect(QUE_MOSTRAR.map((q) => q.valor)).toEqual(valores);
+  });
+});
+
+describe('la papelera', () => {
+  const bebidas = categoria(1, { nombre: 'Bebidas' });
+  const temporada = categoria(2, { nombre: 'Temporada', eliminada: true, activa: false });
+  const vivo = producto(3, bebidas.id, { nombre: 'Café' });
+  const borrado = producto(4, bebidas.id, { nombre: 'Chifrijo', eliminado: true });
+  const conCategoriaBorrada = producto(5, temporada.id, { nombre: 'Tamal', eliminado: true });
+
+  it('trae lo eliminado de los dos lados y nada mas', () => {
+    const papelera = loEliminado([bebidas, temporada], [vivo, borrado, conCategoriaBorrada]);
+    expect(papelera.categorias).toEqual([temporada]);
+    expect(papelera.productos.map((p) => p.producto.nombre)).toEqual(['Chifrijo', 'Tamal']);
+  });
+
+  it('dice de que categoria salio cada producto', () => {
+    const papelera = loEliminado([bebidas, temporada], [borrado]);
+    expect(papelera.productos[0]?.categoria).toBe('Bebidas');
+  });
+
+  /**
+   * EL CASO QUE PARECE UN BOTON ROTO: restaurar este producto no lo devuelve al
+   * menu, porque su categoria tampoco esta. Sin decirlo, la pantalla se queda
+   * igual despues del clic y nadie sabe por que.
+   */
+  it('marca al que no vuelve solo: su categoria tambien esta eliminada', () => {
+    const papelera = loEliminado([bebidas, temporada], [borrado, conCategoriaBorrada]);
+    expect(papelera.productos.find((p) => p.producto.nombre === 'Chifrijo')?.huerfano).toBe(false);
+    expect(papelera.productos.find((p) => p.producto.nombre === 'Tamal')?.huerfano).toBe(true);
+  });
+
+  it('un producto cuya categoria ya no existe tampoco vuelve solo', () => {
+    const papelera = loEliminado([bebidas], [producto(6, 'la-que-no-vino', { eliminado: true })]);
+    expect(papelera.productos[0]?.huerfano).toBe(true);
+    expect(papelera.productos[0]?.categoria).toBe('una categoría que ya no está');
+  });
+
+  /** El numero que lleva el basurero al lado: las dos cosas juntas. */
+  it('la cuenta suma categorias y productos', () => {
+    expect(cuantoHayEliminado([bebidas, temporada], [vivo, borrado, conCategoriaBorrada])).toBe(3);
+  });
+
+  it('sin nada eliminado la cuenta es cero', () => {
+    expect(cuantoHayEliminado([bebidas], [vivo])).toBe(0);
   });
 });
 

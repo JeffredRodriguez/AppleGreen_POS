@@ -446,7 +446,7 @@ function FormularioDeGrupo({
         onChange={(evento) => setNombre(evento.target.value)}
       />
 
-      <label className="editor-interruptor">
+      <label className="editor-interruptor" data-puesto={obligatorio ? 'si' : 'no'}>
         <input
           type="checkbox"
           checked={obligatorio}

@@ -1,7 +1,12 @@
 import { Boton, Estado, Panel } from '@agk/ui-glass';
 import { estaVigente } from '@agk/core';
 import type { Categoria, Producto, Promocion } from '@agk/core';
-import { comoSeLlaman, explicarLaRegla, explicarLaVigencia } from './promociones.js';
+import {
+  comoSeLlaman,
+  explicarLaRegla,
+  explicarLaVigencia,
+  loQueNoAplica
+} from './promociones.js';
 
 /**
  * LAS PROMOCIONES CONFIGURADAS.
@@ -56,7 +61,7 @@ export function ListaDePromociones({
       <div className="productos-encabezado">
         <h1>Promociones</h1>
         <div className="productos-acciones">
-          <Boton variante="fantasma" onClick={alVolver}>
+          <Boton variante="normal" onClick={alVolver}>
             Volver al catálogo
           </Boton>
           <Boton variante="acento" onClick={alCrear}>
@@ -81,8 +86,9 @@ export function ListaDePromociones({
           <ul className="promo-lista">
             {promociones.map((p) => {
               const corriendo = estaVigente(comoLaVeElMotor(p), ahora);
+              const roto = loQueNoAplica(p, productos, categorias);
               return (
-                <li key={p.id}>
+                <li key={p.id} data-encendida={p.activa ? 'si' : 'no'}>
                   <div className="promo-fila-que">
                     <span className="promo-fila-nombre">{p.nombre}</span>
                     <span className="promo-fila-frase">{explicarLaRegla(p.regla, como)}</span>
@@ -92,36 +98,64 @@ export function ListaDePromociones({
                   <div className="promo-fila-estado">
                     {!p.activa ? (
                       <Estado forma="punto" tono="neutro" hueco>
-                        apagada
+                        Apagada
                       </Estado>
                     ) : corriendo ? (
                       <Estado forma="punto" tono="ok">
-                        aplicando
+                        Aplicando ahora
                       </Estado>
                     ) : (
                       /* Encendida pero fuera de su día u hora. Es la causa
                          número uno de "configuré el 2x1 y no funciona". */
                       <Estado forma="punto" tono="aviso">
-                        espera su turno
+                        Espera su turno
                       </Estado>
                     )}
                   </div>
 
-                  <Boton variante="fantasma" onClick={() => alEditar(p)}>
-                    Editar
-                  </Boton>
-                  <Boton
-                    variante={p.activa ? 'normal' : 'fantasma'}
-                    onClick={() => alPrender(p.id, !p.activa)}
-                  >
-                    {p.activa ? 'Apagar' : 'Prender'}
-                  </Boton>
+                  {/* EL VERBO, y el relleno del botón NO copia el estado.
+                      El estado ya lo dice la etiqueta de al lado; repetirlo en
+                      el botón hacía que "Apagar" se viera encendido, que es lo
+                      contrario de lo que va a pasar al tocarlo. Prender va
+                      relleno porque es lo que se busca cuando se entra acá. */}
+                  <div className="promo-fila-acciones">
+                    <Boton variante="fantasma" onClick={() => alEditar(p)}>
+                      Editar
+                    </Boton>
+                    <Boton
+                      variante={p.activa ? 'fantasma' : 'normal'}
+                      onClick={() => alPrender(p.id, !p.activa)}
+                    >
+                      {p.activa ? 'Apagar' : 'Prender'}
+                    </Boton>
+                  </div>
+
+                  {/* LO QUE NOMBRA Y YA NO ESTA. Una promo así no falla: no
+                      descuenta, callada, y se descubre cuando un cliente
+                      reclama su 2x1 en el mostrador. */}
+                  {roto === null ? null : (
+                    <div className="promo-fila-aviso">
+                      <Estado forma="barra" tono="aviso">
+                        <span>{roto}</span>
+                      </Estado>
+                    </div>
+                  )}
                 </li>
               );
             })}
           </ul>
         )}
       </Panel>
+
+      {/* POR QUE NO HAY UN BOTON DE BORRAR, dicho donde se lo busca.
+          Sin esto, quien quiere sacar una promo del medio prueba con "Editar",
+          no encuentra nada, y termina vaciándole el nombre. */}
+      {promociones.length === 0 ? null : (
+        <p className="promo-nota">
+          Una promoción no se borra: se apaga. Las que ya descontaron plata siguen acá porque
+          esas ventas las nombran.
+        </p>
+      )}
     </div>
   );
 }

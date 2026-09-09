@@ -14,4 +14,6 @@ export { EditorDeVariantes } from './EditorDeVariantes.js';
 export { EditorDePromocion } from './EditorDePromocion.js';
 export { ListaDePromociones } from './ListaDePromociones.js';
 export type { ListaDePromocionesProps } from './ListaDePromociones.js';
+export { Papelera } from './Papelera.js';
+export type { PapeleraProps } from './Papelera.js';
 export type { EditorDeVariantesProps } from './EditorDeVariantes.js';

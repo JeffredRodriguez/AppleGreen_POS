@@ -176,7 +176,7 @@ codeKiosk/
 │        │  ├─ dashboard/
 │        │  ├─ take-order/       # carrito, descuentos, cobro, elección de variantes
 │        │  ├─ orders/           # el tablero del día, y anular (§5.12)
-│        │  ├─ products/         # catálogo, fotos, y tamaños y agregados
+│        │  ├─ products/         # catálogo, papelera, fotos, tamaños y promos
 │        │  ├─ cash/
 │        │  ├─ reports/
 │        │  └─ settings/
@@ -1121,6 +1121,54 @@ es lo único de toda la app donde alguien puede equivocarse *sin enterarse nunca
 con el precio mal se ve al cobrarlo, un 2x1 con el producto equivocado regala plata en silencio
 hasta que alguien cuadre el mes.
 
+#### El cuarto cable sin interruptor, y dos promos que fallaban calladas
+
+Las promociones tenían el mismo problema que las tres columnas del §5.23: **`starts_at` y
+`ends_at` existían en la tabla, el evaluador las respetaba y la lista sabía imprimirlas — y
+ninguna pantalla las llenaba.** Una promo de temporada había que acordarse de apagarla a mano.
+Ahora se eligen dos días en el formulario, y "Sin fechas, la promoción no se vence" lo dice
+antes de preguntarlo.
+
+**Una fecha se guarda como un instante, y ahí hay seis horas escondidas.** El calendario
+devuelve `'2026-09-30'` y `estaVigente` compara instantes: guardar el texto tal cual lo deja en
+medianoche **UTC**, o sea las 6 de la tarde del 29 en Bagaces. Una promo "hasta el 30" se
+apagaría media tarde antes, y una "desde el 10" arrancaría la tarde del 9 — sin un solo error a
+la vista. `arranqueDelDia` y `cierreDelDia` (`@agk/core/time`, junto al resto de la zona horaria
+del negocio) son la conversión; la de fin agarra el **último milisegundo** del día, porque
+`estaVigente` compara con `t > hasta` y el límite está incluido.
+
+Y `diaCalendarioDe` es la vuelta, que hace falta para **leer** lo guardado: el cierre del 30 de
+setiembre en Bagaces cae el 1 de octubre en UTC, así que recortar el ISO con `slice(0, 10)`
+—que es lo que hacía la lista— diría "hasta el 1 de octubre" sobre una promo que se apaga el 30.
+Es el mismo día del calendario en la zona del negocio, y **no** el día de negocio con su corte
+de las 05:00: una venta de la 1 de la mañana pertenece al día anterior porque así cuadra la
+caja, pero una promo "hasta el 30" que siguiera aplicando a la 1 del 31 sería un descuento
+fuera de fecha.
+
+**Dos promos que no fallan: no descuentan, calladas.**
+
+- **La que nombra algo que ya no está.** Un 2x1 sobre un producto eliminado no da error: no
+  aplica. Y como una promo se configura una vez y no se vuelve a mirar, se descubre cuando un
+  cliente reclama su 2x1 en el mostrador. La lista ahora lo avisa en la fila. ("Agotado hoy" no
+  cuenta: eso se arregla solo mañana.)
+- **La vigencia vacía.** Las dos horas iguales ya se frenaban; las dos fechas al revés no. Son
+  el mismo error y se ven igual desde afuera: una promo encendida que no descuenta nunca.
+
+Y la lista dejaba de decir dos cosas más. **Con las dos fechas puestas solo imprimía la de fin**
+—"del 10 al 30" se leía "hasta el 30"—, y **cuando la consulta fallaba dibujaba la lista
+vacía**: "No hay ninguna promoción" es una frase que *afirma* algo del negocio, y quien la lee
+va a configurar de nuevo el 2x1 que ya existía.
+
+Del lado visual, tres cosas concretas: la promo leída pasó a ser **una ficha con las dos
+mitades** —qué le hace a la cuenta y cuándo—, lo elegido **se ve elegido** (los días, el
+alcance, las pastillas: un borde de acento en vez de un fondo un punto más claro que había que
+contar para encontrar), y los títulos de sección dejaron de estar **en versalitas espaciadas**,
+que es uno de los 18 patrones que `DESIGN_RULES` prohíbe y estaba ahí desde el primer día.
+Además el botón de encender ya no copia el estado en su relleno: la etiqueta de al lado ya lo
+dice, y repetirlo hacía que "Apagar" se viera encendido — lo contrario de lo que pasa al
+tocarlo. Y **por qué no hay un botón de borrar está escrito donde se lo busca**: al pie de la
+lista, no solo en el código.
+
 ### 5.17 Idempotencia universal
 
 **Toda escritura que sale de esta app lleva una clave de idempotencia.** No solo las órdenes:
@@ -1371,7 +1419,7 @@ ahí salía a `unit_price`, a `line_total` y al total de la orden.
 |---|---|---|
 | `is_available` | Se acabó hoy | Varias veces por semana, desde la lista |
 | `is_active` | El dueño lo retiró del menú | Rara vez |
-| `deleted_at` | Se borró | Rara vez, y se puede restaurar |
+| `deleted_at` | Se borró | Rara vez, y se restaura desde la papelera |
 
 Las dos últimas **se escriben siempre juntas**, en el mismo UPDATE. Por separado existirían
 filas activas pero borradas, y cada pantalla resolvería a mano cuál gana.
@@ -1444,6 +1492,63 @@ Dos frenos más, los dos por la misma razón —una recolección equivocada borr
 Corre en el trabajo de cada día (§5.18) y treinta segundos después de que alguien toque una
 foto — ese retraso es para que la cola alcance a subir la fila; si no alcanzó porque no había
 red, la recoge la próxima vez.
+
+#### La tercera pasada: la papelera, los filtros y la pregunta antes de eliminar
+
+Cuatro cosas de la pantalla de Productos que solo se ven usándola con el menú de verdad
+cargado, y las cuatro estaban en el mismo renglón de la pantalla.
+
+**"Ver lo eliminado" era una casilla al lado del buscador.** Prendía filas tachadas EN MEDIO de
+la lista del día a día, y ocupaba el sitio donde se busca lo que sí se vende. Son dos trabajos
+distintos —en el catálogo se busca algo para venderlo o corregirlo; en la papelera se busca algo
+para traerlo de vuelta— y mezclados el primero paga el precio. Ahora es **un basurero arriba,
+con la cuenta al lado**, y lo eliminado tiene su propia pantalla: categorías y productos, cada
+uno diciendo de dónde salió.
+
+Ahí aparece el caso que la casilla nunca supo decir: **un producto eliminado cuya categoría
+también lo está**. Restaurarlo no lo devuelve al menú —su categoría sigue afuera— y sin decirlo
+el botón parece no hacer nada. La papelera lo marca en el tono de un aviso.
+
+**El orden en el menú se escribía a mano, al crear cada categoría.** Un campo que pedía un
+número para contestar una pregunta que nadie se estaba haciendo: quien crea "Postres" quiere
+crear Postres, no decidir si va cuarta o quinta. El formulario de categoría quedó en **un solo
+campo**, `sort_order` se llena solo —al final, `siguienteOrden`— y en su lugar la lista tiene
+**dos filtros**: *Ordenar* (como en el menú, A–Z, Z–A, del más barato, del más caro) y *Mostrar*
+(todo, lo que se vende hoy, **lo que se acabó** — que es la lista que revisa el empleado al
+abrir).
+
+**Lo que cuesta, dicho:** `categories.sort_order` sigue mandando en las pestañas del mostrador,
+y ahora es el orden de creación. **Mover una categoría dentro del menú ya no se puede desde
+ninguna pantalla.** Es la decisión que se tomó a cambio del paso que se ahorra cada vez que se
+crea una; si algún día hace falta, vuelve como un par de flechas en la fila de la categoría y no
+como un número en un formulario.
+
+Dos detalles del orden que no son cosmética:
+
+- **Se compara con `localeCompare('es')`.** Con el orden de los códigos, 'Ñoquis' cae después de
+  'Pollo' —la Ñ vive detrás de la Z en Unicode— y 'Ávila' termina al final de la lista. Es justo
+  el error que un orden alfabético existe para no cometer.
+- **Por precio se desempata por nombre.** Sin eso, dos productos del mismo precio se cruzan de
+  lugar cada vez que la réplica emite y la lista parpadea sola mientras alguien la mira.
+
+Y **una categoría vacía se sigue viendo cuando no hay filtro** —esconderla dejaría a quien acaba
+de crearla mirando una pantalla donde no pasó nada— pero desaparece en cuanto hay uno puesto:
+once encabezados que dicen "ninguno" son once renglones de ruido entre los tres resultados que se
+estaban buscando. La cuenta del encabezado, en cambio, **nunca se filtra**: con "lo que se acabó"
+puesto, un "0 en el menú de 0" sería una categoría que parece vacía y no lo está.
+
+**"Eliminar" escribía en el momento.** En una lista densa donde "Editar" y "Eliminar" están
+pegados y todo se toca con el dedo, eso es un producto que desaparece del mostrador sin que nadie
+se entere: el catálogo se mira una vez al mes y el faltante se descubre cobrando. Ahora pregunta,
+con el mismo `Confirmacion` que ya usan la orden y el descuento, y la pregunta trae **el número
+que decide**: cuántos productos se lleva puestos la categoría. El rojo se mudó al botón del
+diálogo — en la lista sigue sin haberlo, porque ahí el rojo significa una sola cosa: "esto no se
+está vendiendo".
+
+El diálogo de esta vista es el primero que vive en una pantalla larga, y por eso su panel es
+`sticky`: el velo cubre el catálogo entero, pero centrar el panel en el alto TOTAL lo dejaría
+fuera de la vista justo al tocar "Eliminar" en la última fila. Sin `position: fixed`, que en una
+vista lo rechaza `check-shells`.
 
 ### 5.22 El cobro, el vuelto y las variantes
 

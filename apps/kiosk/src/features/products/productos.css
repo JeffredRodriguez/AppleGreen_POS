@@ -17,6 +17,29 @@
   /* Más ancho que Ajustes: acá la fila tiene nombre, precio y tres botones, y
      apretarla a 720px parte los botones en dos líneas. */
   max-width: 1040px;
+  /* La referencia del diálogo de confirmación. `absolute` y no `fixed`:
+     posicionarse contra la ventana es cromo, y lo rechaza `check-shells`. */
+  position: relative;
+}
+
+/* ============================================================================
+   EL DIALOGO DE ESTA VISTA.
+
+   El velo cubre el catálogo entero —mientras se pregunta no se puede tocar nada
+   de abajo— pero el panel se queda PEGADO ARRIBA DE LO QUE SE ESTA MIRANDO.
+
+   El catálogo son varias pantallas de alto, y centrar el panel en el alto TOTAL
+   lo dejaría fuera de la vista justo cuando se toca "Eliminar" en la última
+   fila: la pregunta se abriría donde nadie la ve, y el botón parecería no hacer
+   nada. `sticky` lo resuelve sin que la vista tenga que saber cuánto mide la
+   ventana, que es lo que no puede saber.
+   ============================================================================ */
+.productos > .dialogo {
+  align-items: start;
+}
+.productos > .dialogo > .panel {
+  position: sticky;
+  top: 12px;
 }
 
 .productos h1,
@@ -37,35 +60,117 @@
 }
 .productos-acciones {
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 
-/* --- Buscar y ver lo eliminado ------------------------------------------ */
+/* --- El basurero ---------------------------------------------------------
+   Un dibujo y una cuenta, arriba con las demás acciones. Antes era una casilla
+   "Ver lo eliminado" al lado del buscador, o sea en el renglón donde se busca
+   lo que SÍ se vende. La cuenta va al lado porque una papelera vacía y una con
+   catorce cosas adentro son dos pantallas distintas, y la diferencia se ve sin
+   entrar.
+   -------------------------------------------------------------------------- */
+.productos-basurero .boton {
+  gap: 7px;
+  padding-inline: 12px;
+}
+.productos-basurero svg {
+  display: block;
+  width: 19px;
+  height: 19px;
+}
+.productos-basurero-cuenta {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--txt-fuerte);
+  background: var(--sup-elevada);
+  border-radius: var(--r-ajustado);
+  padding: 1px 6px;
+}
+
+/* --- Buscar, ordenar y mostrar ------------------------------------------
+   El buscador crece y los dos desplegables no: son etiquetas cortas de ancho
+   conocido, y dejarlos crecer los estira a media pantalla por nada.
+   -------------------------------------------------------------------------- */
 .productos-filtros {
   display: flex;
   align-items: end;
-  gap: 18px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 .productos-filtros .campo {
-  min-width: 260px;
+  flex: 1 1 240px;
+  min-width: 220px;
+  max-width: 360px;
+}
+.productos-filtros .selector {
+  flex: 0 0 auto;
+  min-width: 12rem;
 }
 
-.productos-interruptor,
-.editor-interruptor {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  color: var(--txt);
-  padding-bottom: 8px;
-  cursor: pointer;
+/* --- Una lista desplegable que se parece al resto -------------------------
+   El `<select>` del sistema trae su flecha y su alto, y ninguno responde a un
+   token: al lado de un `<Campo>` del kit queda un control de Windows pegado a
+   uno de Apple Green. El elemento sigue siendo un `<select>` —es el que
+   funciona con teclado, con lector y con un dedo—; lo que cambia es la caja
+   cerrada.
+   -------------------------------------------------------------------------- */
+.selector {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
 }
-.productos-interruptor input,
-.editor-interruptor input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--acc);
+.selector > label {
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+.selector-caja {
+  position: relative;
+  display: grid;
+}
+.selector-caja select {
+  appearance: none;
+  font-family: inherit;
+  font-size: var(--d-texto);
+  color: var(--txt-fuerte);
+  background: var(--sup-base);
+  border: 1px solid var(--bor-encuentro);
+  border-radius: var(--r-control);
+  min-height: var(--d-toque);
+  /* El hueco de la derecha es el de la flecha: sin él, el texto largo se mete
+     abajo del dibujo. */
+  padding: 0 36px 0 12px;
+  cursor: pointer;
+  transition: border-color var(--t-rapido) var(--curva);
+}
+.selector-caja select:hover {
+  border-color: var(--txt-tenue);
+}
+.selector-caja select:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 1px;
+}
+/* El menú desplegado lo dibuja el sistema y casi nada se puede tocar; el color
+   de fondo de cada opción sí, y sin esto Windows lo abre en blanco. */
+.selector-caja option {
+  background: var(--sup-panel);
+  color: var(--txt-fuerte);
+}
+.selector-flecha {
+  position: absolute;
+  top: 50%;
+  right: 11px;
+  width: 18px;
+  height: 18px;
+  margin-top: -9px;
+  color: var(--txt-tenue);
+  pointer-events: none;
+}
+.selector-flecha svg {
+  display: block;
+  width: 18px;
+  height: 18px;
 }
 
 /* --- Un grupo por categoría --------------------------------------------- */
@@ -108,11 +213,6 @@
   padding: 4px 2px 10px;
 }
 
-/* Una categoría eliminada se apaga entera. El contraste es lo que la separa,
-   no un borde de color. */
-.grupo[data-eliminada='si'] .grupo-titulo h2 {
-  color: var(--txt-tenue);
-}
 
 /* --- La lista ------------------------------------------------------------ */
 .lista {
@@ -179,12 +279,33 @@
 .fila[data-agotado='si'] .cifra {
   color: var(--txt-tenue);
 }
-.fila[data-eliminado='si'] .fila-nombre {
-  color: var(--txt-tenue);
-  text-decoration: line-through;
+
+/* --- La papelera ---------------------------------------------------------
+   La fila de allá no tiene la misma forma: no hay foto ni botón de "Hay", y sí
+   hace falta decir de dónde salió cada cosa. Flexible y no una grilla fija
+   porque las categorías traen tres columnas y los productos cuatro.
+   -------------------------------------------------------------------------- */
+.fila-papelera {
+  display: flex;
 }
-.fila[data-eliminado='si'] .fila-foto {
-  opacity: 0.45;
+.fila-papelera .fila-nombre {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.fila-donde {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--txt-tenue);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* El producto cuya categoría también está eliminada: restaurarlo solo NO lo
+   devuelve al menú. El dato se dice en el tono de un aviso porque, sin él, el
+   botón parece no haber hecho nada. */
+.fila-donde[data-huerfano='si'] {
+  color: var(--avi);
 }
 
 /* ============================================================================
@@ -225,12 +346,23 @@
   object-fit: cover;
   background: var(--sup-base);
 }
+/* EL HUECO, no una imagen rota. El cuadro punteado solo con la palabra adentro
+   se leía como una foto que falló; con el dibujo se lee como el sitio de una,
+   todavía vacío. */
 .editor-foto-hueca {
   display: grid;
   place-items: center;
+  align-content: center;
+  gap: 8px;
   border: 1px dashed var(--bor-encuentro);
   color: var(--txt-tenue);
   font-size: 13px;
+}
+.editor-foto-dibujo,
+.editor-foto-dibujo svg {
+  display: block;
+  width: 32px;
+  height: 32px;
 }
 /* El <input type="file"> real no se ve nunca: su apariencia la pone el sistema
    y no responde a ningún token. El botón de al lado lo dispara. */
@@ -248,34 +380,53 @@
 }
 
 /* Lo que se va a guardar, dicho en números. En un campo de dinero es la única
-   forma de ver un cero de más antes de guardarlo. */
+   forma de ver un cero de más antes de guardarlo — así que cuando el número ya
+   existe se pone del color del dinero, y mientras falta se queda apagado. */
 .editor-eco {
   font-size: 13px;
   color: var(--txt-tenue);
   margin-top: -6px;
 }
+.editor-eco[data-listo='si'] {
+  color: var(--dinero);
+}
 
-.editor-select {
-  display: grid;
-  gap: 5px;
-}
-.editor-select span {
-  font-size: 13px;
-  color: var(--txt-tenue);
-}
-.editor-select select {
-  font-family: inherit;
-  font-size: var(--d-texto);
-  color: var(--txt-fuerte);
-  background: var(--sup-base);
-  border: 1px solid var(--bor-encuentro);
-  border-radius: var(--r-control);
+/* --- El interruptor de una decisión --------------------------------------
+   "Hay para vender hoy" y "Hay que elegir para agregar el producto" no son
+   renglones de texto con una casilla al lado: son decisiones, y van en una caja
+   que se prende con ellas. Sin la caja, la casilla flota debajo del último
+   campo y parece la nota al pie del anterior.
+   -------------------------------------------------------------------------- */
+.editor-interruptor {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-height: var(--d-toque);
-  padding: 0 10px;
+  padding: 8px 12px;
+  font-size: 14px;
+  color: var(--txt);
+  background: var(--sup-base);
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-control);
+  cursor: pointer;
+  transition:
+    border-color var(--t-rapido) var(--curva),
+    color var(--t-rapido) var(--curva);
 }
-.editor-select select:focus-visible {
-  outline: 2px solid var(--bor-foco);
-  outline-offset: 1px;
+.editor-interruptor input {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  accent-color: var(--acc);
+}
+.editor-interruptor:hover {
+  border-color: var(--bor-encuentro);
+}
+/* Puesto: el borde toma el acento apagado. Es el borde y no una sombra de
+   color — un resplandor abajo de un control es la regla 10. */
+.editor-interruptor[data-puesto='si'] {
+  color: var(--txt-fuerte);
+  border-color: var(--acc-apagado);
 }
 
 .editor-acciones,
@@ -483,10 +634,10 @@
 }
 .promo-lista li {
   display: grid;
-  grid-template-columns: 1fr auto auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 10px;
-  padding: 10px 0;
+  gap: 10px 14px;
+  padding: 12px 0;
   border-top: 1px solid var(--bor-sutil);
 }
 .promo-lista li:first-child {
@@ -514,11 +665,33 @@
 .promo-fila-estado {
   display: flex;
   justify-content: end;
+  white-space: nowrap;
+}
+.promo-fila-acciones {
+  display: flex;
+  gap: 6px;
+}
+/* El aviso ocupa el renglón entero: es sobre la promo, no sobre una de sus
+   columnas. */
+.promo-fila-aviso {
+  grid-column: 1 / -1;
+}
+/* Una promo apagada se apaga también en la lista. La etiqueta de al lado lo
+   dice con palabras; esto es para reconocerlo escaneando la columna. */
+.promo-lista li[data-encendida='no'] .promo-fila-nombre {
+  color: var(--txt-tenue);
 }
 .promo-vacio {
   margin: 0;
   color: var(--txt-tenue);
   font-size: 13px;
+}
+/* Por qué no hay un botón de borrar, dicho donde se lo busca. */
+.promo-nota {
+  margin: 0;
+  color: var(--txt-tenue);
+  font-size: 12px;
+  max-width: 62ch;
 }
 
 /* --- El editor ------------------------------------------------------------ */
@@ -533,11 +706,36 @@
   margin: 0;
   font-size: 22px;
 }
-/* La promo leída, arriba de todo: es donde se ve el error antes de guardarlo. */
+
+/* --- La promo leída, arriba de todo ---------------------------------------
+   Es donde se ve el error antes de guardarlo, así que dejó de ser un renglón
+   suelto debajo del título y pasó a ser una ficha: la única parte de esta
+   pantalla que hay que leer entera. Va sobre `--sup-base`, más oscuro que el
+   panel, para que se lea como algo metido adentro y no como más texto.
+   -------------------------------------------------------------------------- */
+.promo-lectura {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: var(--r-control);
+  background: var(--sup-base);
+  /* La línea de acento a la izquierda es la misma que usa `Estado forma="barra"`
+     para decir "esto de acá es el estado". Acá dice: esto es la promo. */
+  border-left: 3px solid var(--acc);
+}
+.promo-lectura-etiqueta {
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
 .promo-frase {
-  margin: 6px 0 0;
+  margin: 0;
   color: var(--acc);
-  font-size: 15px;
+  font-size: 16px;
+}
+.promo-cuando {
+  margin: 0;
+  color: var(--txt);
+  font-size: 13px;
 }
 .promo-ayuda {
   margin: 0;
@@ -553,12 +751,15 @@
   border: 1px solid var(--bor-sutil);
   border-radius: var(--r-panel);
 }
+/* SIN MAYUSCULAS Y SIN TRACKING. "QUÉ HACE" en versalitas espaciadas sobre cada
+   sección es uno de los 18 patrones que DESIGN_RULES prohíbe —etiquetas en
+   mayúsculas sobre cada sección— y estaba acá desde el primer día. Es un título
+   de sección: se escribe como se lee. */
 .promo-grupo legend {
   padding: 0 6px;
-  color: var(--txt-tenue);
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  color: var(--txt-fuerte);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .promo-tipos {
@@ -627,4 +828,24 @@
 .promo-eleccion-etiqueta {
   color: var(--txt-tenue);
   font-size: 12px;
+}
+
+/* --- LO QUE ESTA ELEGIDO SE VE QUE LO ESTA -------------------------------
+   Los días, las dos formas de combinar, el alcance y las pastillas son todos
+   pares `normal` / `fantasma`, y esa diferencia —un fondo un punto más claro—
+   se pierde en una fila de siete botones: había que contar cuál estaba puesto.
+   El borde de acento lo dice de reojo.
+
+   Se hace con las variables del propio botón (`--boton-borde`, `--boton-texto`)
+   y no con colores nuevos: el kit ya expone esos tres knobs, y así el control
+   sigue siendo el del kit en las dos paletas. Un borde y no una sombra teñida,
+   que es la regla 10.
+   -------------------------------------------------------------------------- */
+.promo-dias .boton[aria-pressed='true'],
+.promo-combina .boton[aria-pressed='true'],
+.promo-alcance-tipos .boton[aria-pressed='true'],
+.promo-pastillas .boton[aria-pressed='true'] {
+  --boton-borde: var(--acc);
+  --boton-texto: var(--txt-fuerte);
+  --boton-peso: 600;
 }

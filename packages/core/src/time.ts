@@ -127,3 +127,82 @@ export function businessDayOf(instant: Date): string {
 
   return `${anterior.getUTCFullYear()}-${dosDigitos(anterior.getUTCMonth() + 1)}-${dosDigitos(anterior.getUTCDate())}`;
 }
+
+/* ==========================================================================
+   Y LA VUELTA: DE UN DIA DEL CALENDARIO A UN INSTANTE.
+
+   Hace falta desde que las promociones se pueden limitar por fechas. El
+   calendario que se elige en la pantalla dice "del 10 al 30 de setiembre", y lo
+   que se guarda —y lo que `estaVigente` compara— es un instante.
+
+   OJO: esto es el dia del CALENDARIO, de medianoche a medianoche, y no el DIA
+   DE NEGOCIO con su corte de las 05:00. Son dos cosas distintas a proposito:
+   una venta de la 1 de la mañana pertenece al dia anterior porque asi cuadra la
+   caja, pero una promo "hasta el 30" que siguiera aplicando a la 1 de la mañana
+   del 31 seria un descuento fuera de su fecha, y eso se lee en el reporte como
+   plata regalada sin motivo.
+   ========================================================================== */
+
+/** 'YYYY-MM-DD' partido en numeros, o un error si no es una fecha. */
+function partirElDia(dia: string): [number, number, number] {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dia);
+  if (partes === null) throw new RangeError(`'${dia}' no es una fecha 'YYYY-MM-DD'`);
+  return [Number(partes[1]), Number(partes[2]), Number(partes[3])];
+}
+
+/**
+ * CUANTO HAY QUE CORRER UNA HORA DE PARED PARA QUE SEA UN INSTANTE.
+ *
+ * `new Date('2026-09-10')` NO sirve: JavaScript lee una fecha sola como
+ * medianoche **UTC**, o sea las 6 de la tarde del 9 en Bagaces. Una promo
+ * "desde el 10" arrancaria la tarde del 9, y una "hasta el 30" se apagaria a
+ * las 6 de la tarde del 29. Seis horas de descuento sin configurar, en los dos
+ * sentidos, y en un negocio que cierra a las 8 eso es media tarde.
+ *
+ * La vuelta son dos pasadas: se arma el instante como si la pared fuera UTC, se
+ * LEE ese instante en la zona del negocio, y la diferencia entre lo que se pidio
+ * y lo que se leyo es el offset. Se mide al MEDIODIA para que ningun salto de
+ * horario caiga adentro de la medicion.
+ */
+function offsetDelDia(anio: number, mes: number, dia: number): number {
+  const comoSiFueraUtc = Date.UTC(anio, mes - 1, dia, 12, 0);
+  const leido = relojDelNegocio(new Date(comoSiFueraUtc));
+  const enLaZona = Date.UTC(leido.anio, leido.mes - 1, leido.dia, leido.hora, leido.minuto);
+  return comoSiFueraUtc - enLaZona;
+}
+
+/** El instante en que empieza ese dia en el negocio, como ISO. */
+export function arranqueDelDia(dia: string): string {
+  const [anio, mes, d] = partirElDia(dia);
+  return new Date(Date.UTC(anio, mes - 1, d, 0, 0) + offsetDelDia(anio, mes, d)).toISOString();
+}
+
+/**
+ * Y el instante en que termina, con el ultimo milisegundo adentro.
+ *
+ * `estaVigente` compara con `t > hasta`, o sea que el limite ESTA incluido: si
+ * acá se devolviera la medianoche del dia siguiente, "hasta el 30" aplicaria un
+ * milisegundo del 31.
+ */
+export function cierreDelDia(dia: string): string {
+  const [anio, mes, d] = partirElDia(dia);
+  return new Date(
+    Date.UTC(anio, mes - 1, d, 23, 59, 59, 999) + offsetDelDia(anio, mes, d)
+  ).toISOString();
+}
+
+/**
+ * El dia del calendario al que pertenece un instante, en el negocio.
+ *
+ * Es lo que hay que poner en un `<input type="date">` para volver a mostrar lo
+ * que se guardo, y lo que hay que leer para escribir la fecha en pantalla.
+ * Recortar el ISO con `slice(0, 10)` da el dia UTC: el cierre del 30 de
+ * setiembre en Bagaces vive el 1 de octubre en UTC, y la pantalla diria "hasta
+ * el 1 de octubre" sobre una promo que se apaga el 30.
+ */
+export function diaCalendarioDe(instante: string): string {
+  const fecha = new Date(instante);
+  if (Number.isNaN(fecha.getTime())) return '';
+  const { anio, mes, dia } = relojDelNegocio(fecha);
+  return `${anio}-${dosDigitos(mes)}-${dosDigitos(dia)}`;
+}

@@ -5,11 +5,22 @@ import type { Categoria } from '@agk/core';
 import { escribir } from '../../shared/datos/index.js';
 
 /**
- * EL FORMULARIO DE UNA CATEGORIA. Dos campos, y no hace falta mas.
+ * EL FORMULARIO DE UNA CATEGORIA. Un campo, y no hace falta mas.
  *
- * El orden se escribe a mano en vez de arrastrar filas: son cuatro o cinco
- * categorias en un negocio de comida, y un numero se entiende sin aprender un
- * gesto. Arrastrar quedaria para cuando sean veinte, que no va a pasar.
+ * ────────────────────────────────────────────────────────────────────────────
+ * EL "ORDEN EN EL MENU" SE FUE, y era el segundo campo.
+ *
+ * Pedia un numero para contestar una pregunta que nadie se estaba haciendo:
+ * quien crea "Postres" quiere crear Postres, no decidir si va cuarta o quinta.
+ * Se llena solo —una categoria nueva va al final, `siguienteOrden`— y el orden
+ * en que se MIRA el catalogo pasó a ser un filtro de la lista, donde se cambia
+ * en un toque y sin guardar nada.
+ *
+ * LO QUE CUESTA, dicho: `categories.sort_order` sigue mandando en las pestañas
+ * del mostrador, y ahora es el orden de creacion. Mover una categoria dentro
+ * del menu ya no se puede desde ninguna pantalla. Es la decision que se tomó a
+ * cambio del paso que se ahorra cada vez (README 5.21).
+ * ────────────────────────────────────────────────────────────────────────────
  */
 
 export interface EditorDeCategoriaProps {
@@ -20,7 +31,6 @@ export interface EditorDeCategoriaProps {
 
 export function EditorDeCategoria({ categoria, esNueva, alTerminar }: EditorDeCategoriaProps) {
   const [nombre, setNombre] = useState(categoria.nombre);
-  const [orden, setOrden] = useState(String(categoria.orden));
   const [error, setError] = useState('');
   /** Los errores por campo aparecen al primer intento, no al abrir. */
   const [intentado, setIntentado] = useState(false);
@@ -34,11 +44,9 @@ export function EditorDeCategoria({ categoria, esNueva, alTerminar }: EditorDeCa
     setIntentado(true);
     if (problemaNombre !== '') return;
 
-    const leida = categoriaSchema.safeParse({
-      ...categoria,
-      nombre,
-      orden: Number(orden.replace(/\D/g, '') || '0')
-    });
+    // `orden` viaja tal cual: el que traía la categoría si ya existe, y el que
+    // le puso `siguienteOrden` si es nueva. La pantalla no lo toca.
+    const leida = categoriaSchema.safeParse({ ...categoria, nombre });
 
     if (!leida.success) {
       setError(leida.error.issues[0]?.message ?? 'Falta algo en el formulario.');
@@ -72,16 +80,14 @@ export function EditorDeCategoria({ categoria, esNueva, alTerminar }: EditorDeCa
             autoFocus
             maxLength={80}
             {...(intentado && problemaNombre !== '' ? { error: problemaNombre } : {})}
+            onKeyDown={(evento) => {
+              if (evento.key === 'Enter') guardar();
+            }}
             onChange={(evento) => setNombre(evento.target.value)}
           />
-          {/* No deja teclear una letra en un campo de números. */}
-          <Campo
-            etiqueta="Orden en el menú"
-            value={orden}
-            inputMode="numeric"
-            onChange={(evento) => setOrden(evento.target.value.replace(/\D/g, ''))}
-          />
-          <p className="editor-eco">Las categorías se muestran de menor a mayor.</p>
+          {/* Dónde va a quedar, dicho antes de guardar: con un solo campo, es
+              la única pregunta que queda sin contestar en la pantalla. */}
+          {esNueva ? <p className="editor-eco">Se agrega al final del menú.</p> : null}
         </div>
       </Panel>
 

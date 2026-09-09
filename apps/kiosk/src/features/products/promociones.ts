@@ -1,4 +1,4 @@
-import { formatearColones, uuidV7 } from '@agk/core';
+import { diaCalendarioDe, formatearColones, uuidV7 } from '@agk/core';
 import type { Categoria, Producto, Promocion, PromotionRule, Scope } from '@agk/core';
 
 /**
@@ -144,14 +144,33 @@ export function explicarLaVigencia(p: Promocion): string {
   } else if (p.horaHasta !== undefined) {
     partes.push(`hasta las ${p.horaHasta}`);
   }
-  if (p.hasta !== undefined) partes.push(`hasta el ${soloElDia(p.hasta)}`);
-  else if (p.desde !== undefined) partes.push(`desde el ${soloElDia(p.desde)}`);
+  /*
+   * LAS DOS FECHAS SE DICEN JUNTAS. Antes, con las dos puestas, solo se
+   * imprimia la de fin: una promo "del 10 al 30" se leia "hasta el 30", que es
+   * la mitad que no hace falta preguntar. La que se calla es la que confunde.
+   */
+  if (p.desde !== undefined && p.hasta !== undefined) {
+    partes.push(`del ${comoSeLeeElDia(p.desde)} al ${comoSeLeeElDia(p.hasta)}`);
+  } else if (p.desde !== undefined) partes.push(`desde el ${comoSeLeeElDia(p.desde)}`);
+  else if (p.hasta !== undefined) partes.push(`hasta el ${comoSeLeeElDia(p.hasta)}`);
 
   return partes.length === 0 ? 'Siempre' : partes.join(', ');
 }
 
-/** 'YYYY-MM-DD' de un instante ISO, sin la hora: es lo que se lee de una vigencia. */
-const soloElDia = (iso: string): string => iso.slice(0, 10);
+/**
+ * Un instante, como se lee una fecha en Costa Rica: 30/09/2026.
+ *
+ * Con el dia LOCAL y no con los diez primeros caracteres del ISO: el cierre del
+ * 30 de setiembre en Bagaces cae el 1 de octubre en UTC, y recortar el texto
+ * diria "hasta el 2026-10-01" sobre una promo que se apaga el 30. Es el mismo
+ * error de seis horas que `arranqueDelDia` existe para no cometer.
+ */
+const comoSeLeeElDia = (iso: string): string => {
+  const dia = diaCalendarioDe(iso);
+  if (dia === '') return iso;
+  const [anio, mes, numero] = dia.split('-');
+  return `${numero ?? ''}/${mes ?? ''}/${anio ?? ''}`;
+};
 
 /* ==========================================================================
    Y LO QUE LA PANTALLA TIENE QUE FRENAR ANTES DE GUARDAR.
@@ -195,7 +214,60 @@ export function loQueFalta(p: Promocion): string | null {
   if (p.horaDesde !== undefined && p.horaDesde === p.horaHasta) {
     return 'La franja empieza y termina a la misma hora: no aplicaría nunca.';
   }
+  /*
+   * Y lo mismo con las fechas al reves. Los dos son el mismo error —una
+   * vigencia vacia— y los dos se ven igual desde afuera: una promo encendida
+   * que no descuenta nunca, sin ningun mensaje en ninguna parte.
+   */
+  if (p.desde !== undefined && p.hasta !== undefined && p.hasta < p.desde) {
+    return 'La fecha de fin es anterior a la de inicio: no aplicaría nunca.';
+  }
   return null;
+}
+
+/**
+ * LO QUE LA PROMO NOMBRA Y YA NO ESTA.
+ *
+ * Una promo que apunta a un producto eliminado no falla: no aplica, callada.
+ * Y es el peor sitio para eso —README 5.16, razon 2— porque una promo se
+ * configura una vez y despues nadie la vuelve a mirar; se descubre cuando un
+ * cliente reclama su 2x1 y el mostrador no se lo hace.
+ *
+ * "Agotado hoy" NO cuenta: eso es normal y se arregla solo mañana. Lo que se
+ * avisa es lo que no vuelve por si mismo — eliminado, o un id que ya no existe
+ * en la lista.
+ */
+export function loQueNoAplica(
+  p: Promocion,
+  productos: readonly Producto[],
+  categorias: readonly Categoria[]
+): string | null {
+  const r = p.regla;
+  const apunta: { a: 'productos' | 'categorias'; ids: readonly string[] } | null =
+    r.kind === 'buy_x_get_y' || r.kind === 'combo_price'
+      ? { a: 'productos', ids: r.productIds }
+      : r.scope.on === 'order'
+        ? null
+        : { a: r.scope.on === 'products' ? 'productos' : 'categorias', ids: r.scope.ids };
+
+  if (apunta === null) return null;
+
+  const rotos = apunta.ids.filter((id) =>
+    apunta.a === 'productos'
+      ? !productos.some((x) => x.id === id && !x.eliminado)
+      : !categorias.some((x) => x.id === id && !x.eliminada)
+  );
+  if (rotos.length === 0) return null;
+
+  const cuantos = rotos.length;
+  if (apunta.a === 'productos') {
+    return cuantos === 1
+      ? 'Nombra un producto que ya no está: por él no va a descontar nada.'
+      : `Nombra ${String(cuantos)} productos que ya no están: por ellos no va a descontar nada.`;
+  }
+  return cuantos === 1
+    ? 'Nombra una categoría que ya no está: por ella no va a descontar nada.'
+    : `Nombra ${String(cuantos)} categorías que ya no están: por ellas no va a descontar nada.`;
 }
 
 /** Cómo se llaman los productos y las categorías, para las frases de arriba. */

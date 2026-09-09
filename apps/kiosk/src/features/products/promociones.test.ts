@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatearColones } from '@agk/core';
+import { arranqueDelDia, cierreDelDia, formatearColones } from '@agk/core';
 import type { Categoria, Producto, Promocion } from '@agk/core';
 import {
   DIAS_DE_LA_SEMANA,
@@ -9,6 +9,7 @@ import {
   explicarLaRegla,
   explicarLaVigencia,
   loQueFalta,
+  loQueNoAplica,
   promocionNueva,
   reglaEnBlanco
 } from './promociones.js';
@@ -251,5 +252,123 @@ describe('los dias de la semana', () => {
      segundo, no tercero. */
   it('empiezan en lunes', () => {
     expect(DIAS_DE_LA_SEMANA[0]?.valor).toBe(1);
+  });
+});
+
+/* ==========================================================================
+   LAS FECHAS DE VIGENCIA.
+
+   Las columnas existian desde F1, el evaluador las respetaba y la lista sabia
+   imprimirlas — y ninguna pantalla las llenaba. Es el mismo caso de los tres
+   cables sin interruptor del README 5.23.
+   ========================================================================== */
+
+describe('la vigencia por fechas', () => {
+  const desde = arranqueDelDia('2026-09-10');
+  const hasta = cierreDelDia('2026-09-30');
+
+  it('las dos fechas se dicen juntas, no solo la de fin', () => {
+    expect(explicarLaVigencia({ ...base, desde, hasta })).toBe('del 10/09/2026 al 30/09/2026');
+  });
+
+  it('una sola se lee sola', () => {
+    expect(explicarLaVigencia({ ...base, desde })).toBe('desde el 10/09/2026');
+    expect(explicarLaVigencia({ ...base, hasta })).toBe('hasta el 30/09/2026');
+  });
+
+  /**
+   * EL DIA LOCAL Y NO LOS DIEZ PRIMEROS CARACTERES DEL ISO. El cierre del 30 de
+   * setiembre en Bagaces cae el 1 de octubre en UTC: recortando el texto, la
+   * pantalla diria "hasta el 2026-10-01" sobre una promo que se apaga el 30.
+   */
+  it('el cierre del 30 se lee 30, aunque el ISO diga 1 de octubre', () => {
+    expect(hasta.slice(0, 10)).toBe('2026-10-01');
+    expect(explicarLaVigencia({ ...base, hasta })).toBe('hasta el 30/09/2026');
+  });
+
+  it('las fechas se suman a los dias y a las horas, no los reemplazan', () => {
+    expect(explicarLaVigencia({ ...base, dias: [2], horaDesde: '14:00', hasta })).toBe(
+      'martes, desde las 14:00, hasta el 30/09/2026'
+    );
+  });
+
+  /**
+   * Al reves es una vigencia vacia, y se ve igual que la franja de una sola
+   * hora: una promo encendida que no descuenta nunca y no dice por que.
+   */
+  it('la fecha de fin anterior a la de inicio no se guarda', () => {
+    expect(loQueFalta({ ...base, desde: hasta, hasta: desde })).toMatch(/anterior/);
+  });
+
+  it('en orden si se guarda', () => {
+    expect(loQueFalta({ ...base, desde, hasta })).toBeNull();
+  });
+
+  it('el mismo dia de principio a fin es una vigencia de un dia, y vale', () => {
+    expect(
+      loQueFalta({ ...base, desde: arranqueDelDia('2026-09-10'), hasta: cierreDelDia('2026-09-10') })
+    ).toBeNull();
+  });
+});
+
+/* ==========================================================================
+   LO QUE LA PROMO NOMBRA Y YA NO ESTA.
+
+   Una promo que apunta a un producto eliminado no falla: no aplica, callada. Y
+   una promo se configura una vez y no se vuelve a mirar, asi que se descubre
+   cuando un cliente reclama su 2x1 en el mostrador.
+   ========================================================================== */
+
+describe('lo que la promo nombra y ya no esta', () => {
+  const borrado = { ...producto(BATIDO, 'Batido verde'), eliminado: true };
+
+  it('con todo en su sitio no avisa nada', () => {
+    expect(loQueNoAplica(base, PRODUCTOS, CATEGORIAS)).toBeNull();
+  });
+
+  it('avisa cuando el producto del 2x1 esta eliminado', () => {
+    expect(loQueNoAplica(base, [borrado, producto(CAFE, 'Café')], CATEGORIAS)).toMatch(
+      /un producto que ya no está/
+    );
+  });
+
+  it('avisa cuando el producto ni siquiera esta en la lista', () => {
+    expect(loQueNoAplica(base, [producto(CAFE, 'Café')], CATEGORIAS)).toMatch(
+      /un producto que ya no está/
+    );
+  });
+
+  it('cuenta cuantos son cuando son varios', () => {
+    const combo: Promocion = {
+      ...base,
+      regla: { kind: 'combo_price', productIds: [BATIDO, CAFE], price: 3500 }
+    };
+    expect(loQueNoAplica(combo, [], CATEGORIAS)).toMatch(/2 productos/);
+  });
+
+  it('tambien mira las categorias de un porcentaje', () => {
+    const porCategoria: Promocion = {
+      ...base,
+      regla: { kind: 'percent_off', scope: { on: 'categories', ids: [BEBIDAS] }, percent: 20 }
+    };
+    expect(loQueNoAplica(porCategoria, PRODUCTOS, [])).toMatch(/una categoría que ya no está/);
+    expect(loQueNoAplica(porCategoria, PRODUCTOS, CATEGORIAS)).toBeNull();
+  });
+
+  /**
+   * AGOTADO HOY NO CUENTA. Eso es normal y se arregla solo mañana; lo que se
+   * avisa es lo que no vuelve por si mismo.
+   */
+  it('un producto agotado no es una promo rota', () => {
+    const agotado = { ...producto(BATIDO, 'Batido verde'), disponible: false };
+    expect(loQueNoAplica(base, [agotado], CATEGORIAS)).toBeNull();
+  });
+
+  it('una promo sobre toda la orden no puede apuntar a nada roto', () => {
+    const sobreLaOrden: Promocion = {
+      ...base,
+      regla: { kind: 'percent_off', scope: { on: 'order' }, percent: 20 }
+    };
+    expect(loQueNoAplica(sobreLaOrden, [], [])).toBeNull();
   });
 });

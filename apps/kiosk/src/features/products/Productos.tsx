@@ -11,19 +11,25 @@ import {
 } from '@agk/core';
 import type { Categoria, Producto, Promocion } from '@agk/core';
 import { escribir, useConsulta, urlDeFoto } from '../../shared/datos/index.js';
+import { Confirmacion } from '../../shared/ui/index.js';
 import { EditorDeCategoria } from './EditorDeCategoria.js';
 import { EditorDeProducto } from './EditorDeProducto.js';
 import { EditorDePromocion } from './EditorDePromocion.js';
 import { ListaDePromociones } from './ListaDePromociones.js';
+import { Papelera } from './Papelera.js';
+import { Selector } from './Selector.js';
+import { IconoBasurero } from './iconos.js';
 import { promocionNueva } from './promociones.js';
 import {
-  agrupar,
-  buscar,
-  cuantosEnElMenu,
+  ORDENES_DEL_CATALOGO,
+  QUE_MOSTRAR,
+  armarElCatalogo,
+  cuantoHayEliminado,
   hayCatalogo,
   huerfanos,
   siguienteOrden
 } from './catalogo.js';
+import type { OrdenDelCatalogo, QueMostrar } from './catalogo.js';
 // La hoja de la rebanada la trae la rebanada. Ver el comentario de main.tsx.
 import './productos.css';
 
@@ -66,7 +72,15 @@ type Editando =
    * categorias que estan a un clic de distancia.
    */
   | { que: 'promociones' }
-  | { que: 'promocion'; promocion: Promocion; esNueva: boolean };
+  | { que: 'promocion'; promocion: Promocion; esNueva: boolean }
+  /*
+   * Y LO ELIMINADO, que tampoco es una vista de `navigation.ts`.
+   *
+   * Antes era una casilla al lado del buscador. Se mudó acá por el mismo
+   * motivo que las promos viven adentro de Productos: es una pantalla del
+   * catálogo, y el catálogo ya tiene su sitio en la barra.
+   */
+  | { que: 'papelera' };
 
 export interface ProductosProps {
   /** El reloj CORREGIDO: decide qué promo está corriendo ahora (README 5.5). */
@@ -159,13 +173,41 @@ export function Productos({ ahora }: ProductosProps) {
   }
 
   if (editando.que === 'promociones') {
+    /*
+     * LO QUE NO SE PUDO LEER SE DICE, y no se dibuja como una lista vacía.
+     *
+     * Antes esta pantalla mandaba `[]` mientras la consulta cargaba Y también
+     * cuando fallaba, y las dos se veían igual: "No hay ninguna promoción".
+     * Es una frase que AFIRMA algo del negocio —que no hay ninguna configurada—
+     * y que puede ser falsa; quien la lee va a configurar de nuevo el 2x1 que
+     * ya existía. Es el mismo trato que el catálogo le da a su propia consulta
+     * treinta líneas más arriba.
+     */
+    if (promociones.estado !== 'listo') {
+      return (
+        <div className="productos">
+          <div className="productos-encabezado">
+            <h1>Promociones</h1>
+            <div className="productos-acciones">
+              <Boton variante="normal" onClick={() => setEditando({ que: 'nada' })}>
+                Volver al catálogo
+              </Boton>
+            </div>
+          </div>
+          <Panel>
+            <p className="grupo-vacio">
+              {promociones.estado === 'cargando'
+                ? 'Abriendo las promociones…'
+                : promociones.motivo}
+            </p>
+          </Panel>
+        </div>
+      );
+    }
+
     return (
       <ListaDePromociones
-        promociones={
-          promociones.estado === 'listo'
-            ? promociones.filas.map(comoLaComeElMotor).map(comoSeEdita)
-            : []
-        }
+        promociones={promociones.filas.map(comoLaComeElMotor).map(comoSeEdita)}
         productos={todosLosProductos}
         categorias={todasLasCategorias}
         ahora={ahora()}
@@ -180,6 +222,18 @@ export function Productos({ ahora }: ProductosProps) {
     );
   }
 
+  if (editando.que === 'papelera') {
+    return (
+      <Papelera
+        categorias={todasLasCategorias}
+        productos={todosLosProductos}
+        aviso={aviso}
+        alHacer={guardar}
+        alVolver={() => setEditando({ que: 'nada' })}
+      />
+    );
+  }
+
   return (
     <ListaDeCatalogo
       categorias={todasLasCategorias}
@@ -188,6 +242,10 @@ export function Productos({ ahora }: ProductosProps) {
       alVerPromociones={() => {
         setAviso('');
         setEditando({ que: 'promociones' });
+      }}
+      alVerPapelera={() => {
+        setAviso('');
+        setEditando({ que: 'papelera' });
       }}
       alHacer={(operacion) => {
         setAviso('');
@@ -239,11 +297,25 @@ export interface ListaDeCatalogoProps {
   alHacer: (operacion: unknown) => void;
   /** Las promos son una regla SOBRE el catálogo: se llega desde acá. */
   alVerPromociones?: () => void;
+  /** Y lo eliminado, que es la otra pantalla del catálogo. */
+  alVerPapelera?: () => void;
   alEditarProducto: (producto: Producto) => void;
   alEditarCategoria: (categoria: Categoria) => void;
   alCrearProducto: (categoriaId: string) => void;
   alCrearCategoria: () => void;
 }
+
+/**
+ * LO QUE SE ESTA POR ELIMINAR, mientras se pregunta.
+ *
+ * La cuenta de productos de la categoría viaja adentro porque es lo que
+ * contesta la pregunta —eliminar una categoría vacía y eliminar la que tiene
+ * nueve productos adentro no son la misma decisión— y calcularla dentro del
+ * diálogo obligaría a pasarle la lista entera.
+ */
+type PorEliminar =
+  | { que: 'producto'; producto: Producto }
+  | { que: 'categoria'; categoria: Categoria; adentro: number };
 
 /** El catalogo dibujado. No sabe de IPC ni de la replica: recibe listas. */
 export function ListaDeCatalogo({
@@ -252,23 +324,50 @@ export function ListaDeCatalogo({
   aviso = '',
   alHacer,
   alVerPromociones,
+  alVerPapelera,
   alEditarProducto,
   alEditarCategoria,
   alCrearProducto,
   alCrearCategoria
 }: ListaDeCatalogoProps) {
   const [texto, setTexto] = useState('');
-  const [verEliminados, setVerEliminados] = useState(false);
+  const [orden, setOrden] = useState<OrdenDelCatalogo>('menu');
+  const [mostrar, setMostrar] = useState<QueMostrar>('todo');
+  const [porEliminar, setPorEliminar] = useState<PorEliminar | null>(null);
 
-  const grupos = agrupar(categorias, buscar(productos, texto), verEliminados);
+  const grupos = armarElCatalogo(categorias, productos, { texto, orden, mostrar });
   const sueltos = huerfanos(categorias, productos);
   const vivas = categorias.filter((c) => !c.eliminada);
+  const enLaPapelera = cuantoHayEliminado(categorias, productos);
+  const filtrando = texto.trim() !== '' || mostrar !== 'todo';
 
   return (
     <div className="productos">
       <div className="productos-encabezado">
         <h1>Productos</h1>
         <div className="productos-acciones">
+          {/* EL BASURERO, arriba con las demás acciones y no al lado del
+              buscador: abajo se busca lo que SÍ se vende. Lleva la cuenta
+              porque un basurero vacío y uno con catorce cosas adentro son dos
+              pantallas distintas, y la diferencia se ve sin entrar. */}
+          {alVerPapelera === undefined ? null : (
+            <span className="productos-basurero">
+              <Boton
+                variante="fantasma"
+                aria-label={
+                  enLaPapelera === 0
+                    ? 'Ver lo eliminado: no hay nada'
+                    : `Ver lo eliminado: ${String(enLaPapelera)}`
+                }
+                onClick={alVerPapelera}
+              >
+                <IconoBasurero />
+                {enLaPapelera === 0 ? null : (
+                  <span className="productos-basurero-cuenta">{enLaPapelera}</span>
+                )}
+              </Boton>
+            </span>
+          )}
           {alVerPromociones === undefined ? null : (
             <Boton variante="normal" onClick={alVerPromociones}>
               Promociones
@@ -296,6 +395,11 @@ export function ListaDeCatalogo({
         </Estado>
       )}
 
+      {/* LOS TRES CONTROLES DE ARRIBA.
+          "Ordenar" es lo que reemplazó al número que había que escribir al
+          crear cada categoría: el orden lo elige quien mira, cuando mira, y no
+          quien cargó el menú hace seis meses. "Mostrar" es del empleado: "lo
+          que se acabó" es la lista que se revisa al abrir. */}
       <div className="productos-filtros">
         <Campo
           etiqueta="Buscar"
@@ -303,14 +407,13 @@ export function ListaDeCatalogo({
           placeholder="Nombre del producto"
           onChange={(evento) => setTexto(evento.target.value)}
         />
-        <label className="productos-interruptor">
-          <input
-            type="checkbox"
-            checked={verEliminados}
-            onChange={(evento) => setVerEliminados(evento.target.checked)}
-          />
-          <span>Ver lo eliminado</span>
-        </label>
+        <Selector
+          etiqueta="Ordenar"
+          value={orden}
+          opciones={ORDENES_DEL_CATALOGO}
+          onChange={setOrden}
+        />
+        <Selector etiqueta="Mostrar" value={mostrar} opciones={QUE_MOSTRAR} onChange={setMostrar} />
       </div>
 
       {/* NADA QUE VENDER. Es el estado en el que el dueño cree que termino de
@@ -346,62 +449,51 @@ export function ListaDeCatalogo({
             agregá los productos adentro.
           </p>
         </Panel>
+      ) : grupos.length === 0 ? (
+        <Panel>
+          <p className="grupo-vacio">
+            {filtrando
+              ? 'Nada con eso. Probá con otro nombre, o poné «Todo» en Mostrar.'
+              : 'Todas las categorías están eliminadas. Están en la papelera, y vuelven con un clic.'}
+          </p>
+        </Panel>
       ) : (
-        grupos.map(({ categoria, productos: deLaCategoria }) => (
-          <section
-            className="grupo"
-            key={categoria.id}
-            data-eliminada={categoria.eliminada ? 'si' : 'no'}
-          >
+        grupos.map(({ categoria, productos: deLaCategoria, cuantos, enElMenu }) => (
+          <section className="grupo" key={categoria.id}>
             <header className="grupo-encabezado">
               <div className="grupo-titulo">
                 <h2>{categoria.nombre}</h2>
+                {/* La cuenta es de la categoría ENTERA y no de lo que quedó
+                    después del filtro: con "Lo que se acabó" puesto, un
+                    "0 en el menú de 0" sería una categoría que parece vacía y
+                    no lo está. */}
                 <span className="grupo-cuenta">
-                  {cuantosEnElMenu(deLaCategoria)} en el menú de {deLaCategoria.length}
+                  {enElMenu} en el menú de {cuantos}
                 </span>
-                {categoria.eliminada ? (
-                  <Estado forma="punto" tono="error" hueco>
-                    <span>Eliminada</span>
-                  </Estado>
-                ) : null}
               </div>
               <div className="grupo-acciones">
-                {categoria.eliminada ? (
-                  <Boton
-                    variante="fantasma"
-                    onClick={() => alHacer({ nombre: 'restaurarCategoria', id: categoria.id })}
-                  >
-                    Restaurar
-                  </Boton>
-                ) : (
-                  <>
-                    <Boton variante="fantasma" onClick={() => alCrearProducto(categoria.id)}>
-                      Agregar producto
-                    </Boton>
-                    <Boton variante="fantasma" onClick={() => alEditarCategoria(categoria)}>
-                      Editar
-                    </Boton>
-                    {/* Sin `peligro`, y es una decision de la pantalla entera:
-                        en Productos el rojo significa UNA sola cosa —"esto no
-                        se esta vendiendo"— y la lleva el boton de "Se acabó".
-                        Un "Eliminar" rojo por cada categoria pintaba de alerta
-                        la accion mas reversible que hay: el borrado es suave,
-                        se ve con "Ver lo eliminado" y se deshace con un clic. */}
-                    <Boton
-                      variante="fantasma"
-                      onClick={() => alHacer({ nombre: 'eliminarCategoria', id: categoria.id })}
-                    >
-                      Eliminar
-                    </Boton>
-                  </>
-                )}
+                <Boton variante="fantasma" onClick={() => alCrearProducto(categoria.id)}>
+                  Agregar producto
+                </Boton>
+                <Boton variante="fantasma" onClick={() => alEditarCategoria(categoria)}>
+                  Editar
+                </Boton>
+                {/* Sin `peligro`, y es una decision de la pantalla entera: en
+                    Productos el rojo significa UNA sola cosa —"esto no se esta
+                    vendiendo"— y la lleva el boton de "Se acabó". Ademas este
+                    boton ya no elimina nada: PREGUNTA. El rojo vive adentro del
+                    diálogo, que es donde de verdad se decide. */}
+                <Boton
+                  variante="fantasma"
+                  onClick={() => setPorEliminar({ que: 'categoria', categoria, adentro: cuantos })}
+                >
+                  Eliminar
+                </Boton>
               </div>
             </header>
 
             {deLaCategoria.length === 0 ? (
-              <p className="grupo-vacio">
-                {texto === '' ? 'Sin productos todavía.' : 'Ninguno con ese nombre.'}
-              </p>
+              <p className="grupo-vacio">Sin productos todavía.</p>
             ) : (
               <Panel>
                 <ul className="lista">
@@ -411,6 +503,7 @@ export function ListaDeCatalogo({
                       producto={producto}
                       alEditar={() => alEditarProducto(producto)}
                       alHacer={alHacer}
+                      alEliminar={() => setPorEliminar({ que: 'producto', producto })}
                     />
                   ))}
                 </ul>
@@ -418,6 +511,52 @@ export function ListaDeCatalogo({
             )}
           </section>
         ))
+      )}
+
+      {/* ────────────────────────────────────────────────────────────────────
+          LA PREGUNTA ANTES DE ELIMINAR.
+
+          Antes no había ninguna: "Eliminar" escribía. En una lista densa donde
+          "Editar" y "Eliminar" están pegados y todo se toca con el dedo, eso es
+          un producto que desaparece del mostrador sin que nadie se entere —el
+          catálogo se mira una vez al mes, y el faltante se descubre cobrando—.
+          El diálogo dice QUÉ se elimina por su nombre, CUÁNTO se lleva puesto
+          si es una categoría, y que vuelve desde la papelera.
+          ──────────────────────────────────────────────────────────────────── */}
+      {porEliminar === null ? null : porEliminar.que === 'producto' ? (
+        <Confirmacion
+          titulo={`¿Eliminar ${porEliminar.producto.nombre}?`}
+          ayuda="Deja de verse en el mostrador. No se borra: queda en la papelera y vuelve con un clic."
+          resumen={[{ que: 'Precio', cuanto: formatearColones(porEliminar.producto.precio) }]}
+          queHace="Eliminar el producto"
+          alConfirmar={() => {
+            alHacer({ nombre: 'eliminarProducto', id: porEliminar.producto.id });
+            setPorEliminar(null);
+          }}
+          alCerrar={() => setPorEliminar(null)}
+        />
+      ) : (
+        <Confirmacion
+          titulo={`¿Eliminar ${porEliminar.categoria.nombre}?`}
+          ayuda={
+            porEliminar.adentro === 0
+              ? 'No tiene productos adentro. Queda en la papelera y vuelve con un clic.'
+              : 'Los productos que tiene adentro dejan de verse en el mostrador, aunque no se eliminan. Todo vuelve al restaurarla.'
+          }
+          resumen={[
+            {
+              que: 'Productos adentro',
+              cuanto: String(porEliminar.adentro),
+              destacado: porEliminar.adentro > 0
+            }
+          ]}
+          queHace="Eliminar la categoría"
+          alConfirmar={() => {
+            alHacer({ nombre: 'eliminarCategoria', id: porEliminar.categoria.id });
+            setPorEliminar(null);
+          }}
+          alCerrar={() => setPorEliminar(null)}
+        />
       )}
     </div>
   );
@@ -433,11 +572,13 @@ export function ListaDeCatalogo({
 function Fila({
   producto,
   alEditar,
-  alHacer
+  alHacer,
+  alEliminar
 }: {
   producto: Producto;
   alEditar: () => void;
   alHacer: (operacion: unknown) => void;
+  alEliminar: () => void;
 }) {
   // La foto puede estar en la columna y no en el disco: esta PC estuvo sin red
   // desde que otra la subio. Ese caso se dibuja como el hueco de "sin foto" y
@@ -447,11 +588,9 @@ function Fila({
   const direccion = producto.foto === null || sinBajar ? null : urlDeFoto(producto.foto);
 
   return (
-    <li
-      className="fila"
-      data-eliminado={producto.eliminado ? 'si' : 'no'}
-      data-agotado={producto.disponible ? 'no' : 'si'}
-    >
+    // Sin `data-eliminado`: lo eliminado ya no pasa por acá — tiene su propia
+    // pantalla, y esta lista es siempre la del negocio andando.
+    <li className="fila" data-agotado={producto.disponible ? 'no' : 'si'}>
       {direccion === null ? (
         <span className="fila-foto fila-foto-hueca" aria-hidden="true" />
       ) : (
@@ -462,45 +601,29 @@ function Fila({
 
       <Cifra>{formatearColones(producto.precio)}</Cifra>
 
-      {producto.eliminado ? (
-        <div className="fila-acciones">
-          <Estado forma="punto" tono="error" hueco>
-            <span>Eliminado</span>
-          </Estado>
-          <Boton
-            variante="fantasma"
-            onClick={() => alHacer({ nombre: 'restaurarProducto', id: producto.id })}
-          >
-            Restaurar
-          </Boton>
-        </div>
-      ) : (
-        <div className="fila-acciones">
-          {/* El boton que mas se toca en el dia. Dice el ESTADO, no la accion:
-              "Hay" es lo que pasa ahora, y tocarlo lo cambia. */}
-          <Boton
-            variante={producto.disponible ? 'normal' : 'peligro'}
-            onClick={() =>
-              alHacer({
-                nombre: 'disponibilidad',
-                id: producto.id,
-                disponible: !producto.disponible
-              })
-            }
-          >
-            {producto.disponible ? 'Hay' : 'Se acabó'}
-          </Boton>
-          <Boton variante="fantasma" onClick={alEditar}>
-            Editar
-          </Boton>
-          <Boton
-            variante="fantasma"
-            onClick={() => alHacer({ nombre: 'eliminarProducto', id: producto.id })}
-          >
-            Eliminar
-          </Boton>
-        </div>
-      )}
+      <div className="fila-acciones">
+        {/* El boton que mas se toca en el dia. Dice el ESTADO, no la accion:
+            "Hay" es lo que pasa ahora, y tocarlo lo cambia. */}
+        <Boton
+          variante={producto.disponible ? 'normal' : 'peligro'}
+          onClick={() =>
+            alHacer({
+              nombre: 'disponibilidad',
+              id: producto.id,
+              disponible: !producto.disponible
+            })
+          }
+        >
+          {producto.disponible ? 'Hay' : 'Se acabó'}
+        </Boton>
+        <Boton variante="fantasma" onClick={alEditar}>
+          Editar
+        </Boton>
+        {/* Pregunta; no elimina. Ver el diálogo al final de `ListaDeCatalogo`. */}
+        <Boton variante="fantasma" onClick={alEliminar}>
+          Eliminar
+        </Boton>
+      </div>
     </li>
   );
 }
