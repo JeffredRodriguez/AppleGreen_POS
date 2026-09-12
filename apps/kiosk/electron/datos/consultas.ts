@@ -43,6 +43,7 @@ import {
   filaDeDiaSchema,
   filaDelHistorialSchema,
   filaDeEmpleadoSchema,
+  filaDeRecordatorioSchema,
   filaDeEmpleadoVendedorSchema,
   filaDeGrupoSchema,
   filaDeMovimientoSchema,
@@ -542,6 +543,33 @@ export const CONSULTAS = {
       'SELECT count(*) AS cuantas FROM orders WHERE shift_id IS NULL AND business_day = ?',
     fila: filaDeCuentaSchema,
     parametros: conForma(businessDaySchema)
+  },
+
+  /*
+   * LOS RECORDATORIOS, SIN FILTRAR POR FECHA.
+   *
+   * Un `WHERE due_at > ...` tendria que compararse contra "ahora", y ahora
+   * cambia sin que ninguna fila cambie: la suscripcion no volveria a emitir y
+   * un recordatorio se caeria de la lista solo, sin ningun evento que lo
+   * explique. Es el mismo motivo por el que las promociones bajan enteras y
+   * decide `estaVigente`.
+   *
+   * Los marcados como hechos SI bajan: la pantalla los muestra aparte, y es lo
+   * que hace que "ya lo pagué" se pueda comprobar en vez de recordar.
+   *
+   * Y LOS ELIMINADOS TAMBIEN, como en todo el proyecto: el filtro vive en
+   * `armarLaLista` y no acá (lo cuida el test "ninguna consulta esconde lo
+   * borrado"). La primera version tenia un `WHERE deleted_at IS NULL` y el
+   * guardia la freno — con razon: una fila escondida en el SQL no la puede
+   * traer de vuelta ninguna pantalla.
+   *
+   * Del mas proximo al mas lejano, que es el orden en que se atienden.
+   */
+  recordatorios: {
+    sql:
+      'SELECT id, title, due_at, notified, done_at, created_by, deleted_at FROM reminders ' +
+      'ORDER BY due_at',
+    fila: filaDeRecordatorioSchema
   }
 } as const satisfies Record<string, Consulta>;
 

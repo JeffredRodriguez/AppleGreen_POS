@@ -177,6 +177,7 @@ model Employee {
   openedShifts     CashShift[]          @relation("shiftOpenedBy")
   closedShifts     CashShift[]          @relation("shiftClosedBy")
   statusChanges    OrderStatusHistory[]
+  reminders        Reminder[]           @relation("reminderCreatedBy")
 
   @@map("employees")
 }
@@ -445,6 +446,46 @@ model CashMovement {
 
   @@index([shiftId])
   @@map("cash_movements")
+}
+
+// --- Recordatorios ----------------------------------------------------------
+
+/// UN RECORDATORIO: algo que hay que hacer en una fecha, y los cuatro avisos
+/// que la preceden.
+///
+/// No es una tarea con estados ni un calendario: es una nota con hora. El
+/// alquiler, la patente, el agua, un salario, una deuda. Lo unico que hace la
+/// app es no dejar que se pase.
+///
+/// ES UNA TABLA DEL NEGOCIO Y NO DE LA PC. Se sincroniza como todo lo demas: un
+/// recordatorio anotado en la caja tiene que verse en la otra maquina, y sobre
+/// todo tiene que sobrevivir a reinstalar la app — que es justo el momento en
+/// que a nadie se le ocurre que habia un pago programado.
+model Reminder {
+  id    String @id @db.Uuid
+  /// Que hay que hacer. Es exactamente lo que se lee en el aviso.
+  title String
+  /// Cuando. Un INSTANTE y no una fecha: "el 22 a las 12" es una hora concreta,
+  /// y de ella salen los cuatro avisos.
+  dueAt DateTime @map("due_at") @db.Timestamptz(6)
+  /// Cuantos de los cuatro avisos ya se mostraron. NUNCA BAJA: es lo que evita
+  /// que el mismo aviso vuelva a saltar en cada arranque. El numero que se ve
+  /// en la insignia NO sale de aca —se calcula con la fecha y el reloj— porque
+  /// son dos preguntas distintas: cuantos avisos toca, y cuantos ya se dieron.
+  notified Int @default(0)
+  /// Cuando se dio por hecho. Nulo mientras este pendiente.
+  doneAt DateTime? @map("done_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String   @map("created_by") @db.Uuid
+  /// Ninguna tabla de `public` tiene policy de borrado (README 5.11): sacar un
+  /// recordatorio de la lista es marcarlo, no borrarlo.
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  creator Employee @relation("reminderCreatedBy", fields: [createdBy], references: [id])
+
+  @@index([dueAt])
+  @@map("reminders")
 }
 
 // --- La cola y el buzon -----------------------------------------------------

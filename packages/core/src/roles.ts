@@ -34,6 +34,7 @@ export const AREAS = [
   'products',
   'cash',
   'reports',
+  'reminders',
   'settings'
 ] as const;
 export type Area = (typeof AREAS)[number];

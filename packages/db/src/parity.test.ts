@@ -76,9 +76,9 @@ describe('el AppSchema se construye de verdad', () => {
   // deja leer. Construir el Schema del motor es otra cosa: un nombre de columna
   // que el SDK rechace, o un cambio de su API, revienta ACA — y sin este test
   // reventaria al arrancar la app en el mostrador, que es el peor lugar.
-  it('el SDK acepta las catorce tablas', () => {
+  it('el SDK acepta las quince tablas', () => {
     expect(AppSchema).toBeDefined();
-    expect(Object.keys(COLUMNAS)).toHaveLength(14);
+    expect(Object.keys(COLUMNAS)).toHaveLength(15);
   });
 
   it('ninguna tabla declara `id`: el motor lo da por sentado', () => {

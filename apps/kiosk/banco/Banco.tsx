@@ -37,6 +37,8 @@ import {
   TableroDeOrdenes
 } from '../src/features/orders';
 import { Caja } from '../src/features/cash';
+import { Recordatorios, laInsignia } from '../src/features/reminders';
+import { AvisosDeRecordatorio } from '../src/app/AvisosDeRecordatorio';
 import { Reportes } from '../src/features/reports';
 import { Tablero } from '../src/features/dashboard';
 import { Catalogo } from './Catalogo';
@@ -460,6 +462,68 @@ const EMPLEADOS_DE_MUESTRA = [
 /* El tablero con los tres estados y una anulada: es lo que hay que poder mirar
    en las dos paletas, porque los tonos de la espera son casi todo el diseño. */
 const AHORA_DEL_BANCO = Date.parse('2026-09-02T18:00:00.000Z');
+
+/**
+ * LOS RECORDATORIOS DE MUESTRA: los cinco estados que valen la pena mirar.
+ *
+ * Uno lejos, uno a tres dias, uno hoy, uno vencido y uno hecho. Con el reloj
+ * del banco clavado el 2 de setiembre la insignia da 6 —dos del de tres dias y
+ * cuatro del de hoy— y el latido de la barra se enciende.
+ *
+ * Y a los dos que estan corriendo les falta un aviso por mostrar (`avisado` uno
+ * por debajo de lo que toca): es lo que hace que al entrar a la seccion salten
+ * las tarjetas, que si no habria que esperar a que una fecha se acerque de
+ * verdad para poder mirarlas.
+ */
+const RECORDATORIOS_DE_MUESTRA = [
+  {
+    id: 'dddddddd-0000-7000-8000-000000000001',
+    texto: 'Pagar el alquiler del local',
+    cuando: '2026-09-22T18:00:00.000Z',
+    avisado: 0,
+    hechoEn: null,
+    creadoPor: 'ffffffff-2222-7000-8000-000000000001',
+    eliminado: false
+  },
+  {
+    id: 'dddddddd-0000-7000-8000-000000000002',
+    texto: 'Patente municipal',
+    cuando: '2026-09-05T16:00:00.000Z',
+    avisado: 1,
+    hechoEn: null,
+    creadoPor: 'ffffffff-2222-7000-8000-000000000001',
+    eliminado: false
+  },
+  {
+    id: 'dddddddd-0000-7000-8000-000000000003',
+    texto: 'Pasar el pago del proveedor de verduras',
+    cuando: '2026-09-02T20:00:00.000Z',
+    avisado: 3,
+    hechoEn: null,
+    creadoPor: 'ffffffff-2222-7000-8000-000000000002',
+    eliminado: false
+  },
+  {
+    /* Vencido: paso su hora y nadie lo marco. La insignia ya no lo cuenta —la
+       cuenta atras termino— y la lista si, en rojo. Son dos cosas distintas. */
+    id: 'dddddddd-0000-7000-8000-000000000004',
+    texto: 'Recibo del agua',
+    cuando: '2026-08-30T15:00:00.000Z',
+    avisado: 4,
+    hechoEn: null,
+    creadoPor: 'ffffffff-2222-7000-8000-000000000001',
+    eliminado: false
+  },
+  {
+    id: 'dddddddd-0000-7000-8000-000000000005',
+    texto: 'Salario de la quincena',
+    cuando: '2026-08-31T16:00:00.000Z',
+    avisado: 4,
+    hechoEn: '2026-08-31T16:40:00.000Z',
+    creadoPor: 'ffffffff-2222-7000-8000-000000000001',
+    eliminado: false
+  }
+];
 const haceMinutos = (m: number): string =>
   new Date(AHORA_DEL_BANCO - m * 60_000).toISOString();
 
@@ -818,7 +882,13 @@ export function Banco() {
         <CortinaEjemplo />
       ) : (
         <Shell
-          items={ITEMS_NAVEGACION}
+          /* CON LA INSIGNIA PUESTA, que es la unica forma de mirar el latido y
+             el numero sin esperar a que una fecha se acerque de verdad. */
+          items={ITEMS_NAVEGACION.map((item) =>
+            item.id === 'reminders'
+              ? { ...item, insignia: laInsignia(RECORDATORIOS_DE_MUESTRA, new Date(AHORA_DEL_BANCO)) }
+              : item
+          )}
           activo={vista}
           alNavegar={setVista}
           marca={
@@ -963,6 +1033,27 @@ export function Banco() {
               cargando={false}
               alCambiarRango={(rango) => setRangoDelBanco(rango)}
             />
+          ) : vista === 'reminders' ? (
+            <>
+              <Recordatorios
+                recordatorios={RECORDATORIOS_DE_MUESTRA}
+                ahora={() => new Date(AHORA_DEL_BANCO)}
+                alGuardar={() => undefined}
+                alMarcar={() => undefined}
+                alEliminar={() => undefined}
+              />
+              {/* LOS AVISOS, que en la app viven en el cromo y salen sobre las
+                  siete pantallas. Acá salen al entrar a esta sección porque es
+                  la única forma de mirarlos sin esperar a que una fecha se
+                  acerque. Sin sonido: el banco se recarga con cada guardado y
+                  un pitido por cada tecla no se aguanta. */}
+              <AvisosDeRecordatorio
+                recordatorios={RECORDATORIOS_DE_MUESTRA}
+                ahora={() => new Date(AHORA_DEL_BANCO)}
+                alAvisar={() => undefined}
+                sonar={() => undefined}
+              />
+            </>
           ) : vista === 'cash' ? (
             /*
              * ABRIR Y CERRAR SI HACEN ALGO ACA, y es la unica forma de mirar

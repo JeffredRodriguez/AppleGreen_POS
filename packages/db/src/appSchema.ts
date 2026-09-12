@@ -30,7 +30,7 @@ export type TipoLocal = 'text' | 'integer' | 'real';
  *
  * Esta lista existe para que el chequeo de paridad distinga "a proposito" de
  * "se me olvido": una tabla que falte y no este aca hace fallar el chequeo.
- * Hoy esta vacia — las catorce bajan— y eso tambien es informacion.
+ * Hoy esta vacia — las quince bajan— y eso tambien es informacion.
  */
 export const TABLAS_SOLO_DEL_SERVIDOR: readonly string[] = [];
 
@@ -190,6 +190,20 @@ export const COLUMNAS: Record<string, Record<string, TipoLocal>> = {
     reason: 'text',
     order_id: 'text',
     created_at: 'text'
+  },
+
+  // --- Recordatorios --------------------------------------------------------
+  // Una nota con hora. `notified` es cuantos de los cuatro avisos ya se
+  // mostraron y nunca baja; la insignia NO sale de ahi, se calcula con la fecha
+  // y el reloj.
+  reminders: {
+    title: 'text',
+    due_at: 'text',
+    notified: 'integer',
+    done_at: 'text',
+    created_at: 'text',
+    created_by: 'text',
+    deleted_at: 'text'
   },
 
   // --- La cola y el buzon ---------------------------------------------------

@@ -2,7 +2,7 @@ import { Panel } from '@agk/ui-glass';
 import type { ViewId } from './navigation.js';
 
 /**
- * El relleno de las siete vistas hasta que cada una exista.
+ * El relleno de las ocho vistas hasta que cada una exista.
  *
  * Dibuja contenido y nunca cromo: no sabe que hay una barra lateral, no sabe
  * su ancho y no pone margenes para esquivarla. Por eso se ve igual en los dos
@@ -21,6 +21,7 @@ const FASE: Record<ViewId, string> = {
   products: 'F3',
   cash: 'F5',
   reports: 'F5',
+  reminders: 'F6',
   settings: 'F5'
 };
 

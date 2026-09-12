@@ -63,7 +63,8 @@ export const NOMBRES_DE_CONSULTA = [
   'movimientosDelTurno',
   'efectivoDelTurno',
   'huerfanasDelDia',
-  'empleados'
+  'empleados',
+  'recordatorios'
 ] as const;
 
 export type NombreDeConsulta = (typeof NOMBRES_DE_CONSULTA)[number];

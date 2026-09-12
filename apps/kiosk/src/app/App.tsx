@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Boton } from '@agk/ui-glass';
-import { businessDayOf } from '@agk/core';
+import { businessDayOf, recordatorioSchema } from '@agk/core';
 import type { CuentaAbierta } from '@agk/core';
+import { escribir, useConsulta } from '../shared/datos/index.js';
 import { Ajustes } from './Ajustes.js';
+import { AvisosDeRecordatorio } from './AvisosDeRecordatorio.js';
 import { Caja } from './Caja.js';
 import { Conexion } from './Conexion.js';
 import { CortinaDeArranque } from './CortinaDeArranque.js';
@@ -17,6 +19,7 @@ import { ElTablero } from '../features/dashboard/index.js';
 import { Ordenes } from '../features/orders/index.js';
 import { LosReportes } from '../features/reports/index.js';
 import { Productos } from '../features/products/index.js';
+import { LosRecordatorios, laInsignia } from '../features/reminders/index.js';
 import { TomarOrden } from '../features/take-order/index.js';
 import { ITEMS_NAVEGACION } from './itemsNavegacion.js';
 import { ShellSidebar } from './shells/index.js';
@@ -85,6 +88,20 @@ export function App() {
    */
   const [cuentaDestino, setCuentaDestino] = useState<CuentaAbierta | null>(null);
 
+  /*
+   * LOS RECORDATORIOS SE CONSULTAN ACA ARRIBA, y no adentro de su vista.
+   *
+   * Los necesitan tres cosas que viven en el cromo: los avisos que flotan sobre
+   * las ocho pantallas, la insignia de la barra y el latido del item. Una vista
+   * que no esta montada no puede alimentar nada de eso — y esa es justo la
+   * gracia de un recordatorio: avisa mientras alguien esta haciendo otra cosa.
+   *
+   * Es UNA suscripcion: la vista recibe las filas por props en vez de abrir la
+   * suya.
+   */
+  const recordatorios = useConsulta('recordatorios', recordatorioSchema);
+  const anotados = recordatorios.estado === 'listo' ? recordatorios.filas : [];
+
   // La version la sabe el proceso principal, no la UI. Corriendo en el
   // navegador (`pnpm app`) no hay ninguno y el pie del login la omite.
   useEffect(() => {
@@ -104,6 +121,24 @@ export function App() {
   /* Estable a propósito: la cortina programa su desmontaje con esto, y una
      función nueva en cada pintada le reiniciaría el temporizador. */
   const terminarArranque = useCallback(() => setArrancando(false), []);
+
+  /**
+   * LA HORA CORREGIDA, como función y estable.
+   *
+   * Se pasa a las vistas que evalúan algo contra "ahora" —la vigencia de una
+   * promoción, cuánto falta para un recordatorio— y una función nueva en cada
+   * pintada reiniciaría el temporizador de los avisos en cada tecla que alguien
+   * toque en el mostrador.
+   */
+  const ahora = useCallback(
+    () => new Date(Date.now() - (reloj?.offsetMs ?? 0)),
+    [reloj]
+  );
+
+  /** Sube el contador de avisos ya mostrados. Ver `AvisosDeRecordatorio`. */
+  const marcarAvisado = useCallback((id: string, avisado: number) => {
+    void escribir({ nombre: 'avisarRecordatorio', id, avisado });
+  }, []);
 
   /**
    * El reloj se consulta al ENTRAR y no al arrancar: antes del login no hay
@@ -177,6 +212,13 @@ export function App() {
 
   const etiqueta = ITEMS_NAVEGACION.find((i) => i.id === vista)?.etiqueta ?? vista;
 
+  /* La insignia es una CUENTA ATRAS: crece al acercarse la fecha y se descuenta
+     en el momento programado. La calcula `laInsignia`, no esta pantalla. */
+  const avisos = laInsignia(anotados, ahora());
+  const items = ITEMS_NAVEGACION.map((item) =>
+    item.id === 'reminders' && avisos > 0 ? { ...item, insignia: avisos } : item
+  );
+
   /* EL DIA DE NEGOCIO, una sola vez y en el unico lugar que conoce el offset
      del reloj (README 5.5). A las 11 de la noche del martes la orden —y el
      turno— siguen siendo del martes. */
@@ -197,7 +239,7 @@ export function App() {
         />
       ) : (
         <SHELL
-          items={ITEMS_NAVEGACION}
+          items={items}
           activo={vista}
           alNavegar={setVista}
           marca={
@@ -215,7 +257,7 @@ export function App() {
             /* Cuatro cosas distintas y no pegadas: la red es de la maquina,
                la caja es del turno, el nombre es de la persona, y salir es una
                accion. La caja va junto a la red porque las dos son estado que
-               sigue siendo verdad en las siete pantallas — no de la vista que
+               sigue siendo verdad en las ocho pantallas — no de la vista que
                este abierta. */
             <>
               <Conexion hay={hayRed} />
@@ -228,7 +270,7 @@ export function App() {
           }
         >
           {/* Arriba de la vista, no dentro: el reloj es de la maquina y sigue
-              corrido en las siete pantallas. */}
+              corrido en las ocho pantallas. */}
           <Reloj estado={reloj} />
           {/* ──────────────────────────────────────────────────────────────
               TOMAR ORDEN NO SE DESMONTA. Se esconde.
@@ -260,7 +302,7 @@ export function App() {
                 mostrador abierto ocho horas evaluaría toda la tarde con la hora
                 de la mañana. */}
             <TomarOrden
-              ahora={() => new Date(Date.now() - (reloj?.offsetMs ?? 0))}
+              ahora={ahora}
               {...(cuentaDestino === null ? {} : { cuenta: cuentaDestino })}
               alSoltarLaCuenta={() => setCuentaDestino(null)}
             />
@@ -272,7 +314,7 @@ export function App() {
           {vista === 'take-order' ? null : vista === 'settings' ? (
             <Ajustes rol={sesion.rol} />
           ) : vista === 'products' ? (
-            <Productos ahora={() => new Date(Date.now() - (reloj?.offsetMs ?? 0))} />
+            <Productos ahora={ahora} />
           ) : vista === 'orders' ? (
             /* El dia de negocio sale del reloj CORREGIDO y del corte de las 5
                am (README 5.5): a las 11 de la noche del martes la orden sigue
@@ -303,6 +345,10 @@ export function App() {
             /* El MISMO día de negocio que la caja y el tablero: es lo que hace
                que los tres números se puedan comparar (README 5.5). */
             <LosReportes dia={dia} />
+          ) : vista === 'reminders' ? (
+            /* La consulta ya está abierta arriba: el cromo la necesita igual,
+               y dos suscripciones a la misma serían dos por lo mismo. */
+            <LosRecordatorios recordatorios={recordatorios} ahora={ahora} />
           ) : vista === 'cash' ? (
             /* La caja necesita el MISMO dia de negocio, y por una razon mas
                dura que el tablero: con el `OR` de las huerfanas, un dia
@@ -312,6 +358,19 @@ export function App() {
             <VistaPendiente id={vista} etiqueta={etiqueta} />
           )}
         </SHELL>
+      )}
+
+      {/* LOS AVISOS DE LOS RECORDATORIOS, sobre las ocho pantallas y solo con
+          la sesión abierta: un aviso del negocio no se le muestra a nadie que
+          todavía no dijo quién es. Van antes de la cortina para que el arranque
+          los tape — no para esconderlos, sino porque durante la cortina nadie
+          está mirando la pantalla. */}
+      {sesion === null ? null : (
+        <AvisosDeRecordatorio
+          recordatorios={anotados}
+          ahora={ahora}
+          alAvisar={marcarAvisado}
+        />
       )}
 
       {/* ──────────────────────────────────────────────────────────────────

@@ -22,6 +22,18 @@ export interface ItemNavegacion {
   id: ViewId;
   etiqueta: string;
   icono: ReactNode;
+  /**
+   * CUANTAS COSAS ESPERAN EN ESA VISTA, o nada.
+   *
+   * Cero y ausente son lo mismo y los dos se dibujan igual —sin insignia—
+   * porque un "0" al lado de un nombre es ruido que hay que leer para
+   * descartar.
+   *
+   * Es del CROMO y no de la vista: lo que la insignia hace es traer a alguien
+   * que esta en otra pantalla, y una vista que no esta montada no puede pedir
+   * atencion. Hoy la usa Recordatorios; el contrato no sabe cual.
+   */
+  insignia?: number;
 }
 
 export interface PropsShell {

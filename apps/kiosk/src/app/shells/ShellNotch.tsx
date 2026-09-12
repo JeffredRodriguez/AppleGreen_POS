@@ -28,12 +28,18 @@ export function ShellNotch({ items, activo, alNavegar, marca, acciones, children
               type="button"
               className="shell-item"
               aria-current={item.id === activo ? 'page' : undefined}
+              /* Late mientras haya algo esperando. Es lo que trae a alguien que
+                 esta en otra pantalla; el numero solo dice cuanto. */
+              data-avisa={item.insignia !== undefined && item.insignia > 0 ? 'si' : 'no'}
               onClick={() => alNavegar(item.id)}
             >
               <span className="shell-icono" aria-hidden="true">
                 {item.icono}
               </span>
               <span className="shell-etiqueta">{item.etiqueta}</span>
+              {item.insignia === undefined || item.insignia === 0 ? null : (
+                <span className="shell-insignia">{item.insignia}</span>
+              )}
             </button>
           ))}
         </nav>

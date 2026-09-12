@@ -60,6 +60,19 @@ export const IconoReportes = () => (
   </svg>
 );
 
+/**
+ * LA CAMPANA de los recordatorios.
+ *
+ * Una campana y no un calendario: lo que la seccion hace no es mostrar fechas,
+ * es AVISAR. El calendario es como se anota; la campana es para que sirve.
+ */
+export const IconoRecordatorios = () => (
+  <svg {...base}>
+    <path d="M18 9a6 6 0 1 0-12 0c0 5-2 6.5-2 6.5h16S18 14 18 9z" />
+    <path d="M13.7 20a2 2 0 0 1-3.4 0" />
+  </svg>
+);
+
 export const IconoAjustes = () => (
   <svg {...base}>
     <path d="M3 7h18M3 17h18" />

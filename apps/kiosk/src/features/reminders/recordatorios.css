@@ -1,0 +1,174 @@
+/* ============================================================================
+   RECORDATORIOS — una nota con hora.
+
+   Es la pantalla más chica del proyecto y eso es el diseño: un formulario de un
+   renglón y una lista. Todo lo que se le agregue —categorías, repeticiones,
+   prioridades— es una decisión más que tomar para anotar "pagar el agua el 22",
+   y la pantalla que las pide es la que nadie usa.
+
+   Dibuja contenido y nunca cromo: los avisos que flotan y la insignia de la
+   barra son del shell, no de acá.
+   ============================================================================ */
+
+.recordatorios {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  /* Más angosta que el catálogo: una nota y una fecha no llenan mil píxeles, y
+     una lista de renglones cortos estirada a lo ancho se lee peor. */
+  max-width: 760px;
+}
+
+.recordatorios-encabezado {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.recordatorios h1 {
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0; /* regla 5: sin tracking apretado */
+  color: var(--txt-fuerte);
+}
+
+/* La misma cuenta que lleva la barra lateral. Acá dice de qué es, que es lo
+   único que la insignia de allá no puede decir. */
+.recordatorios-insignia {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--txt-sobre-acento);
+  background: var(--acc);
+  border-radius: var(--r-pastilla);
+  padding: 2px 10px;
+}
+
+/* No es un subtítulo de relleno (regla 7): dice cuándo avisa, que es la única
+   cosa de esta pantalla que no se puede deducir mirándola. */
+.recordatorios-como {
+  margin: -8px 0 0;
+  max-width: 62ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--txt-tenue);
+}
+
+/* --- Anotar ---------------------------------------------------------------
+   Un renglón y un botón: anotar algo tiene que costar menos que acordarse de
+   ello. El texto se lleva lo que sobre; la fecha y la hora tienen ancho fijo
+   porque son de largo conocido.
+   -------------------------------------------------------------------------- */
+.recordatorios-nuevo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 10rem 8rem auto;
+  align-items: end;
+  gap: 10px;
+}
+@media (max-width: 720px) {
+  .recordatorios-nuevo {
+    grid-template-columns: minmax(0, 1fr) 8rem;
+  }
+  .recordatorios-nuevo > .boton {
+    grid-column: 1 / -1;
+  }
+}
+
+/* --- La lista ------------------------------------------------------------- */
+.recordatorios-lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.recordatorio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-control);
+  /* LA BARRA DE LA IZQUIERDA DICE CUÁNTO FALTA sin leer nada. Es la misma que
+     usa `Estado forma="barra"` para el estado de una orden, y por el mismo
+     motivo: en una lista, todas caen en la misma columna y el ojo escanea la
+     columna. */
+  border-left: 3px solid var(--bor-encuentro);
+  background: var(--sup-base);
+  transition: background var(--t-rapido) var(--curva);
+}
+.recordatorio:hover {
+  background: var(--sup-elevada);
+}
+
+.recordatorio[data-urgencia='cerca'] {
+  border-left-color: var(--avi);
+}
+.recordatorio[data-urgencia='hoy'],
+.recordatorio[data-urgencia='vencido'] {
+  border-left-color: var(--err);
+}
+/* Lo hecho se apaga entero. El contraste es lo que lo separa, no un tachado:
+   una lista tachada se vuelve ilegible en cuanto hay más de tres. */
+.recordatorio[data-urgencia='hecho'] {
+  border-left-color: var(--bor-sutil);
+}
+.recordatorio[data-urgencia='hecho'] .recordatorio-texto {
+  color: var(--txt-tenue);
+}
+
+.recordatorio-que {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.recordatorio-texto {
+  font-size: var(--d-texto);
+  color: var(--txt-fuerte);
+  overflow-wrap: anywhere;
+}
+.recordatorio-cuando {
+  font-size: 12px;
+  color: var(--txt-tenue);
+}
+
+/* Cuánto falta, en palabras. Nunca un número negativo: eso obliga a traducir. */
+.recordatorio-falta {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--txt);
+  background: var(--sup-panel);
+  border-radius: var(--r-ajustado);
+  padding: 3px 9px;
+}
+.recordatorio[data-urgencia='hoy'] .recordatorio-falta,
+.recordatorio[data-urgencia='vencido'] .recordatorio-falta {
+  color: var(--err);
+}
+
+.recordatorio-acciones {
+  display: flex;
+  gap: 4px;
+}
+
+.recordatorios-vacio {
+  margin: 0;
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+
+/* --- Lo ya hecho ---------------------------------------------------------- */
+.recordatorios-hechos {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+.recordatorios-hechos h2 {
+  margin: 0;
+  font-family: var(--fuente-titulo);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--txt-tenue);
+}

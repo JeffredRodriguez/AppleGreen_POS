@@ -29,6 +29,8 @@ export {
   businessDayOf,
   cierreDelDia,
   diaCalendarioDe,
+  horaCalendarioDe,
+  instanteLocal,
   relojDelNegocio
 } from './time.js';
 export type { RelojDelNegocio } from './time.js';
@@ -248,6 +250,15 @@ export {
   nombreDelEmpleado
 } from './schemas/empleados.js';
 export type { Empleado } from './schemas/empleados.js';
+
+// --- Recordatorios: una nota con hora, y sus cuatro avisos -----------------
+export {
+  CUANTOS_AVISOS,
+  filaDeRecordatorioSchema,
+  recordatorioParaGuardarSchema,
+  recordatorioSchema
+} from './schemas/recordatorios.js';
+export type { Recordatorio, RecordatorioParaGuardar } from './schemas/recordatorios.js';
 
 export {
   cambioDeEstadoPayloadSchema,

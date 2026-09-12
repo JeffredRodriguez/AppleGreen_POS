@@ -48,6 +48,7 @@ import {
   openShiftPayloadSchema,
   pinYaEstaEnUso,
   promocionSchema,
+  recordatorioParaGuardarSchema,
   nuevaOrdenSchema,
   numeroVisible,
   pagoNuevoSchema,
@@ -70,6 +71,7 @@ import type {
 } from '@agk/core';
 import {
   cashMovementKindSchema,
+  CUANTOS_AVISOS,
   colonesPositivosSchema,
   idSchema,
   roleSchema
@@ -226,6 +228,34 @@ export const escrituraSchema = z.discriminatedUnion('nombre', [
    * hace es apagarla.
    */
   z.object({ nombre: z.literal('guardarPromocion'), promocion: promocionSchema }),
+  /* --- Los recordatorios ---------------------------------------------------
+   *
+   * CRUD normal, como el catalogo: no tocan ningun total, ningun arqueo y
+   * ninguna venta, asi que no hay RPC de por medio (README 5.11).
+   *
+   * `avisar` NO es "guardar": sube el contador de avisos ya mostrados y nada
+   * mas. Guardar el recordatorio entero desde el aviso pisaria el texto y la
+   * fecha con los que la pantalla tenia en memoria — que es exactamente lo que
+   * `promocionActiva` evita del otro lado.
+   */
+  z.object({
+    nombre: z.literal('guardarRecordatorio'),
+    recordatorio: recordatorioParaGuardarSchema
+  }),
+  z.object({
+    nombre: z.literal('avisarRecordatorio'),
+    id: idSchema,
+    avisado: z.int().min(0).max(CUANTOS_AVISOS)
+  }),
+  z.object({
+    nombre: z.literal('recordatorioHecho'),
+    id: idSchema,
+    hecho: z.boolean()
+  }),
+  z.object({
+    nombre: z.literal('eliminarRecordatorio'),
+    id: idSchema
+  }),
   z.object({
     nombre: z.literal('promocionActiva'),
     id: idSchema,
@@ -515,6 +545,17 @@ export async function aplicar(
       return guardarPromocion(db, escritura.promocion);
     case 'promocionActiva':
       return prenderPromocion(db, escritura.id, escritura.activa);
+    case 'guardarRecordatorio':
+      if (contexto === undefined) {
+        return { ok: false, motivo: 'No se pudo saber quién lo está anotando.' };
+      }
+      return guardarRecordatorio(db, escritura.recordatorio, contexto, ahora);
+    case 'avisarRecordatorio':
+      return avisarRecordatorio(db, escritura.id, escritura.avisado);
+    case 'recordatorioHecho':
+      return recordatorioHecho(db, escritura.id, escritura.hecho, ahora);
+    case 'eliminarRecordatorio':
+      return eliminarRecordatorio(db, escritura.id, ahora);
   }
 }
 
@@ -1525,6 +1566,107 @@ async function prenderPromocion(
 ): Promise<ResultadoEscritura> {
   await db.writeTransaction(async (tx) => {
     await tx.execute('UPDATE promotions SET active = ? WHERE id = ?', [activa ? 1 : 0, id]);
+  });
+  return { ok: true, id };
+}
+
+/* ==========================================================================
+   LOS RECORDATORIOS.
+
+   CRUD normal, como el catalogo: `reminders` tiene policies de insert y de
+   update, asi que estas escrituras terminan en un POST o un PATCH de PostgREST
+   sin pasar por ningun RPC. `agrupar` las manda tal cual.
+   ========================================================================== */
+
+/**
+ * ANOTAR O CORREGIR UN RECORDATORIO.
+ *
+ * `notified` viaja en el guardado y no aparte porque CREAR uno tiene que poder
+ * ponerlo en cero, y corregir la fecha de uno que ya aviso tres veces tiene que
+ * poder bajarlo: mover el pago del 22 al 30 vuelve a abrir la cuenta atras, y
+ * dejar el contador arriba se comeria los tres avisos nuevos en silencio. Quien
+ * llama decide; la pantalla lo reinicia cuando la fecha cambia.
+ *
+ * `deleted_at` y `done_at` NO se escriben aca: cada uno tiene su operacion, su
+ * boton y su significado.
+ */
+async function guardarRecordatorio(
+  db: BaseEscribible,
+  r: { id: string; texto: string; cuando: string; avisado: number },
+  contexto: ContextoDeOrden,
+  ahora: string
+): Promise<ResultadoEscritura> {
+  await db.writeTransaction(async (tx) => {
+    await guardar(tx, 'reminders', r.id, {
+      title: r.texto,
+      due_at: r.cuando,
+      notified: r.avisado,
+      created_at: ahora,
+      // Quien lo anoto. No es una firma que decida nada —un recordatorio no
+      // mueve plata— pero la columna es NOT NULL y una nota sin autor es una
+      // nota que nadie puede explicar.
+      created_by: contexto.employeeId
+    });
+  });
+  return { ok: true, id: r.id };
+}
+
+/**
+ * SUBIR EL CONTADOR DE AVISOS YA MOSTRADOS.
+ *
+ * Su propia operacion, de una sola columna, por lo mismo que `promocionActiva`:
+ * es lo que mas se toca —cuatro veces por recordatorio, sin que nadie haga
+ * nada— y guardar la fila entera subiria tambien el texto y la fecha. Si otra
+ * PC acaba de corregir la fecha, avisar desde aca la pisaria con la que esta
+ * tenia en memoria.
+ *
+ * NUNCA BAJA: `max(notified, ?)` en el UPDATE y no una asignacion. Dos PC que
+ * avisan a destiempo pueden llegar en cualquier orden, y el que llegue segundo
+ * con un numero menor volveria a habilitar un aviso que ya se dio.
+ */
+async function avisarRecordatorio(
+  db: BaseEscribible,
+  id: string,
+  avisado: number
+): Promise<ResultadoEscritura> {
+  await db.writeTransaction(async (tx) => {
+    await tx.execute(
+      'UPDATE reminders SET notified = max(coalesce(notified, 0), ?) WHERE id = ?',
+      [avisado, id]
+    );
+  });
+  return { ok: true, id };
+}
+
+/** Darlo por hecho, o deshacerlo: tocar el boton por error no cuesta nada. */
+async function recordatorioHecho(
+  db: BaseEscribible,
+  id: string,
+  hecho: boolean,
+  ahora: string
+): Promise<ResultadoEscritura> {
+  await db.writeTransaction(async (tx) => {
+    await tx.execute('UPDATE reminders SET done_at = ? WHERE id = ?', [hecho ? ahora : null, id]);
+  });
+  return { ok: true, id };
+}
+
+/**
+ * SACARLO DE LA LISTA. Borrado suave, como todo (README 5.11).
+ *
+ * NO hay papelera para esto y no es un olvido: un recordatorio no es un
+ * producto. Lo que se pierde al borrar uno por error es una nota que se vuelve
+ * a escribir en diez segundos, y una pantalla mas para deshacerlo seria mas
+ * pantalla que la seccion entera. La fila igual sobrevive — ninguna tabla de
+ * `public` tiene policy de borrado.
+ */
+async function eliminarRecordatorio(
+  db: BaseEscribible,
+  id: string,
+  ahora: string
+): Promise<ResultadoEscritura> {
+  await db.writeTransaction(async (tx) => {
+    await tx.execute('UPDATE reminders SET deleted_at = ? WHERE id = ?', [ahora, id]);
   });
   return { ok: true, id };
 }

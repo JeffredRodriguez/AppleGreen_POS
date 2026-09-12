@@ -4,6 +4,7 @@ import type { ZodType } from 'zod';
 import {
   categoriaSchema,
   empleadoSchema,
+  recordatorioSchema,
   filaDeDescuentoSchema,
   filaDeDiaSchema,
   filaDeEmpleadoVendedorSchema,
@@ -532,6 +533,21 @@ describe('lo que sale del main entra en el schema del renderer', () => {
       consulta: 'empleados',
       cruda: { id: UUID, name: 'Jafet', role: 'owner', is_active: 1, deleted_at: null },
       delRenderer: empleadoSchema
+    },
+    {
+      /* Con `notified` nulo a proposito: es la fila que escribio una version
+         vieja, y la unica lectura que no pierde un aviso es cero. */
+      consulta: 'recordatorios',
+      cruda: {
+        id: UUID,
+        title: 'Pagar el alquiler',
+        due_at: '2026-09-22T18:00:00.000Z',
+        notified: null,
+        done_at: null,
+        created_by: UUID,
+        deleted_at: null
+      },
+      delRenderer: recordatorioSchema
     },
     {
       consulta: 'promociones',

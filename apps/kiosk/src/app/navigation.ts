@@ -7,6 +7,7 @@ export const VIEWS = [
   'products',
   'cash',
   'reports',
+  'reminders',
   'settings'
 ] as const;
 

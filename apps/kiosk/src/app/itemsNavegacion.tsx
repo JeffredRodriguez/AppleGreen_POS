@@ -6,6 +6,7 @@ import {
   IconoCaja,
   IconoOrdenes,
   IconoProductos,
+  IconoRecordatorios,
   IconoReportes,
   IconoTablero,
   IconoTomarOrden
@@ -24,6 +25,7 @@ const DEFINICION: Record<ViewId, { etiqueta: string; icono: ItemNavegacion['icon
   products: { etiqueta: 'Productos', icono: <IconoProductos /> },
   cash: { etiqueta: 'Caja', icono: <IconoCaja /> },
   reports: { etiqueta: 'Reportes', icono: <IconoReportes /> },
+  reminders: { etiqueta: 'Recordatorios', icono: <IconoRecordatorios /> },
   settings: { etiqueta: 'Ajustes', icono: <IconoAjustes /> }
 };
 

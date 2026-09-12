@@ -34,7 +34,7 @@ body {
   max-width: 62ch;
 }
 
-/* --- El relleno de las siete vistas -------------------------------------- */
+/* --- El relleno de las ocho vistas --------------------------------------- */
 .vista-pendiente {
   display: grid;
   gap: 16px;

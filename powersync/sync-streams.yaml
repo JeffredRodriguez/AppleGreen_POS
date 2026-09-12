@@ -140,3 +140,15 @@ streams:
     auto_subscribe: true
     priority: 3
     query: SELECT * FROM sync_operations WHERE rejected_at IS NOT NULL
+
+  # ---------------------------------------------------------------------------
+  # RECORDATORIOS — las notas con hora del negocio.
+  #
+  # Prioridad 3: no hacen falta para vender. Bajan enteras, incluidas las
+  # marcadas: `done_at` y `deleted_at` viajan para que el borrado se PROPAGUE,
+  # igual que en el catalogo.
+  # ---------------------------------------------------------------------------
+  recordatorios:
+    auto_subscribe: true
+    priority: 3
+    query: SELECT * FROM reminders

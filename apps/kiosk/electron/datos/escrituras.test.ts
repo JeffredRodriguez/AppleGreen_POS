@@ -1395,6 +1395,106 @@ describe('abrir la caja', () => {
   });
 });
 
+/* ==========================================================================
+   LOS RECORDATORIOS.
+   ========================================================================== */
+
+describe('los recordatorios', () => {
+  const REC = '01930000-cccc-7000-8000-000000000001';
+  const MEDIODIA = '2026-09-22T18:00:00.000Z';
+
+  /*
+   * POR LA FRONTERA, COMO EN LA APP. El puente valida con `escrituraSchema`
+   * ANTES de llamar a `aplicar`, y `aplicar` confia en lo que recibe: es ahi
+   * donde el texto se recorta y donde un texto vacio se frena. Probar `aplicar`
+   * con la carga cruda seria probar un camino que la app no toma.
+   */
+  it('anotar uno escribe la fila con quien lo anoto y sin avisos', async () => {
+    const { db, hecho } = baseFalsa();
+
+    const leida = escrituraSchema.parse({
+      nombre: 'guardarRecordatorio',
+      recordatorio: { id: REC, texto: '  Pagar el alquiler ', cuando: MEDIODIA, avisado: 0 }
+    });
+    const r = await aplicar(db, leida, '2026-09-12T15:00:00.000Z', CONTEXTO);
+
+    expect(r).toEqual({ ok: true, id: REC });
+    const alta = hecho.find((h) => h.sql.startsWith('INSERT INTO reminders'));
+    expect(alta?.params).toContain('Pagar el alquiler');
+    expect(alta?.params).toContain(MEDIODIA);
+    expect(alta?.params).toContain(CONTEXTO.employeeId);
+  });
+
+  /** Una nota sin autor es una nota que nadie puede explicar. */
+  it('sin saber quien lo anota no se escribe', async () => {
+    const { db, hecho } = baseFalsa();
+    const r = await aplicar(db, {
+      nombre: 'guardarRecordatorio',
+      recordatorio: { id: REC, texto: 'Pagar el agua', cuando: MEDIODIA, avisado: 0 }
+    });
+    expect(r.ok).toBe(false);
+    expect(inserts(hecho)).toEqual([]);
+  });
+
+  it('sin texto no pasa la frontera', () => {
+    const leida = escrituraSchema.safeParse({
+      nombre: 'guardarRecordatorio',
+      recordatorio: { id: REC, texto: '   ', cuando: MEDIODIA, avisado: 0 }
+    });
+    expect(leida.success).toBe(false);
+  });
+
+  /**
+   * AVISAR SOLO SUBE EL CONTADOR, y con `max` y no con una asignacion: dos PC
+   * que avisan a destiempo pueden llegar en cualquier orden, y la que llegue
+   * segunda con un numero menor volveria a habilitar un aviso ya dado.
+   */
+  it('avisar sube el contador y nunca lo baja', async () => {
+    const { db, hecho } = baseFalsa();
+
+    await aplicar(db, { nombre: 'avisarRecordatorio', id: REC, avisado: 3 });
+
+    const cambio = hecho.find((h) => h.sql.startsWith('UPDATE reminders'));
+    expect(cambio?.sql).toContain('max(');
+    expect(cambio?.sql).not.toContain('title');
+    expect(cambio?.params).toEqual([3, REC]);
+  });
+
+  it('un contador fuera de rango no pasa la frontera', () => {
+    for (const avisado of [-1, 5]) {
+      expect(
+        escrituraSchema.safeParse({ nombre: 'avisarRecordatorio', id: REC, avisado }).success
+      ).toBe(false);
+    }
+  });
+
+  it('darlo por hecho guarda la hora, y deshacerlo la borra', async () => {
+    const hecho1 = baseFalsa();
+    await aplicar(
+      hecho1.db,
+      { nombre: 'recordatorioHecho', id: REC, hecho: true },
+      '2026-09-22T19:00:00.000Z'
+    );
+    expect(hecho1.hecho[0]?.params).toEqual(['2026-09-22T19:00:00.000Z', REC]);
+
+    const deshecho = baseFalsa();
+    await aplicar(deshecho.db, { nombre: 'recordatorioHecho', id: REC, hecho: false });
+    expect(deshecho.hecho[0]?.params).toEqual([null, REC]);
+  });
+
+  /** Borrado suave, como todo: ninguna tabla de `public` tiene policy de DELETE. */
+  it('eliminarlo lo marca, no lo borra', async () => {
+    const { db, hecho } = baseFalsa();
+    await aplicar(
+      db,
+      { nombre: 'eliminarRecordatorio', id: REC },
+      '2026-09-12T15:00:00.000Z'
+    );
+    expect(hecho[0]?.sql).toContain('UPDATE reminders SET deleted_at');
+    expect(hecho.some((h) => h.sql.startsWith('DELETE'))).toBe(false);
+  });
+});
+
 describe('mover plata', () => {
   it('una entrada se anota en positivo', async () => {
     const { db, hecho } = baseFalsa(HAY_TURNO);

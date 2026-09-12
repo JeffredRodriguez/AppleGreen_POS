@@ -5,7 +5,9 @@ import {
   arranqueDelDia,
   businessDayOf,
   cierreDelDia,
-  diaCalendarioDe
+  diaCalendarioDe,
+  horaCalendarioDe,
+  instanteLocal
 } from './time.js';
 
 /**
@@ -166,5 +168,33 @@ describe('el dia del calendario de un instante', () => {
   it('un instante que no se puede leer devuelve vacio, no una fecha inventada', () => {
     expect(diaCalendarioDe('')).toBe('');
     expect(diaCalendarioDe('cualquier cosa')).toBe('');
+  });
+});
+
+describe('una hora de pared del negocio, como instante', () => {
+  /** El ejemplo de los recordatorios: el 22 a mediodía en Bagaces. */
+  it('el mediodía de Costa Rica son las seis de la tarde UTC', () => {
+    expect(instanteLocal('2026-09-22', '12:00')).toBe('2026-09-22T18:00:00.000Z');
+  });
+
+  /** Las 8 de la noche del 22 ya son el 23 en UTC: el día no se corre. */
+  it('una hora de la noche no se muda de día al volver', () => {
+    const ocho = instanteLocal('2026-09-22', '20:00');
+    expect(ocho).toBe('2026-09-23T02:00:00.000Z');
+    expect(diaCalendarioDe(ocho)).toBe('2026-09-22');
+    expect(horaCalendarioDe(ocho)).toBe('20:00');
+  });
+
+  it('la medianoche es el arranque del día', () => {
+    expect(instanteLocal('2026-09-10', '00:00')).toBe(arranqueDelDia('2026-09-10'));
+  });
+
+  it('una hora que no es una hora no devuelve un instante inventado', () => {
+    expect(() => instanteLocal('2026-09-22', '25:00')).toThrow(RangeError);
+    expect(() => instanteLocal('2026-09-22', 'mediodía')).toThrow(RangeError);
+  });
+
+  it('un instante que no se puede leer no tiene hora', () => {
+    expect(horaCalendarioDe('')).toBe('');
   });
 });

@@ -167,9 +167,11 @@ codeKiosk/
 │        │  ├─ CortinaDeArranque.tsx # la cortina del arranque (§5.13)
 │        │  ├─ arranque.ts        # qué espera y hasta cuándo, con tests
 │        │  ├─ campanada.ts       # el acorde del arranque, sintetizado
+│        │  ├─ avisoSonoro.ts     # las dos notas de un recordatorio
+│        │  ├─ AvisosDeRecordatorio.tsx # los avisos que flotan (§5.25)
 │        │  ├─ Fondo.tsx          # las capas del fondo, animadas
-│        │  ├─ VistaPendiente.tsx # relleno de las 7 vistas, con su fase
-│        │  ├─ navigation.ts      # las 7 vistas + gating por rol
+│        │  ├─ VistaPendiente.tsx # relleno de las 8 vistas, con su fase
+│        │  ├─ navigation.ts      # las 8 vistas + gating por rol
 │        │  └─ providers.tsx      # PowerSync, tema, error boundary
 │        ├─ features/
 │        │  ├─ auth/
@@ -179,6 +181,7 @@ codeKiosk/
 │        │  ├─ products/         # catálogo, papelera, fotos, tamaños y promos
 │        │  ├─ cash/
 │        │  ├─ reports/
+│        │  ├─ reminders/        # notas con hora y sus cuatro avisos (§5.25)
 │        │  └─ settings/
 │        ├─ shared/
 │        │  ├─ datos/             # useConsulta(), escribir(), urlDeFoto()
@@ -1964,6 +1967,88 @@ Elegida la cuenta en Órdenes, el mostrador cambia el pie entero: **no cobra**. 
 dice a qué mesa se está sumando, y abajo hay un solo botón. Cobrar una ronda suelta sería posible
 y no se ofrece — partiría en dos la plata de una mesa que se levanta junta, y el arqueo tendría
 que explicar por qué la mitad de una cuenta entró tres horas antes.
+
+### 5.25 Los recordatorios
+
+El alquiler, la patente, el agua, un salario, una deuda. Todo lo que tiene fecha y no tiene dónde
+anotarse termina en la cabeza de alguien, y de ahí se cae. **Recordatorios** es una octava
+vista, y es la más chica del proyecto a propósito: un renglón para anotar —qué, qué día, a qué
+hora— y una lista. Sin categorías, sin repeticiones, sin prioridades; cada una de esas cosas es
+una decisión más para anotar "pagar el agua el 22", y la pantalla que las pide es la que nadie
+usa. Tampoco se edita: si la fecha se corrió, se borra y se anota de nuevo.
+
+Lo que la vista no puede resolver sola es lo único que importa: **que la app avise mientras
+alguien está haciendo otra cosa**. Cuatro veces —una semana antes, tres días, un día y el mismo
+día—, con dos notas suaves y una tarjeta arriba a la izquierda, la única esquina que el contenido
+de las ocho pantallas no usa. Y una **insignia** en la barra, que late mientras haya algo.
+
+#### La insignia es una cuenta atrás, y se descuenta en la hora
+
+Así se pidió, y está probado al pie de la letra: a tres días de un pago, la insignia dice **2**
+(el aviso de la semana y el de los tres días); el día antes, 3; el mismo día, 4. **A la hora
+programada se descuentan los cuatro.** La insignia dice "esto se viene", y a las 12 del 22 ya no
+se viene: llegó.
+
+Lo que no se pierde es el recordatorio. Uno que pasó su hora y nadie marcó queda **vencido** en
+la lista, con la barra roja, hasta que alguien lo toque. Son dos cosas distintas: la insignia
+avisa, la lista recuerda.
+
+#### Tres decisiones que no se ven
+
+**Se cuenta en días de calendario, no en horas.** "Faltan tres días" para un pago del 22 a
+mediodía tiene que ser cierto el 19 entero, desde que se abre la caja. Con aritmética de
+milisegundos el aviso saltaría a mediodía del 19 —con el mostrador lleno— y a las 8 de la noche
+del 18 ya sería el 19 en UTC. Los días son del calendario **de Costa Rica**
+(`diaCalendarioDe`), y la hora que se elige se convierte con `instanteLocal`, que es donde no
+puede colarse el error de seis horas de leer "2026-09-22" como medianoche UTC.
+
+**Cada aviso sale una vez, y lo que lo garantiza es la fila.** `reminders.notified` es cuántos
+de los cuatro ya se mostraron y **nunca baja** —el UPDATE es `max(notified, ?)`, porque dos PC
+que avisan a destiempo llegan en cualquier orden—. Con una bandera en memoria, abrir la app cada
+mañana repetiría los avisos de todo lo pendiente. Y si la máquina estuvo apagada una semana,
+sale **uno** con el número de hoy, no tres seguidos: lo que hace falta es enterarse, no ponerse
+al día.
+
+**La insignia no se guarda: se calcula.** `notified` y la insignia son dos preguntas distintas
+—cuántos avisos ya se dieron, y cuántos tocan ahora— y la segunda cambia sola con el paso del
+tiempo. Guardarla sería una columna que habría que reescribir todos los días para que siga
+siendo cierta.
+
+#### Por qué es una tabla y no un archivo en la PC
+
+Guardarlo local habría sido más barato hoy, con una sola máquina, y habría estado mal:
+reinstalar la app borraría los pagos programados —justo el momento en que a nadie se le ocurre
+que había uno—, y el proyecto tiene **una** forma de guardar cosas. Una segunda, aunque sea un
+JSON, es otra copia de seguridad que mantener y otro lugar donde buscar cuando algo falta.
+
+Así que `reminders` es CRUD normal, como el catálogo: sin RPC —no toca ningún total ni ningún
+arqueo—, con policies de insert y update y **sin la de delete**. La primera versión la creó como
+`for all`, copiada de la migración de RLS original, y `for all` incluye DELETE; lo atrapó
+`espejoDeRls.test.ts` antes de salir del repositorio, y lo corrige
+`los_recordatorios_no_se_borran` — el mismo arreglo que el catálogo tuvo en
+`arreglos_de_la_revision`. Y la consulta **no filtra lo eliminado**: lo baja marcado y lo saca
+`armarLaLista`, que es la regla de todas las consultas del proyecto (lo cuida
+`consultas.test.ts`, que también frenó la primera versión).
+
+#### Lo que es cromo y lo que es vista
+
+La **vista** (`features/reminders/`) es donde se anota. Los **avisos** y la **insignia** son del
+shell: una vista que no está montada no puede avisar nada, y avisar mientras alguien está en
+otra pantalla es la gracia entera. Por eso `AvisosDeRecordatorio` vive en `app/` —y puede usar
+`position: fixed`, que en una vista rechaza `check-shells`—, y por eso los recordatorios se
+consultan una vez en `App` y no dentro de su vista.
+
+La insignia entró al contrato del shell como `ItemNavegacion.insignia`, que no sabe de
+recordatorios: el día que otra vista necesite traer a alguien desde otra pantalla, ya está. El
+latido es del fondo del item y de la insignia —no una sombra teñida, que es la regla 10— y se
+apaga con `prefers-reduced-motion`: un latido sin fin es exactamente lo que esa preferencia
+existe para apagar.
+
+Los avisos son **sólidos y sin cristal**: el presupuesto de blur es 1 en reposo y 2 con un modal,
+y tres avisos encimados serían tres fronteras. Lo que los despega del fondo es la sombra, como
+en `Dialogo`. Y `role="status"`, no `alert`: un recordatorio no es una emergencia, y `alert`
+interrumpe al lector de pantalla en medio de lo que esté diciendo — que puede ser el total de
+una orden.
 
 ---
 

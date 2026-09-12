@@ -171,10 +171,27 @@ function offsetDelDia(anio: number, mes: number, dia: number): number {
   return comoSiFueraUtc - enLaZona;
 }
 
+/**
+ * UNA HORA DE PARED DEL NEGOCIO, COMO INSTANTE.
+ *
+ * `instanteLocal('2026-09-22', '12:00')` es el mediodia del 22 en Bagaces. Lo
+ * usa cualquier pantalla donde alguien elige un dia y una hora —la vigencia de
+ * una promocion, la fecha de un recordatorio— y es donde no puede colarse el
+ * error de seis horas de leer '2026-09-22' como medianoche UTC.
+ */
+export function instanteLocal(dia: string, hora: string): string {
+  const [anio, mes, d] = partirElDia(dia);
+  const reloj = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hora);
+  if (reloj === null) throw new RangeError(`'${hora}' no es una hora 'HH:MM'`);
+
+  return new Date(
+    Date.UTC(anio, mes - 1, d, Number(reloj[1]), Number(reloj[2])) + offsetDelDia(anio, mes, d)
+  ).toISOString();
+}
+
 /** El instante en que empieza ese dia en el negocio, como ISO. */
 export function arranqueDelDia(dia: string): string {
-  const [anio, mes, d] = partirElDia(dia);
-  return new Date(Date.UTC(anio, mes - 1, d, 0, 0) + offsetDelDia(anio, mes, d)).toISOString();
+  return instanteLocal(dia, '00:00');
 }
 
 /**
@@ -205,4 +222,11 @@ export function diaCalendarioDe(instante: string): string {
   if (Number.isNaN(fecha.getTime())) return '';
   const { anio, mes, dia } = relojDelNegocio(fecha);
   return `${anio}-${dosDigitos(mes)}-${dosDigitos(dia)}`;
+}
+
+/** Y la hora de pared, 'HH:MM', para volver a llenar un campo de hora. */
+export function horaCalendarioDe(instante: string): string {
+  const fecha = new Date(instante);
+  if (Number.isNaN(fecha.getTime())) return '';
+  return relojDelNegocio(fecha).hhmm;
 }

@@ -90,6 +90,68 @@
 .shell-icono { display: inline-flex; width: 18px; height: 18px; flex: none; }
 .shell-icono svg { width: 100%; height: 100%; }
 
+/* --- LA INSIGNIA, Y EL LATIDO --------------------------------------------
+   Un item con algo esperando late. No es adorno: la insignia trae a alguien que
+   esta en OTRA pantalla, y un numero quieto en una barra que siempre esta ahi
+   se deja de ver a los dos dias.
+
+   El latido es del FONDO del item y de la insignia. NO es una sombra teñida
+   —eso es el resplandor de la regla 10 de DESIGN_RULES, y lo rechaza
+   `check-diseno`—: es la misma superficie de acento que ya marca la vista
+   actual, respirando.
+
+   Lento a proposito: 2,6 s de ida y vuelta. Un parpadeo rapido en el borde de
+   la vision es una alarma, y esto no lo es — lo que dice es "cuando puedas".
+   -------------------------------------------------------------------------- */
+@keyframes shell-late {
+  50% {
+    --item-fondo: color-mix(in oklab, var(--acc) 16%, transparent);
+  }
+}
+
+.shell-item[data-avisa='si'] {
+  animation: shell-late 2.6s var(--curva) infinite;
+}
+/* La vista actual ya esta pintada con el acento: encima, el latido la haria
+   pulsar sobre si misma sin decir nada nuevo. Se queda quieta. */
+.shell-item[data-avisa='si'][aria-current='page'] {
+  animation: none;
+}
+
+.shell-insignia {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: var(--r-pastilla);
+  background: var(--acc);
+  color: var(--txt-sobre-acento);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  animation: shell-insignia-late 2.6s var(--curva) infinite;
+}
+@keyframes shell-insignia-late {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* Un latido sin fin es exactamente lo que esta preferencia existe para apagar.
+   La insignia se queda: lo que se saca es el movimiento, no la informacion. */
+@media (prefers-reduced-motion: reduce) {
+  .shell-item[data-avisa='si'],
+  .shell-insignia {
+    animation: none;
+  }
+}
+
+/* En el notch la barra es horizontal y no hay "a la derecha del todo": la
+   insignia va pegada a la etiqueta. */
+.shell-notch .shell-insignia {
+  margin-left: 0;
+}
+
 /* --- Shell 1: barra lateral. El del mostrador. ---------------------------- */
 .shell-sidebar {
   display: grid;
@@ -150,6 +212,10 @@
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: thin;
+  /* El mismo color que el scroll del area de contenido. Con ocho vistas la barra
+     desborda ya a 1400px, y sin esto el sistema pinta una barra blanca debajo
+     de la navegacion — lo unico claro en todo el cromo. */
+  scrollbar-color: var(--bor-encuentro) transparent;
 }
 .shell-notch .shell-acciones {
   display: flex;

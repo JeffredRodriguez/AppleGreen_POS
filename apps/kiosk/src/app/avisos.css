@@ -1,0 +1,151 @@
+/* ============================================================================
+   LOS AVISOS QUE FLOTAN.
+
+   Cromo: se posicionan contra la VENTANA y viven sobre las ocho pantallas. Por
+   eso `position: fixed` acá sí —en una vista lo rechaza `check-shells`— y por
+   eso el archivo está en app/ y no en la rebanada.
+
+   ARRIBA A LA IZQUIERDA. El contenido de las ocho pantallas crece hacia la
+   derecha y hacia abajo, así que esa esquina es la única que no tapa nada que
+   se esté usando. En el shell de barra lateral cubre la marca unos segundos, y
+   es el precio: la alternativa —abajo a la derecha— tapa los botones que
+   deciden, que es donde alguien está por tocar.
+   ============================================================================ */
+
+.avisos {
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  z-index: 60;
+  display: grid;
+  gap: 8px;
+  width: min(21rem, calc(100vw - 28px));
+  /* La capa no atrapa el ratón: entre dos avisos se puede tocar lo de abajo. */
+  pointer-events: none;
+}
+
+/* ENTRA DESDE LA IZQUIERDA, que es de donde viene.
+   12px y no 100%: lo justo para que se lea la dirección. Una tarjeta que cruza
+   media pantalla es una animación que hay que esperar, y esto aparece mientras
+   alguien cobra. */
+@keyframes aviso-entra {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
+.aviso {
+  position: relative;
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 12px 12px 14px;
+  overflow: hidden;
+
+  border-radius: var(--r-panel);
+  /* SÓLIDO Y SIN CRISTAL. El presupuesto de blur es 1 en reposo y 2 con un
+     modal (DESIGN_RULES → mapa de capas); tres avisos encimados serían tres
+     fronteras. Lo que lo despega del fondo es la sombra, como en `Dialogo`:
+     acá no hay material que mostrar, hay una capa que flotar. */
+  background: var(--sup-flotante);
+  border: 1px solid var(--bor-sutil);
+  box-shadow: 0 14px 34px var(--cri-sombra);
+  animation: aviso-entra var(--t-medio) var(--curva);
+}
+
+/* La campana, en el acento. Sin cuadrito de fondo: un icono metido en un
+   recuadro de color es la regla 12 de DESIGN_RULES. */
+.aviso-marca {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  color: var(--acc);
+}
+.aviso-marca svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.aviso-que {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+/* Cuánto falta va PRIMERO y más fuerte: es lo que decide si hay que soltar lo
+   que se está haciendo. El texto del recordatorio dice qué. */
+.aviso-cuando {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--acc);
+}
+.aviso-texto {
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--txt-fuerte);
+  overflow-wrap: anywhere;
+}
+
+.aviso-cerrar {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-ajustado);
+  background: transparent;
+  color: var(--txt-tenue);
+  cursor: pointer;
+  transition:
+    background var(--t-rapido) var(--curva),
+    color var(--t-rapido) var(--curva);
+}
+.aviso-cerrar svg {
+  width: 15px;
+  height: 15px;
+}
+.aviso-cerrar:hover {
+  background: var(--sup-elevada);
+  color: var(--txt-fuerte);
+}
+.aviso-cerrar:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 1px;
+}
+
+/* CUÁNTO LE QUEDA. Se encoge de izquierda a derecha, pegada al borde de abajo:
+   irse deja de ser un parpadeo raro y pasa a ser lo que se veía venir. */
+@keyframes aviso-se-va {
+  to {
+    transform: scaleX(0);
+  }
+}
+.aviso-tiempo {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--acc);
+  transform-origin: left;
+  animation-name: aviso-se-va;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+/* Quien pidió menos movimiento igual tiene que poder leer el aviso: lo que se
+   apaga es la entrada y la barra, no la tarjeta. */
+@media (prefers-reduced-motion: reduce) {
+  .aviso {
+    animation: none;
+  }
+  .aviso-tiempo {
+    animation: none;
+  }
+}
