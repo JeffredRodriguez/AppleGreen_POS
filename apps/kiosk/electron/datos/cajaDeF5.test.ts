@@ -176,7 +176,7 @@ describe.runIf(corre)('la caja de F5: abrir, mover plata y cerrar, sin nube', ()
 
     const r = await aplicar(
       db,
-      { nombre: 'abrirTurno', id: turnoId, desglose: APERTURA },
+      { nombre: 'abrirTurno', id: turnoId, monto: ABIERTA_CON, desglose: APERTURA },
       '2026-09-02T12:10:00.000Z',
       CONTEXTO
     );
@@ -198,7 +198,7 @@ describe.runIf(corre)('la caja de F5: abrir, mover plata y cerrar, sin nube', ()
     if (db === null) return;
     const r = await aplicar(
       db,
-      { nombre: 'abrirTurno', id: uuidV7(), desglose: APERTURA },
+      { nombre: 'abrirTurno', id: uuidV7(), monto: ABIERTA_CON, desglose: APERTURA },
       undefined,
       CONTEXTO
     );
@@ -260,7 +260,7 @@ describe.runIf(corre)('la caja de F5: abrir, mover plata y cerrar, sin nube', ()
 
     const r = await aplicar(
       db,
-      { nombre: 'cerrarTurno', id: turnoId, desglose: CONTADO },
+      { nombre: 'cerrarTurno', id: turnoId, monto: SE_CONTARON, desglose: CONTADO },
       '2026-09-02T23:00:00.000Z',
       CONTEXTO
     );
@@ -315,7 +315,7 @@ describe.runIf(corre)('la caja de F5: abrir, mover plata y cerrar, sin nube', ()
     if (db === null) return;
     const r = await aplicar(
       db,
-      { nombre: 'cerrarTurno', id: turnoId, desglose: CONTADO },
+      { nombre: 'cerrarTurno', id: turnoId, monto: SE_CONTARON, desglose: CONTADO },
       undefined,
       CONTEXTO
     );

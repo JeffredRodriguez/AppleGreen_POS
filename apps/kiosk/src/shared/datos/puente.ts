@@ -81,6 +81,21 @@ export const UN_NUMERO = z.number().int();
 /** El mismo arreglo siempre: uno nuevo por render reiniciaria el efecto. */
 const SIN_PARAMETROS: readonly unknown[] = [];
 
+export interface OpcionesDeConsulta {
+  /**
+   * NO PREGUNTAR TODAVIA.
+   *
+   * Para lo que se monta ANTES de que haya con que contestar: el cromo existe
+   * desde la pantalla del PIN, y ahi la replica ni siquiera se encendio —se
+   * enciende al entrar—. Sin esto, esa consulta gasta sus quince intentos
+   * contra una base que nadie pidio abrir, se rinde, y despues del login ya no
+   * vuelve a preguntar: el efecto no tiene por que correr de nuevo.
+   */
+  pausada?: boolean;
+}
+
+const SIN_OPCIONES: OpcionesDeConsulta = {};
+
 /**
  * TRES ESTADOS Y NO DOS.
  *
@@ -92,6 +107,43 @@ export type Consulta<T> =
   | { estado: 'cargando' }
   | { estado: 'listo'; filas: T[] }
   | { estado: 'sin-datos'; motivo: string };
+
+/**
+ * CUANTAS VECES SE VUELVE A PREGUNTAR POR LA REPLICA, Y CADA CUANTO.
+ *
+ * Seis segundos en total. Abrir la replica es abrir un SQLite y aplicarle los
+ * pragmas, asi que en la practica contesta al primer o segundo intento; el
+ * resto del margen es para una PC lenta con el disco ocupado.
+ */
+export const REINTENTOS_POR_REPLICA = 15;
+export const ESPERA_ENTRE_INTENTOS_MS = 400;
+
+export type Seguimiento = { que: 'reintentar' } | { que: 'rendirse'; motivo: string };
+
+/**
+ * QUE HACER CUANDO EL MAIN CONTESTA QUE NO.
+ *
+ * ──────────────────────────────────────────────────────────────────────────
+ * 'sin-replica' NO ES UN ERROR: ES UN "TODAVIA NO".
+ *
+ * La replica se abre al ENTRAR y abrirla tarda, asi que hay un hueco en el que
+ * la sesion ya existe y la base no. Una consulta que cae ahi recibia
+ * 'sin-replica' y se quedaba asi PARA SIEMPRE: el efecto no se vuelve a correr
+ * solo, y de este lado no llega ninguna señal de que la base ya abrio. La
+ * unica forma de enterarse es volver a preguntar.
+ *
+ * Los otros motivos no se reintentan, y esa mitad importa igual: una consulta
+ * que no existe o un parametro invalido son bugs del programa, no estados
+ * pasajeros. Repetirlos quince veces los esconde en vez de mostrarlos.
+ * ──────────────────────────────────────────────────────────────────────────
+ */
+export function comoSeguir(motivo: unknown, intento: number): Seguimiento {
+  if (motivo === 'sin-replica') {
+    if (intento < REINTENTOS_POR_REPLICA) return { que: 'reintentar' };
+    return { que: 'rendirse', motivo: 'La base local todavía no abrió.' };
+  }
+  return { que: 'rendirse', motivo: 'No se pudo hacer esa consulta.' };
+}
 
 /** Lo que manda el main cuando algo cambio. */
 interface Aviso {
@@ -133,9 +185,13 @@ export function useConsulta<T>(
    * ────────────────────────────────────────────────────────────────────────
    */
   fila: ZodType<T, T>,
-  parametros: readonly unknown[] = SIN_PARAMETROS
+  parametros: readonly unknown[] = SIN_PARAMETROS,
+  opciones: OpcionesDeConsulta = SIN_OPCIONES
 ): Consulta<T> {
   const [consulta, setConsulta] = useState<Consulta<T>>({ estado: 'cargando' });
+  /** Cuantas veces ya se volvio a preguntar por la replica (`comoSeguir`). */
+  const [intento, setIntento] = useState(0);
+  const pausada = opciones.pausada ?? false;
 
   /*
    * LOS PARAMETROS ENTRAN AL EFECTO COMO TEXTO.
@@ -148,6 +204,16 @@ export function useConsulta<T>(
   const firma = JSON.stringify(parametros);
 
   useEffect(() => {
+    if (pausada) {
+      // 'cargando' y no 'sin-datos': no se intento nada, asi que no hay nada
+      // que decir. El objeto de antes se reusa para no repintar por gusto.
+      setConsulta((antes) => (antes.estado === 'cargando' ? antes : { estado: 'cargando' }));
+      // Y la cuenta vuelve a cero: al despausar se empieza de nuevo, no con
+      // los intentos gastados de la sesion anterior.
+      setIntento(0);
+      return undefined;
+    }
+
     const p = puente();
     if (p === undefined) {
       setConsulta({ estado: 'sin-datos', motivo: 'No hay proceso principal detrás.' });
@@ -155,6 +221,8 @@ export function useConsulta<T>(
     }
 
     let vivo = true;
+    /** El reintento programado, si quedo uno. Se cancela al desmontar. */
+    let devuelta: ReturnType<typeof globalThis.setTimeout> | undefined;
 
     /**
      * UNA FILA DESCARTADA ACA NO ES UN DATO RARO: ES UN BUG, Y SE VE.
@@ -209,13 +277,16 @@ export function useConsulta<T>(
         if (!vivo) return;
         const r = respuesta as { ok?: unknown; filas?: unknown; motivo?: unknown };
         if (r.ok !== true) {
-          setConsulta({
-            estado: 'sin-datos',
-            motivo:
-              r.motivo === 'sin-replica'
-                ? 'La base local todavía no abrió.'
-                : 'No se pudo hacer esa consulta.'
-          });
+          const sigue = comoSeguir(r.motivo, intento);
+          if (sigue.que === 'reintentar') {
+            // Se queda en 'cargando' mientras tanto: lo cierto es que todavia
+            // no hay datos, no que no los haya.
+            devuelta = globalThis.setTimeout(() => {
+              if (vivo) setIntento((n) => n + 1);
+            }, ESPERA_ENTRE_INTENTOS_MS);
+            return;
+          }
+          setConsulta({ estado: 'sin-datos', motivo: sigue.motivo });
           return;
         }
         poner(r.filas);
@@ -227,10 +298,11 @@ export function useConsulta<T>(
 
     return () => {
       vivo = false;
+      if (devuelta !== undefined) globalThis.clearTimeout(devuelta);
       desenchufar();
       void p.desuscribir(nombre, JSON.parse(firma) as unknown[]);
     };
-  }, [nombre, fila, firma]);
+  }, [nombre, fila, firma, pausada, intento]);
 
   return consulta;
 }

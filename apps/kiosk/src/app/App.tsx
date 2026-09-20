@@ -98,8 +98,22 @@ export function App() {
    *
    * Es UNA suscripcion: la vista recibe las filas por props en vez de abrir la
    * suya.
+   *
+   * ──────────────────────────────────────────────────────────────────────────
+   * PERO NO SE PREGUNTA ANTES DE ENTRAR.
+   *
+   * Esto vive en el cromo, y el cromo existe desde la pantalla del PIN — donde
+   * la replica ni siquiera se encendio: se enciende AL ENTRAR (sync/replica.ts).
+   * Sin la pausa, la consulta salia en el arranque, el main contestaba
+   * 'sin-replica', y ahi se quedaba: despues del login el efecto no tiene por
+   * que volver a correr, asi que la seccion decia "la base local todavia no
+   * abrio" hasta que alguien recargara la ventana — y los avisos y la insignia,
+   * que son lo que hace util un recordatorio, no salian NUNCA.
+   * ──────────────────────────────────────────────────────────────────────────
    */
-  const recordatorios = useConsulta('recordatorios', recordatorioSchema);
+  const recordatorios = useConsulta('recordatorios', recordatorioSchema, undefined, {
+    pausada: sesion === null
+  });
   const anotados = recordatorios.estado === 'listo' ? recordatorios.filas : [];
 
   // La version la sabe el proceso principal, no la UI. Corriendo en el

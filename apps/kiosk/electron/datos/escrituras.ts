@@ -1344,7 +1344,7 @@ const enPalabras = (estado: string): string => ESTADOS[estado] ?? estado;
  */
 async function abrirTurno(
   db: BaseEscribible,
-  que: { id: string; monto: number; desglose: Denominacion[]; quien?: string },
+  que: { id: string; monto: number; desglose: Denominacion[]; quien?: string | undefined },
   contexto: ContextoDeOrden,
   ahora: string
 ): Promise<ResultadoEscritura> {
@@ -1448,7 +1448,7 @@ async function movimientoDeCaja(
  */
 async function cerrarTurno(
   db: BaseEscribible,
-  que: { id: string; monto: number; desglose: Denominacion[]; quien?: string },
+  que: { id: string; monto: number; desglose: Denominacion[]; quien?: string | undefined },
   contexto: ContextoDeOrden,
   ahora: string
 ): Promise<ResultadoEscritura> {
