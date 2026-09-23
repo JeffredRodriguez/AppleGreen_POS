@@ -300,6 +300,29 @@ app.whenReady().then(() => {
 
   crearVentana();
 
+  /*
+   * --- LA COLA SUBE AUNQUE NADIE HAYA ENTRADO TODAVIA ----------------------
+   *
+   * Solo si quedo una sesion guardada, o sea: si la app se CERRO sin salir de
+   * la sesion. Salir la borra, asi que en la PC del mostrador esto es "se
+   * apago la maquina anoche y se prendio hoy".
+   *
+   * Hace falta porque encender el sync solo al entrar deja un hueco con la
+   * misma cara que el bug del alta: se da de alta a alguien, se cierra la app,
+   * y a la manana siguiente esa persona es la PRIMERA en escribir su PIN. Su
+   * fila sigue en la cola local, `auth-pin` la resuelve contra el SERVIDOR y no
+   * la conoce, y no entra hasta que entre otro. Con esto, la cola termina de
+   * subir mientras la pantalla del PIN espera.
+   *
+   * No se espera y no se muestra: si falla, se vende igual, que es el punto
+   * entero de la arquitectura offline.
+   */
+  if (leerSesion() !== null) {
+    void encenderSync().then((abrio) => {
+      if (abrio) void mantenerLasFotosAlDia(baseLocal());
+    });
+  }
+
   // macOS reabre la ventana al hacer clic en el dock. No corremos ahi, pero son
   // dos lineas y evitan una ventana que no vuelve si algun dia si.
   app.on('activate', () => {

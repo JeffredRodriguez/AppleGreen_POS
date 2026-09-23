@@ -191,6 +191,37 @@ async function abrirYConectar(): Promise<boolean> {
 }
 
 /**
+ * ESPERAR A QUE LA COLA TERMINE, CON LA BASE DE VERDAD PUESTA.
+ *
+ * Los dos finales pasan por aca —salir de la sesion y cerrar la app— porque el
+ * motivo es el mismo: lo ultimo que se escribio se sube ahora o se queda
+ * esperando a que alguien vuelva a entrar, y para el alta de un empleado eso no
+ * es "despues", es "no puede entrar".
+ *
+ * Cuanto se espera, y si vale la pena esperar, lo decide `esperarLaCola.ts`,
+ * que es puro y se puede romper a proposito. Aca solo se le pasan los cuatro
+ * cables que tocan PowerSync y el reloj.
+ */
+async function dejarSubirLoQueFalta(base: PowerSyncDatabase, cuando: string): Promise<void> {
+  try {
+    const fin = await esperarAQueSuba({
+      cuantasFaltan: async () => (await base.getUploadQueueStats()).count,
+      hayConexion: () => base.currentStatus.connected,
+      dormir: (ms) => new Promise((listo) => setTimeout(listo, ms)),
+      ahora: () => Date.now()
+    });
+    if (!fin.vacia) {
+      // No es un error del que haya que recuperarse: sube en la proxima
+      // entrada. Queda escrito porque es la explicacion de por que alguien
+      // recien dado de alta todavia no puede entrar.
+      console.error('[sync]', cuando, 'con', fin.quedaron, 'escritura(s) sin subir');
+    }
+  } catch (causa) {
+    console.error('[sync] no se pudo esperar a la cola', causa);
+  }
+}
+
+/**
  * Apaga la sincronizacion al salir de la sesion.
  *
  * SE DESCONECTA, NO SE BORRA. `disconnectAndClear()` tirarìa la replica
@@ -218,22 +249,7 @@ export async function apagarSync(): Promise<void> {
   if (replica === null) return;
   const base = replica;
 
-  try {
-    const fin = await esperarAQueSuba({
-      cuantasFaltan: async () => (await base.getUploadQueueStats()).count,
-      hayConexion: () => base.currentStatus.connected,
-      dormir: (ms) => new Promise((listo) => setTimeout(listo, ms)),
-      ahora: () => Date.now()
-    });
-    if (!fin.vacia) {
-      // No es un error del que haya que recuperarse: sube en la proxima
-      // entrada. Queda escrito porque es la explicacion de por que alguien
-      // recien dado de alta todavia no puede entrar.
-      console.error('[sync] se sale con', fin.quedaron, 'escritura(s) sin subir');
-    }
-  } catch (causa) {
-    console.error('[sync] no se pudo esperar a la cola', causa);
-  }
+  await dejarSubirLoQueFalta(base, 'se sale de la sesion');
 
   try {
     await base.disconnect();
@@ -247,6 +263,12 @@ export async function apagarSync(): Promise<void> {
 export async function cerrarReplica(): Promise<void> {
   pararElRelojDiario();
   if (replica === null) return;
+
+  // LO MISMO QUE AL SALIR, y por lo mismo: apagar la PC despues de dar de alta
+  // a alguien dejaba su fila adentro del archivo local. `before-quit` ya frena
+  // el cierre y espera a esto, asi que los tres segundos caben.
+  await dejarSubirLoQueFalta(replica, 'se cierra la app');
+
   try {
     await replica.disconnect();
     await replica.close();
