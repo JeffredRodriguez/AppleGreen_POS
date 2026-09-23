@@ -15,7 +15,9 @@ import { ShellNotch, ShellSidebar } from '../src/app/shells';
 import type { TipoShell } from '../src/app/shells';
 import type { ViewId } from '../src/app/navigation';
 import type { Sesion } from '../src/app/sesion';
-import { Comparacion } from '../src/app/Ajustes';
+import { Comparacion, Portada } from '../src/app/Ajustes';
+import { seccionesQueVe } from '../src/app/puertas';
+import type { LoQueSeSabe } from '../src/app/puertas';
 import { PanelDelBuzon } from '../src/app/Buzon';
 import { GestionDeEmpleados } from '../src/app/Empleados';
 import {
@@ -28,7 +30,7 @@ import {
   Papelera
 } from '../src/features/products';
 import { agruparLasCuentas } from '@agk/core';
-import type { CuentaAbierta } from '@agk/core';
+import type { CuentaAbierta, Rango, Recorte } from '@agk/core';
 import { Mostrador } from '../src/features/take-order';
 import {
   EncabezadoDeOrdenes,
@@ -459,6 +461,16 @@ const EMPLEADOS_DE_MUESTRA = [
   }
 ];
 
+/* LA PORTADA DE AJUSTES, con un tono de cada clase: algo rechazado en aviso,
+   el updater al dia en ok, y las dos que solo cuentan lo que hay. */
+const AJUSTES_DE_MUESTRA: LoQueSeSabe = {
+  empleados: 3,
+  rechazadas: 2,
+  impresora: 'Vista previa PDF',
+  enLaCola: 0,
+  actualizacion: 'up-to-date'
+};
+
 /* El tablero con los tres estados y una anulada: es lo que hay que poder mirar
    en las dos paletas, porque los tonos de la espera son casi todo el diseño. */
 const AHORA_DEL_BANCO = Date.parse('2026-09-02T18:00:00.000Z');
@@ -762,9 +774,12 @@ export function Banco() {
   const [cajaAbierta, setCajaAbierta] = useState(true);
   /* El rango de Reportes, para poder mover los botones y ver los dos estados:
      un solo dia —con la comparacion contra el arqueo— y una serie de varios. */
-  const [rangoDelBanco, setRangoDelBanco] = useState({
-    desde: '2026-08-27',
-    hasta: '2026-09-02'
+  const [rangoDelBanco, setRangoDelBanco] = useState<{
+    rango: Rango;
+    recorte: Recorte | null;
+  }>({
+    rango: { desde: '2026-08-27', hasta: '2026-09-02' },
+    recorte: 'sieteDias'
   });
   const [vista, setVista] = useState<ViewId>('take-order');
   /* La cuenta a la que se le esta sumando una ronda, igual que en el shell de
@@ -932,6 +947,16 @@ export function Banco() {
             <div className="ajustes">
               <h1>Ajustes</h1>
 
+              {/* LA PORTADA, con los tres tonos puestos a la vez: algo
+                  rechazado (aviso), el updater al dia (ok) y las dos que solo
+                  cuentan lo que hay. En la app de verdad los tres a la vez hay
+                  que provocarlos rompiendo algo. */}
+              <Portada
+                puertas={seccionesQueVe('owner')}
+                datos={AJUSTES_DE_MUESTRA}
+                alAbrir={() => undefined}
+              />
+
               <section className="reconciliacion">
                 <div className="reconciliacion-titulo">
                   <h2>Reconciliación — {INFORME_DE_MUESTRA.dia}</h2>
@@ -1019,9 +1044,13 @@ export function Banco() {
           ) : vista === 'reports' ? (
             <Reportes
               hoy="2026-09-02"
-              rango={rangoDelBanco}
-              recorte={rangoDelBanco.desde === rangoDelBanco.hasta ? 'hoy' : 'sieteDias'}
+              rango={rangoDelBanco.rango}
+              recorte={rangoDelBanco.recorte}
               dias={DIAS_DEL_REPORTE}
+              /* Los siete dias de antes vendieron menos: asi se ve la
+                 comparacion en verde. Poniendolo en 0 se ve el otro caso, el
+                 de "no hubo ventas los 7 dias anteriores". */
+              totalAnterior={681_200}
               pagos={PAGOS_DEL_REPORTE}
               productos={PRODUCTOS_DEL_REPORTE}
               vendedores={VENDEDORES_DEL_REPORTE}
@@ -1031,7 +1060,7 @@ export function Banco() {
                  diferencia que la pantalla existe para hacer visible. */
               turnos={CIERRES_DE_MUESTRA.slice(0, 1)}
               cargando={false}
-              alCambiarRango={(rango) => setRangoDelBanco(rango)}
+              alCambiarRango={(rango, recorte) => setRangoDelBanco({ rango, recorte })}
             />
           ) : vista === 'reminders' ? (
             <>

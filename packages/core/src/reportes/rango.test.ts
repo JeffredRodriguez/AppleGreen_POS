@@ -10,6 +10,8 @@ import {
   diasDelRango,
   esRangoValido,
   primeroDelMes,
+  queDiaCayo,
+  rangoAnterior,
   rangoDe,
   serieCompleta
 } from './rango.js';
@@ -221,5 +223,69 @@ describe('el resumen del rango', () => {
   it('sin ordenes el promedio es cero y no NaN', () => {
     expect(resumirElReporte([]).promedio).toBe(0);
     expect(resumirElReporte([dia(0, 0)]).promedio).toBe(0);
+  });
+});
+
+/**
+ * EL MISMO RANGO PERO EL ANTERIOR (TESTING capa 1).
+ *
+ * Es lo que convierte un total en una respuesta, asi que equivocarlo no se ve
+ * como un error: se ve como un mes malo. Y la trampa esta en los bordes — un
+ * dia de solapamiento y la comparacion cuenta dos veces la misma venta.
+ */
+describe('rangoAnterior', () => {
+  it('son los mismos dias, pegados atras', () => {
+    expect(rangoAnterior({ desde: '2026-08-27', hasta: '2026-09-02' })).toEqual({
+      desde: '2026-08-20',
+      hasta: '2026-08-26'
+    });
+  });
+
+  it('de un solo dia es el dia de antes', () => {
+    expect(rangoAnterior({ desde: '2026-09-02', hasta: '2026-09-02' })).toEqual({
+      desde: '2026-09-01',
+      hasta: '2026-09-01'
+    });
+  });
+
+  /*
+   * NI UN DIA DE SOLAPE NI UN DIA DE HUECO. El anterior termina justo el dia
+   * antes del primero, y tiene exactamente la misma cantidad de dias: con un
+   * dia compartido, esa venta se cuenta en los dos lados de la comparacion.
+   */
+  it('no se solapa ni deja hueco, y mide lo mismo', () => {
+    const rango = { desde: '2026-09-01', hasta: '2026-09-23' };
+    const antes = rangoAnterior(rango);
+    expect(antes).not.toBeNull();
+    if (antes === null) return;
+    expect(correr(antes.hasta, 1)).toBe(rango.desde);
+    expect(cuantosDias(antes)).toBe(cuantosDias(rango));
+  });
+
+  /* Un mes empezado se compara contra los MISMOS dias, no contra un mes. */
+  it('un mes a medias se compara contra esa misma cantidad de dias', () => {
+    const rango = rangoDe('mes', '2026-09-12'); // 12 dias
+    const antes = rangoAnterior(rango);
+    expect(cuantosDias(rango)).toBe(12);
+    expect(antes).toEqual({ desde: '2026-08-20', hasta: '2026-08-31' });
+  });
+
+  it('un rango al reves no tiene anterior', () => {
+    expect(rangoAnterior({ desde: '2026-09-10', hasta: '2026-09-01' })).toBeNull();
+    expect(rangoAnterior({ desde: 'ayer', hasta: 'hoy' })).toBeNull();
+  });
+});
+
+describe('queDiaCayo', () => {
+  /* 2026-09-23 es miercoles. Se lee en el calendario, no en la zona local. */
+  it('dice el dia de la semana', () => {
+    expect(queDiaCayo('2026-09-23')).toBe('mié');
+    expect(queDiaCayo('2026-09-20')).toBe('dom');
+    expect(queDiaCayo('2026-09-26')).toBe('sáb');
+  });
+
+  it('lo que no es un dia no tiene semana', () => {
+    expect(queDiaCayo('')).toBe('');
+    expect(queDiaCayo('2026-9-3')).toBe('');
   });
 });

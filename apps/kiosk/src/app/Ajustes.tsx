@@ -1,24 +1,37 @@
 import { useEffect, useState } from 'react';
+import type { JSX } from 'react';
 import { Boton, Cifra, Estado, Panel } from '@agk/ui-glass';
-import { can, formatearColones } from '@agk/core';
+import { can, empleadoSchema, formatearColones } from '@agk/core';
+import type { Empleado } from '@agk/core';
 import { Buzon } from './Buzon.js';
 import { Empleados } from './Empleados.js';
+import { NADA_SE_SABE, comoEsta, cuantoHayQueMirar, seccionesQueVe } from './puertas.js';
+import type { LaSeccion, LoQueSeSabe, SeccionDeAjustes } from './puertas.js';
+import {
+  IconoActualizaciones,
+  IconoEmpleados,
+  IconoImpresora,
+  IconoRevision,
+  IconoVolver
+} from './iconos.js';
 import {
   alCambiarLaActualizacion,
   buscarActualizacion,
   descargarActualizacion,
   estadoDeLaActualizacion,
   instalarActualizacion,
-  reconciliarElDia
+  reconciliarElDia,
+  verElBuzon
 } from './puente.js';
 import type { Actualizaciones, Informe, ResultadoReconciliacion } from './puente.js';
 import { PORQUE_FALLO, comoVaLaBajada, cuandoSeBusco, enMegas } from './actualizacion.js';
 import {
   abrirLosTickets,
   elegirImpresora,
-  estadoDeImpresion
+  estadoDeImpresion,
+  useConsulta
 } from '../shared/datos/index.js';
-import type { EstadoDeImpresion } from '../shared/datos/index.js';
+import type { Consulta, EstadoDeImpresion } from '../shared/datos/index.js';
 
 /**
  * AJUSTES — y por ahora, la reconciliación del día.
@@ -191,6 +204,186 @@ export interface AjustesProps {
 }
 
 export function Ajustes({ rol }: AjustesProps) {
+  const [abierta, setAbierta] = useState<SeccionDeAjustes | null>(null);
+
+  /*
+   * LA LISTA DE EMPLEADOS SE MIRA DESDE LA PORTADA.
+   *
+   * Es lo que deja que la puerta diga "3 personas pueden entrar" sin que nadie
+   * la abra, y adentro es la misma suscripción: la sección la recibe por props
+   * en vez de abrir la suya.
+   *
+   * PAUSADA PARA EL EMPLEADO, y no es una optimización: preguntarle a la
+   * réplica por una lista que esta pantalla no le va a dibujar es trabajo que
+   * nadie pidió.
+   */
+  const empleados = useConsulta('empleados', empleadoSchema, undefined, {
+    pausada: !can(rol, 'manage-employees')
+  });
+
+  const sabe = loQueSeSabe(abierta, empleados);
+  const puertas = seccionesQueVe(rol);
+  const hayQueMirar = cuantoHayQueMirar(rol, sabe);
+
+  return (
+    <div className="ajustes">
+      <div className="ajustes-encabezado">
+        {abierta === null ? null : (
+          <button type="button" className="ajustes-volver" onClick={() => setAbierta(null)}>
+            <IconoVolver />
+            Volver
+          </button>
+        )}
+        <h1>Ajustes</h1>
+        {/* EL NÚMERO DE ARRIBA CONTESTA LA PREGUNTA CON LA QUE ALGUIEN ENTRA:
+            si hay algo que atender o no. Las cuatro puertas son el detalle. */}
+        {abierta !== null || hayQueMirar === 0 ? null : (
+          <span className="ajustes-hayQueMirar">
+            {hayQueMirar === 1 ? '1 cosa que mirar' : `${String(hayQueMirar)} cosas que mirar`}
+          </span>
+        )}
+      </div>
+
+      {abierta === null ? (
+        <Portada puertas={puertas} datos={sabe} alAbrir={setAbierta} />
+      ) : abierta === 'empleados' ? (
+        <Empleados empleados={empleados} />
+      ) : abierta === 'impresora' ? (
+        <Impresora />
+      ) : abierta === 'actualizaciones' ? (
+        <Actualizacion />
+      ) : (
+        <RevisionDelDia />
+      )}
+    </div>
+  );
+}
+
+/* ==========================================================================
+   LA PORTADA.
+   ========================================================================== */
+
+const DIBUJO: Readonly<Record<SeccionDeAjustes, () => JSX.Element>> = {
+  empleados: IconoEmpleados,
+  impresora: IconoImpresora,
+  actualizaciones: IconoActualizaciones,
+  revision: IconoRevision
+};
+
+export interface PortadaProps {
+  puertas: readonly LaSeccion[];
+  datos: LoQueSeSabe;
+  alAbrir: (id: SeccionDeAjustes) => void;
+}
+
+/**
+ * Las puertas solas, sin ningún IPC. Se exporta para el banco: ahí se la puede
+ * mirar con los cuatro estados puestos a la vez, que en la app de verdad hay
+ * que provocar rompiendo algo.
+ */
+export function Portada({ puertas, datos, alAbrir }: PortadaProps) {
+  return (
+    <div className="ajustes-puertas">
+      {puertas.map((p) => {
+        const estado = comoEsta(p.id, datos);
+        const Dibujo = DIBUJO[p.id];
+        return (
+          <button
+            key={p.id}
+            type="button"
+            className="ajustes-puerta"
+            data-tono={estado?.tono ?? 'neutro'}
+            onClick={() => alAbrir(p.id)}
+          >
+            <span className="ajustes-puerta-dibujo" aria-hidden="true">
+              <Dibujo />
+            </span>
+            <span className="ajustes-puerta-titulo">{p.titulo}</span>
+            <span className="ajustes-puerta-que">{p.explicacion}</span>
+            {/* LA LÍNEA DE ESTADO ES LO QUE HACE ÚTIL UNA PORTADA. Sin ella hay
+                que abrir las cuatro puertas para encontrar el problema, que es
+                el mismo scroll de antes con más clics. */}
+            {estado === null ? null : (
+              <span className="ajustes-puerta-estado" data-tono={estado.tono}>
+                {estado.texto}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * LO QUE SE PUEDE SABER SIN ABRIR NINGUNA PUERTA.
+ *
+ * Tres preguntas al proceso principal, más la consulta de empleados. Se hacen
+ * SOLO en la portada —cuando `abierta` es `null`— y se vuelven a hacer cada vez
+ * que alguien vuelve de una sección: vaciar el buzón y encontrarse la puerta
+ * diciendo todavía "2 cosas rechazadas" es peor que no decir nada.
+ *
+ * No es un componente: es la mitad de `Ajustes` que junta datos, separada para
+ * que el `return` de arriba se lea de un vistazo. Por eso los hooks son suyos y
+ * está bien que lo sean — se la llama una sola vez, incondicionalmente.
+ */
+function loQueSeSabe(
+  abierta: SeccionDeAjustes | null,
+  empleados: Consulta<Empleado>
+): LoQueSeSabe {
+  const [rechazadas, setRechazadas] = useState<number | null>(null);
+  const [impresora, setImpresora] = useState<{ texto: string; enLaCola: number } | null>(null);
+  const [actualizacion, setActualizacion] = useState<Actualizaciones['estado'] | null>(null);
+
+  useEffect(() => {
+    if (abierta !== null) return undefined;
+    let vivo = true;
+
+    void verElBuzon().then((r) => {
+      if (vivo) setRechazadas(r?.ok === true ? r.elementos.length : null);
+    });
+    void estadoDeImpresion().then((e) => {
+      if (vivo && e !== undefined) {
+        setImpresora({ texto: comoSeDiceLaImpresora(e.tipo), enLaCola: e.esperando });
+      }
+    });
+    void estadoDeLaActualizacion().then((a) => {
+      if (vivo && a !== undefined) setActualizacion(a.estado);
+    });
+
+    /* El avance de una descarga llega solo: sin esto, la puerta seguiría
+       diciendo "hay una versión nueva" con la versión nueva ya bajada. */
+    const dejar = alCambiarLaActualizacion((e) => {
+      if (vivo) setActualizacion(e.estado);
+    });
+
+    return () => {
+      vivo = false;
+      dejar();
+    };
+  }, [abierta]);
+
+  return {
+    ...NADA_SE_SABE,
+    empleados:
+      empleados.estado === 'listo' ? empleados.filas.filter((e) => !e.eliminado).length : null,
+    rechazadas,
+    impresora: impresora?.texto ?? null,
+    enLaCola: impresora?.enLaCola ?? null,
+    actualizacion
+  };
+}
+
+/* ==========================================================================
+   LA REVISIÓN DEL DÍA: la reconciliación y el buzón, juntos.
+
+   Van en la misma puerta a propósito. La fila «Rechazadas» de la comparación es
+   el único sitio del sistema que dice que el buzón existe, y termina en un
+   número; el buzón es lo que ese número quiere decir, con los dos botones que
+   lo bajan a cero. Separados, el número vuelve a ser un reproche sin salida.
+   ========================================================================== */
+
+function RevisionDelDia() {
   const [resultado, setResultado] = useState<ResultadoReconciliacion | undefined>(undefined);
   const [ocupado, setOcupado] = useState(true);
   const [sinPuente, setSinPuente] = useState(false);
@@ -205,13 +398,11 @@ export function Ajustes({ rol }: AjustesProps) {
       .finally(() => setOcupado(false));
   };
 
-  // Se compara al abrir la pantalla: quien entra a Ajustes viene a mirar esto.
+  // Se compara al abrir la sección: quien entra acá viene a mirar esto.
   useEffect(comparar, []);
 
   return (
-    <div className="ajustes">
-      <h1>Ajustes</h1>
-
+    <>
       <section className="reconciliacion">
         <div className="reconciliacion-titulo">
           <h2>Reconciliación{resultado?.ok === true ? ` — ${resultado.informe.dia}` : ''}</h2>
@@ -233,20 +424,8 @@ export function Ajustes({ rol }: AjustesProps) {
         )}
       </section>
 
-      {/* EL BUZON, PEGADO A LA RECONCILIACION Y NO AL FINAL.
-
-          La fila «Rechazadas» de la tabla de arriba es el único sitio del
-          sistema que dice que esto existe, y hasta ahora terminaba en un
-          número. Acá abajo está lo que ese número quiere decir, y los dos
-          botones que lo bajan a cero. */}
       <Buzon />
-
-      <Impresora />
-
-      <Actualizacion />
-
-      {can(rol, 'manage-employees') ? <Empleados /> : null}
-    </div>
+    </>
   );
 }
 
@@ -278,6 +457,11 @@ const IMPRESORAS: { valor: string; texto: string; explicacion: string }[] = [
       'Guarda cada ticket como PDF, del ancho del rollo, sin abrir nada. Para probar sin la térmica.'
   }
 ];
+
+/** Como se dice un tipo de impresora. Lo usa la puerta y lo usa la seccion. */
+export function comoSeDiceLaImpresora(tipo: string): string {
+  return IMPRESORAS.find((i) => i.valor === tipo)?.texto ?? tipo;
+}
 
 function Impresora() {
   const [estado, setEstado] = useState<EstadoDeImpresion | undefined>(undefined);

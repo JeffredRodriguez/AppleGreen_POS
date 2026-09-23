@@ -28,52 +28,112 @@
   color: var(--txt-tenue);
   font-size: 14px;
 }
+.reportes-contando {
+  color: var(--acc);
+  font-size: 13px;
+}
+
+/* MIENTRAS CUENTA, LOS NÚMEROS DE ANTES SE APAGAN. No se borran: cambiar de
+   rango vaciaba la pantalla y la volvía a llenar, o sea un parpadeo cada vez
+   que alguien toca un botón — y tocar botones es todo lo que se hace acá. */
+.reportes[data-cargando='si'] .reportes-total,
+.reportes[data-cargando='si'] .reportes-columnas {
+  opacity: 0.45;
+  transition: opacity var(--t-rapido) var(--curva);
+}
 
 /* --- Elegir el rango ------------------------------------------------------ */
 .reportes-rango {
   display: grid;
   gap: 10px;
+  justify-items: start;
 }
 .reportes-recortes {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
+/* Los dos campos de fecha aparecen cuando se piden. Estaban siempre puestos,
+   para algo que se usa una vez cada tanto, empujando los números hacia abajo
+   en la pantalla que existe para mostrarlos. */
 .reportes-aMano {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-panel);
+  background: var(--sup-panel);
 }
 .reportes-aMano > .campo {
   min-width: 9rem;
 }
 
-/* --- Las cifras de arriba ------------------------------------------------- */
-/* Lo que se vendió va primero y más grande: es lo que se vino a ver. Lo demás
-   está para explicarlo. */
-.reportes-cifras {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-  gap: 10px;
+/* --- La cifra que manda --------------------------------------------------- */
+/* Una sola, grande, con al lado lo mismo del período anterior. Seis tarjetas
+   del mismo tamaño no tienen primera, y un total sin contra qué leerse no
+   contesta la pregunta con la que alguien abrió esta pantalla. */
+.reportes-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  /* PEGADA AL NÚMERO, no al otro extremo del panel: en una pantalla ancha,
+     `space-between` dejaba la comparación a ochocientos píxeles de la cifra
+     que compara, y así son dos datos sueltos en vez de una frase. */
+  gap: 8px 28px;
 }
-.reportes-tarjeta {
+.reportes-total-cifra {
   display: grid;
   gap: 2px;
   justify-items: start;
-  padding: 12px 14px;
-  border: 1px solid var(--bor-sutil);
-  border-radius: var(--r-panel);
-  background: var(--sup-panel);
 }
-.reportes-tarjeta[data-aviso='si'] {
-  border-color: var(--avi);
-}
-.reportes-tarjeta-que {
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+
+/* Minúscula y sin tracking: una etiqueta en versalitas se lee más lento, y es
+   la regla 5 de las del negocio. */
+.reportes-etiqueta {
   color: var(--txt-tenue);
+  font-size: 13px;
+}
+
+.reportes-contra {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  align-self: center;
+  padding-left: 28px;
+  border-left: 1px solid var(--bor-sutil);
+}
+.reportes-contra-cambio {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--txt-tenue);
+}
+.reportes-contra[data-como='sube'] .reportes-contra-cambio {
+  color: var(--ok);
+}
+.reportes-contra[data-como='baja'] .reportes-contra-cambio {
+  color: var(--avi);
+}
+
+/* Los renglones de la cifra de arriba: chicos, en línea y en el mismo panel,
+   porque explican esa cifra en vez de competir con ella. */
+.reportes-datos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bor-sutil);
+}
+.reportes-dato {
+  display: grid;
+  gap: 1px;
+  justify-items: start;
+}
+.reportes-dato[data-aviso='si'] .cifra {
+  color: var(--avi);
 }
 
 /* --- Las dos columnas ----------------------------------------------------- */
@@ -89,10 +149,89 @@
   align-content: start;
 }
 
+/* --- La forma del período ------------------------------------------------- */
+/* Día por día dibujado y no en lista: la lista dice siete números que hay que
+   comparar de a uno; el dibujo dice dónde estuvo el pico y dónde el valle sin
+   leer ninguno. Y cada columna es un botón, porque ver un pico y querer saber
+   qué pasó ese día es la reacción natural. */
+.reportes-forma {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  height: 148px;
+  margin-bottom: 4px;
+}
+.reportes-forma[data-pocos='si'] {
+  gap: 6px;
+}
+
+.reportes-dia {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: 1fr auto auto;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-ajustado);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  transition: background var(--t-rapido) var(--curva);
+}
+.reportes-dia:hover {
+  background: var(--sup-elevada);
+}
+.reportes-dia:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 2px;
+}
+
+.reportes-dia-barra {
+  align-self: end;
+  width: 100%;
+  min-height: 2px;
+  border-radius: var(--r-ajustado);
+  background: var(--acc-apagado);
+}
+.reportes-dia[data-mejor='si'] .reportes-dia-barra {
+  background: var(--acc);
+}
+/* Un día sin ventas deja su hueco marcado y no desaparece: si faltara, la
+   comparación con la columna de al lado quedaría contra un día que no es el
+   anterior. */
+.reportes-dia[data-vacio='si'] .reportes-dia-barra {
+  height: 2px;
+  background: var(--bor-encuentro);
+}
+
+.reportes-dia-numero,
+.reportes-dia-semana {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--txt-tenue);
+  text-align: center;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.reportes-dia[data-mejor='si'] .reportes-dia-numero {
+  color: var(--txt-fuerte);
+}
+
 /* --- Las listas ----------------------------------------------------------- */
 .reportes-lista h2 {
   margin: 0 0 10px;
   font-size: 15px;
+}
+.reportes-lista-titulo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.reportes-lista-titulo h2 {
+  margin-bottom: 10px;
 }
 .reportes-lista ul {
   margin: 0;
@@ -102,11 +241,10 @@
   gap: 2px;
 }
 .reportes-lista li {
-  position: relative;
   display: grid;
   grid-template-columns: 1fr auto auto;
   align-items: baseline;
-  gap: 10px;
+  gap: 4px 10px;
   padding: 8px 0;
   border-top: 1px solid var(--bor-sutil);
   font-size: 14px;
@@ -133,24 +271,37 @@
   margin-top: 10px;
   font-size: 12px;
 }
+.reportes-sinNada {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
 
-/* LA BARRA VA CONTRA EL PRIMERO, no contra el total: lo que se lee de un top es
-   cuánto le saca el primero al segundo. Contra el total, veinte productos
-   parejos dan veinte barras de 5% y no se distingue ninguna.
-   Va debajo del texto y sin altura propia: es una comparación, no un dato. */
-.reportes-top li {
-  padding-bottom: 12px;
+/* --- La barra con su carril ----------------------------------------------- */
+/* Antes era una línea de 3 px pegada al borde de abajo del renglón, sin nada
+   detrás: se leía como un subrayado o como el borde de la fila siguiente. Con
+   el carril puesto, lo que se ve es cuánto de todo es eso — que es lo único
+   que una barra tiene que decir. */
+.reportes-conBarra li {
+  padding-bottom: 10px;
+}
+.reportes-carril {
+  grid-column: 1 / -1;
+  height: 5px;
+  margin-top: 4px;
+  border-radius: var(--r-pastilla);
+  /* MÁS OSCURO QUE EL PANEL, no más claro: así el carril se lee como un surco
+     y la barra como algo puesto adentro. Con `--bor-encuentro` quedaba a 0.08
+     de luminosidad de la barra —una sola línea de dos verdes casi iguales— y
+     volvía a parecer un subrayado. */
+  background: var(--sup-base);
+  overflow: hidden;
 }
 .reportes-barra {
-  position: absolute;
-  left: 0;
-  bottom: 4px;
-  height: 3px;
-  border-radius: var(--r-pastilla);
+  display: block;
+  height: 100%;
+  border-radius: inherit;
   background: var(--acc-apagado);
-}
-.reportes-top li[data-vacio='si'] .reportes-que {
-  color: var(--txt-tenue);
 }
 
 /* --- El reporte contra el arqueo ------------------------------------------ */
@@ -180,4 +331,13 @@
   grid-column: 2;
   color: var(--txt-tenue);
   font-size: 12px;
+}
+
+/* Quien pidió menos movimiento no necesita el apagado gradual. */
+@media (prefers-reduced-motion: reduce) {
+  .reportes[data-cargando='si'] .reportes-total,
+  .reportes[data-cargando='si'] .reportes-columnas,
+  .reportes-dia {
+    transition: none;
+  }
 }

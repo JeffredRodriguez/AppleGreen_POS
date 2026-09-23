@@ -201,7 +201,9 @@ export {
   diasDelRango,
   esDia,
   esRangoValido,
+  queDiaCayo,
   primeroDelMes,
+  rangoAnterior,
   rangoDe,
   serieCompleta
 } from './reportes/rango.js';

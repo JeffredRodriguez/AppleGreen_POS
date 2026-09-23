@@ -1,5 +1,5 @@
 /* ============================================================================
-   AJUSTES — hoy, la reconciliación del día.
+   AJUSTES — una portada de cuatro puertas, y una sección adentro de cada una.
 
    Dibuja contenido y nunca cromo: no sabe que hay una barra lateral ni pone
    márgenes para esquivarla, así que se ve igual en los dos shells.
@@ -19,6 +19,134 @@
   font-weight: 600;
   letter-spacing: 0;      /* regla 5: sin tracking apretado */
   color: var(--txt-fuerte);
+}
+
+.ajustes-encabezado {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.ajustes-hayQueMirar {
+  color: var(--avi);
+  font-size: 14px;
+}
+
+/* El volver es un botón de texto con su chevron, no una flecha escrita: un
+   carácter no toma el peso del trazo del resto de los iconos. */
+.ajustes-volver {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px 4px 6px;
+  border: 1px solid var(--bor-sutil);
+  border-radius: var(--r-pastilla);
+  background: transparent;
+  color: var(--txt-tenue);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition:
+    background var(--t-rapido) var(--curva),
+    color var(--t-rapido) var(--curva);
+}
+.ajustes-volver svg {
+  width: 16px;
+  height: 16px;
+}
+.ajustes-volver:hover {
+  background: var(--sup-elevada);
+  color: var(--txt-fuerte);
+}
+.ajustes-volver:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 2px;
+}
+
+/* --- Las puertas ---------------------------------------------------------
+   Dos columnas y no una lista: cuatro puertas en una columna vuelven a ser un
+   scroll, y en dos se ven las cuatro de una vez, que es todo el punto de tener
+   una portada. */
+.ajustes-puertas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 12px;
+}
+
+.ajustes-puerta {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  text-align: left;
+  padding: 16px;
+  border: 1px solid var(--bor-sutil);
+  /* Radio de panel y no de control: es una superficie, no un botón de barra.
+     Que además se pueda tocar entera es lo que la hace una puerta. */
+  border-radius: var(--r-panel);
+  background: var(--sup-panel);
+  cursor: pointer;
+  font: inherit;
+  transition:
+    border-color var(--t-rapido) var(--curva),
+    background var(--t-rapido) var(--curva);
+}
+.ajustes-puerta:hover {
+  border-color: var(--bor-encuentro);
+  background: var(--sup-elevada);
+}
+.ajustes-puerta:focus-visible {
+  outline: 2px solid var(--bor-foco);
+  outline-offset: 2px;
+}
+/* La que tiene algo que atender se marca en el borde, no con un fondo de
+   color: el fondo teñido compite con los tres paneles de al lado y termina
+   siendo el color lo que se mira en vez del texto que dice qué pasa. */
+.ajustes-puerta[data-tono='aviso'] {
+  border-color: var(--avi);
+}
+
+.ajustes-puerta-dibujo {
+  display: block;
+  width: 22px;
+  height: 22px;
+  margin-bottom: 4px;
+  color: var(--acc);
+}
+.ajustes-puerta-dibujo svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+.ajustes-puerta-titulo {
+  font-family: var(--fuente-titulo);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--txt-fuerte);
+}
+.ajustes-puerta-que {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--txt-tenue);
+}
+/* El estado va abajo y separado: es lo último que se lee de cada tarjeta y lo
+   primero que se busca cuando algo anda mal. */
+.ajustes-puerta-estado {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--txt-tenue);
+}
+.ajustes-puerta-estado[data-tono='ok'] {
+  color: var(--ok);
+}
+.ajustes-puerta-estado[data-tono='aviso'] {
+  color: var(--avi);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ajustes-puerta,
+  .ajustes-volver {
+    transition: none;
+  }
 }
 
 .reconciliacion {

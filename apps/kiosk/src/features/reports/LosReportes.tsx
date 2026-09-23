@@ -9,7 +9,9 @@ import {
   filaDePagoSchema,
   filaDeProductoVendidoSchema,
   turnoDeCajaSchema,
-  rangoDe
+  rangoAnterior,
+  rangoDe,
+  resumirElReporte
 } from '@agk/core';
 import type { Rango, Recorte, TurnoDeCaja } from '@agk/core';
 import { useConsulta } from '../../shared/datos/index.js';
@@ -54,6 +56,20 @@ export function LosReportes({ dia }: LosReportesProps) {
   const parametros = [elegido.rango.desde, elegido.rango.hasta];
 
   const dias = useConsulta('ventasPorDia', filaDeDiaSchema, parametros);
+
+  /*
+   * LOS MISMOS DIAS, PERO LOS DE ANTES.
+   *
+   * Es la MISMA consulta con otro par de parametros, y el puente las distingue
+   * por eso: la firma de una suscripcion es el nombre MAS los valores. Dos
+   * suscripciones a `ventasPorDia` con rangos distintos conviven sin pisarse.
+   *
+   * Cuesta una agregacion mas en SQLite —unas pocas filas, nunca detalle— y
+   * paga lo unico que convierte un total en una respuesta: si vamos mejor o
+   * peor que antes.
+   */
+  const antes = rangoAnterior(elegido.rango) ?? elegido.rango;
+  const diasAntes = useConsulta('ventasPorDia', filaDeDiaSchema, [antes.desde, antes.hasta]);
   const pagos = useConsulta('pagosPorMetodo', filaDePagoSchema, parametros);
   const productos = useConsulta('productosVendidos', filaDeProductoVendidoSchema, parametros);
   const vendedores = useConsulta('ventasPorEmpleado', filaDeEmpleadoVendedorSchema, parametros);
@@ -86,6 +102,9 @@ export function LosReportes({ dia }: LosReportesProps) {
       recorte={elegido.recorte}
       cargando={dias.estado === 'cargando'}
       dias={dias.estado === 'listo' ? dias.filas : []}
+      totalAnterior={
+        diasAntes.estado === 'listo' ? resumirElReporte(diasAntes.filas).total : 0
+      }
       pagos={pagos.estado === 'listo' ? pagos.filas : []}
       productos={productos.estado === 'listo' ? productos.filas : []}
       vendedores={vendedores.estado === 'listo' ? vendedores.filas : []}

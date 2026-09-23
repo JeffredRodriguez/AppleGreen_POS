@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Boton, Campo, Estado, Panel } from '@agk/ui-glass';
-import { LARGO_PIN, ROLES, esPinCompleto, empleadoSchema, uuidV7 } from '@agk/core';
+import { LARGO_PIN, ROLES, esPinCompleto, uuidV7 } from '@agk/core';
 import type { Empleado, Role } from '@agk/core';
-import { escribir, useConsulta } from '../shared/datos/index.js';
+import { escribir } from '../shared/datos/index.js';
+import type { Consulta } from '../shared/datos/index.js';
 
 /**
  * LOS EMPLEADOS: la única sección que el empleado no ve (README 5.8).
@@ -34,13 +35,24 @@ type Editando =
   | { que: 'datos'; empleado: Empleado }
   | { que: 'pin'; empleado: Empleado };
 
+export interface EmpleadosProps {
+  /**
+   * LA CONSULTA LLEGA DE AFUERA y no se abre acá.
+   *
+   * La portada de Ajustes ya está mirando la lista para poder decir cuántas
+   * personas pueden entrar sin que nadie abra esta puerta. Abrir otra
+   * suscripción acá serían dos por lo mismo, emitiendo en momentos distintos.
+   * Es la misma costura que `LosRecordatorios`.
+   */
+  empleados: Consulta<Empleado>;
+}
+
 /**
  * La mitad que habla con la réplica. El dibujo entero está en
  * `GestionDeEmpleados`, que no sabe de IPC — la misma costura que el resto de
  * las pantallas, por la misma razón: poder mirarla en el banco.
  */
-export function Empleados() {
-  const empleados = useConsulta('empleados', empleadoSchema);
+export function Empleados({ empleados }: EmpleadosProps) {
   const [aviso, setAviso] = useState('');
 
   const hacer = (operacion: unknown, alSalir: () => void): void => {

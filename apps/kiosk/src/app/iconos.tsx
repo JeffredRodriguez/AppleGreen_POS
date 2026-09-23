@@ -83,6 +83,52 @@ export const IconoAjustes = () => (
 
 /* El octavo, y no es de navegacion: la tecla de borrar del teclado de PIN.
    Es la forma que ya conoce cualquiera que haya usado un cajero. */
+/* ==========================================================================
+   LAS PUERTAS DE AJUSTES.
+
+   Cuatro mas, del mismo trazo que las de navegacion: en la portada de Ajustes
+   cada tarjeta es una puerta, y un renglon de texto solo se lee; un dibujo se
+   reconoce de lejos. Sin recuadro de color detras (regla 12).
+   ========================================================================== */
+
+export const IconoEmpleados = () => (
+  <svg {...base}>
+    <circle cx="9" cy="8" r="3.2" />
+    <path d="M3.5 20c0-3 2.5-5 5.5-5s5.5 2 5.5 5" />
+    <path d="M16.5 7.2a3 3 0 0 1 0 5.6M18 20c0-2.2-.8-3.9-2-5" />
+  </svg>
+);
+
+export const IconoImpresora = () => (
+  <svg {...base}>
+    <path d="M7 8V3.5h10V8" />
+    <rect x="3" y="8" width="18" height="8" rx="2" />
+    <path d="M7 13h10v7.5H7z" />
+  </svg>
+);
+
+export const IconoActualizaciones = () => (
+  <svg {...base}>
+    <path d="M12 3.5v10M8.5 10l3.5 3.5L15.5 10" />
+    <path d="M4 16v2.5A2 2 0 0 0 6 20.5h12a2 2 0 0 0 2-2V16" />
+  </svg>
+);
+
+export const IconoRevision = () => (
+  <svg {...base}>
+    <path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1" />
+    <path d="M20.5 4v4.5H16" />
+    <path d="M8.5 12.2 11 14.7l4.5-4.8" />
+  </svg>
+);
+
+/** El chevron de volver. Nunca una flecha escrita: no toma el peso del trazo. */
+export const IconoVolver = () => (
+  <svg {...base}>
+    <path d="M14.5 5.5 8 12l6.5 6.5" />
+  </svg>
+);
+
 export const IconoBorrar = () => (
   <svg {...base}>
     <path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9L3 12z" />

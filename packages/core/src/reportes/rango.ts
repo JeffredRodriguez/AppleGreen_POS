@@ -88,6 +88,30 @@ export function rangoDe(recorte: Recorte, hoy: string): Rango {
   }
 }
 
+/**
+ * EL MISMO RANGO, PERO EL ANTERIOR.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * SIN ESTO, UN TOTAL NO SIGNIFICA NADA.
+ *
+ * "₡763 300 en siete dias" no contesta la pregunta que alguien tiene cuando
+ * abre un reporte, que es si eso esta bien o mal. La contesta al lado del
+ * numero de los siete dias anteriores, y no hay ningun otro dato de esta
+ * pantalla que la conteste.
+ *
+ * Son los MISMOS DIAS hacia atras, pegados: para 'hoy', ayer; para siete dias,
+ * los siete de antes; para un mes empezado el dia 12, los 12 dias anteriores.
+ * Esa ultima parte se dice con todas las letras en la pantalla —"los 12 dias
+ * anteriores"— porque comparar 12 dias contra un mes entero seria mentir, y
+ * comparar contra el mes pasado completo tampoco es lo que se pregunta.
+ * ────────────────────────────────────────────────────────────────────────────
+ */
+export function rangoAnterior(rango: Rango): Rango | null {
+  const dias = cuantosDias(rango);
+  if (dias === 0) return null;
+  return { desde: correr(rango.desde, -dias), hasta: correr(rango.desde, -1) };
+}
+
 /** Como se dice cada recorte. */
 export const COMO_SE_DICE_EL_RECORTE: Readonly<Record<Recorte, string>> = {
   hoy: 'Hoy',
@@ -183,4 +207,21 @@ export function comoSeLeeElDia(dia: string): string {
   if (!esDia(dia)) return '—';
   const mes = MESES[Number(dia.slice(5, 7)) - 1] ?? '';
   return `${String(Number(dia.slice(8, 10)))} de ${mes}`;
+}
+
+const DIAS_DE_LA_SEMANA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+
+/**
+ * Que dia de la semana cayo, en tres letras.
+ *
+ * Es para la forma de una semana dibujada: sobre siete columnas, "lun mar mié"
+ * dice de un vistazo que el valle es el martes y el pico el sábado, y eso con
+ * los numeros del mes no se lee.
+ *
+ * `Date.UTC` como calculadora de calendario, igual que el resto del archivo:
+ * un dia de negocio no tiene hora, y meterlo en la zona local lo corre uno.
+ */
+export function queDiaCayo(dia: string): string {
+  if (!esDia(dia)) return '';
+  return DIAS_DE_LA_SEMANA[comoFecha(dia).getUTCDay()] ?? '';
 }
