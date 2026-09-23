@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConectorDeSync, esPermanente, peticionDeCrudo } from './conector.js';
+import { ConectorDeSync, desempacarLaFila, esPermanente, peticionDeCrudo } from './conector.js';
 import type { OperacionCruda } from './agrupar.js';
 
 /**
@@ -292,5 +292,69 @@ describe('uploadData cuando la red se cae', () => {
 
     expect(completada.veces).toBe(0);
     expect(buzon).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * LO QUE BAJA SERIALIZADO TIENE QUE SUBIR DESEMPACADO (TESTING capa 3).
+ *
+ * La replica solo sabe de text, integer y real, asi que un `integer[]` y un
+ * `jsonb` viven ahi como texto. Postgres rechaza el arreglo con un 400 y
+ * ACEPTA el jsonb como cadena — y esa segunda es la peligrosa: entra sin error
+ * y lo guardado no es el objeto.
+ *
+ * Medido en dev: `promotions` vacia en el servidor y un «2x1 En Mangosta» en
+ * el buzon con «malformed array literal: "[2]"».
+ */
+describe('desempacarLaFila', () => {
+  it('el arreglo de dias vuelve a ser un arreglo', () => {
+    const fila = desempacarLaFila('promotions', { name: 'x', days_of_week: '[2]' });
+    expect(fila?.['days_of_week']).toEqual([2]);
+  });
+
+  it('la regla vuelve a ser un objeto, no una cadena', () => {
+    const fila = desempacarLaFila('promotions', {
+      rule: '{"kind":"buy_x_get_y","buyQty":2,"freeQty":1}'
+    });
+    expect(fila?.['rule']).toEqual({ kind: 'buy_x_get_y', buyQty: 2, freeQty: 1 });
+    expect(typeof fila?.['rule']).toBe('object');
+  });
+
+  it('lo que no es de esas columnas no se toca', () => {
+    const fila = desempacarLaFila('promotions', { name: '[no soy un arreglo]', priority: 10 });
+    expect(fila?.['name']).toBe('[no soy un arreglo]');
+    expect(fila?.['priority']).toBe(10);
+  });
+
+  it('las demas tablas pasan enteras', () => {
+    const fila = { rule: '{"a":1}', days_of_week: '[2]' };
+    expect(desempacarLaFila('products', fila)).toEqual(fila);
+  });
+
+  /* Vacio es null y no `[]`: "sin dias" es que la promo vale todos los dias, y
+     un arreglo vacio en Postgres dice lo contrario. */
+  it('el texto vacio se manda como null', () => {
+    expect(desempacarLaFila('promotions', { days_of_week: '' })?.['days_of_week']).toBeNull();
+  });
+
+  /**
+   * NO SE INVENTA NADA. Un texto roto se manda como estaba: el motivo de
+   * verdad del servidor en el buzon sirve mas que un `[]` puesto aca, que
+   * perderia el dato sin que nadie se entere.
+   */
+  it('lo que no se puede leer se manda tal cual', () => {
+    expect(desempacarLaFila('promotions', { days_of_week: 'lunes' })?.['days_of_week']).toBe('lunes');
+    expect(desempacarLaFila('promotions', { days_of_week: '{"no":"soy un arreglo"}' })?.['days_of_week'])
+      .toBe('{"no":"soy un arreglo"}');
+  });
+
+  it('lo que ya viene desempacado se deja en paz', () => {
+    const fila = desempacarLaFila('promotions', { days_of_week: [3], rule: { kind: 'x' } });
+    expect(fila?.['days_of_week']).toEqual([3]);
+    expect(fila?.['rule']).toEqual({ kind: 'x' });
+  });
+
+  it('sin fila no hay nada que desempacar', () => {
+    expect(desempacarLaFila('promotions', null)).toBeNull();
   });
 });

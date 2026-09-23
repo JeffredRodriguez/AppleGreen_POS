@@ -66,9 +66,69 @@ export function peticionDeCrudo(
         'Content-Type': 'application/json',
         Prefer: 'resolution=merge-duplicates'
       },
-      body: JSON.stringify({ ...operacion.opData, id: operacion.id })
+      body: JSON.stringify({
+        ...desempacarLaFila(operacion.table, operacion.opData ?? null),
+        id: operacion.id
+      })
     }
   };
+}
+
+/**
+ * LAS COLUMNAS QUE DEL OTRO LADO NO SON TEXTO.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * LA REPLICA SOLO SABE DE text, integer Y real.
+ *
+ * PowerSync no tiene mas tipos, asi que un `integer[]` y un `jsonb` de Postgres
+ * bajan SERIALIZADOS —`"[2]"`, `"{\"kind\":…}"`— y volvian a subir igual, o
+ * sea como texto. Y Postgres trata a los dos de forma distinta, las dos malas:
+ *
+ *   days_of_week (integer[]) — lo RECHAZA con 400 «malformed array literal».
+ *   rule (jsonb)             — lo ACEPTA, y guarda la CADENA. Sin error, con
+ *                              el dato equivocado, que es la peor de las dos:
+ *                              la promocion entra y lo que quedo guardado no
+ *                              es el objeto, asi que la otra PC se la baja
+ *                              rota.
+ *
+ * Medido en dev: la tabla `promotions` del servidor estaba VACIA, y en el buzon
+ * habia un «2x1 En Mangosta» rechazado con ese 400. O sea que ninguna promocion
+ * con dias de la semana habia subido nunca.
+ * ────────────────────────────────────────────────────────────────────────────
+ */
+const NO_SON_TEXTO: Readonly<Record<string, Readonly<Record<string, 'arreglo' | 'json'>>>> = {
+  promotions: { days_of_week: 'arreglo', rule: 'json' }
+};
+
+export function desempacarLaFila(
+  table: string,
+  opData: Record<string, unknown> | null
+): Record<string, unknown> | null {
+  const columnas = NO_SON_TEXTO[table];
+  if (opData === null || columnas === undefined) return opData;
+
+  const salida: Record<string, unknown> = { ...opData };
+  for (const [columna, forma] of Object.entries(columnas)) {
+    const valor = salida[columna];
+    // Lo que no es texto ya esta como tiene que ir, o es null.
+    if (typeof valor !== 'string') continue;
+    if (valor === '') {
+      salida[columna] = null;
+      continue;
+    }
+    try {
+      const leido: unknown = JSON.parse(valor);
+      // Un arreglo tiene que quedar arreglo. Si lo que habia adentro no lo era,
+      // se manda como estaba: inventarle un `[]` seria perder el dato en
+      // silencio, y el buzon prefiere el motivo de verdad del servidor.
+      if (forma === 'arreglo' && !Array.isArray(leido)) continue;
+      salida[columna] = leido;
+    } catch {
+      // Texto que no es JSON. Se manda tal cual, por lo mismo de arriba.
+      continue;
+    }
+  }
+  return salida;
 }
 
 export class ConectorDeSync implements PowerSyncBackendConnector {
