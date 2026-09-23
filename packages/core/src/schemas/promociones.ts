@@ -94,8 +94,6 @@ export const promocionSchema = z
     dias: z.array(z.int().min(0).max(6)),
     horaDesde: horaDelDiaSchema.optional(),
     horaHasta: horaDelDiaSchema.optional(),
-    /** El 1 se evalua antes que el 2. */
-    orden: z.int().min(0).max(999),
     apilable: z.boolean(),
     regla: promotionRuleSchema
   })
@@ -244,6 +242,21 @@ export const filaDePromocionSchema = z
    Y DEL DOMINIO A LA REPLICA.
    ========================================================================== */
 
+/**
+ * TODAS LAS PROMOS PESAN LO MISMO.
+ *
+ * `priority` sigue existiendo en Postgres, en la replica y en el evaluador —es
+ * parte del contrato congelado en F1— pero ya no se configura: era un numero
+ * que habia que entender ("el 1 se evalua primero") para resolver un empate que
+ * casi nunca ocurre, en la unica pantalla donde equivocarse no se nota.
+ *
+ * Con todas en cero, el desempate del evaluador cae en el `id`, que es uuid v7:
+ * ORDEN DE CREACION. O sea que entre dos promos que no se juntan, manda la que
+ * se configuro primero. Sigue siendo determinista, que es lo unico que el
+ * evaluador necesita de este numero (README 5.16).
+ */
+export const PESO_DE_UNA_PROMO = 0;
+
 export interface ColumnasDePromocion {
   name: string;
   active: number;
@@ -271,7 +284,7 @@ export function columnasDePromocion(p: Promocion): ColumnasDePromocion {
     days_of_week: JSON.stringify([...p.dias].sort((a, b) => a - b)),
     start_time: p.horaDesde ?? null,
     end_time: p.horaHasta ?? null,
-    priority: p.orden,
+    priority: PESO_DE_UNA_PROMO,
     stackable: p.apilable ? 1 : 0,
     rule: JSON.stringify(p.regla)
   };
@@ -284,7 +297,6 @@ export function comoSeEdita(p: Promotion): Promocion {
     nombre: p.name,
     activa: p.active,
     dias: [...(p.daysOfWeek ?? [])],
-    orden: p.priority,
     apilable: p.stackable,
     regla: p.rule,
     ...(p.startsAt === undefined ? {} : { desde: p.startsAt }),

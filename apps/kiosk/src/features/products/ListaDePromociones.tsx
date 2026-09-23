@@ -1,5 +1,5 @@
 import { Boton, Estado, Panel } from '@agk/ui-glass';
-import { estaVigente } from '@agk/core';
+import { PESO_DE_UNA_PROMO, estaVigente } from '@agk/core';
 import type { Categoria, Producto, Promocion } from '@agk/core';
 import {
   comoSeLlaman,
@@ -173,7 +173,7 @@ const comoLaVeElMotor = (p: Promocion): Parameters<typeof estaVigente>[0] => ({
   id: p.id,
   name: p.nombre,
   active: p.activa,
-  priority: p.orden,
+  priority: PESO_DE_UNA_PROMO,
   stackable: p.apilable,
   rule: p.regla,
   ...(p.desde === undefined ? {} : { startsAt: p.desde }),

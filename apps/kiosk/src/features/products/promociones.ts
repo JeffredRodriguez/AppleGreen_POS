@@ -33,6 +33,19 @@ export const TIPOS_DE_PROMO: readonly {
   { kind: 'combo_price', texto: 'Combo a precio fijo', ejemplo: 'Casado + fresco por ₡3 500' }
 ];
 
+/**
+ * LAS TRES COMBINACIONES QUE EXISTEN DE VERDAD.
+ *
+ * "Se llevan 2, se regalan 1" son dos campos numéricos para escribir algo que
+ * en el mostrador tiene un nombre de toda la vida. Se elige el nombre, y los
+ * números quedan puestos; el que quiera otra cosa los sigue teniendo.
+ */
+export const COMBINACIONES: readonly { buyQty: number; freeQty: number; texto: string }[] = [
+  { buyQty: 2, freeQty: 1, texto: '2x1' },
+  { buyQty: 3, freeQty: 1, texto: '3x2' },
+  { buyQty: 4, freeQty: 1, texto: '4x3' }
+];
+
 /** 0 = domingo, como `getDay()`. El orden es el de la semana tica: de lunes. */
 export const DIAS_DE_LA_SEMANA: readonly { valor: number; texto: string; corto: string }[] = [
   { valor: 1, texto: 'Lunes', corto: 'lun' },
@@ -58,7 +71,6 @@ export function promocionNueva(): Promocion {
     nombre: '',
     activa: false,
     dias: [],
-    orden: 10,
     apilable: true,
     regla: { kind: 'percent_off', scope: { on: 'order' }, percent: 10 }
   };
@@ -82,6 +94,49 @@ export function reglaEnBlanco(kind: PromotionRule['kind']): PromotionRule {
     case 'combo_price':
       return { kind, productIds: [], price: 0 };
   }
+}
+
+/* ==========================================================================
+   SIEMPRE, O SOLO A VECES.
+   ========================================================================== */
+
+/**
+ * SI LA PROMO TIENE ALGUN LIMITE DE CUANDO.
+ *
+ * Es lo que decide si el formulario muestra los cinco campos de vigencia o los
+ * guarda. La mayoría de las promos son "siempre" —mientras estén encendidas— y
+ * mostrarles días, dos horas y dos fechas a quien solo quiere un 20% es la
+ * mitad de lo que hace confusa esta pantalla.
+ *
+ * Mira los cinco campos y no uno: una promo con fechas pero sin días también
+ * tiene límites, y abrirle la sección cerrada sería esconderle lo que ya
+ * configuró.
+ */
+export function tieneLimites(p: Promocion): boolean {
+  return (
+    p.dias.length > 0 ||
+    p.horaDesde !== undefined ||
+    p.horaHasta !== undefined ||
+    p.desde !== undefined ||
+    p.hasta !== undefined
+  );
+}
+
+/**
+ * La misma promo sin ningún límite de cuándo.
+ *
+ * Volver a "Siempre" BORRA lo que había, y por eso es una función y no un
+ * booleano en la pantalla: una promo que dice "siempre" y por dentro guarda
+ * "solo los martes" aplicaría los martes. El estado de la pantalla y el dato
+ * tienen que decir lo mismo.
+ */
+export function sinLimites(p: Promocion): Promocion {
+  const copia: Promocion = { ...p, dias: [] };
+  delete copia.horaDesde;
+  delete copia.horaHasta;
+  delete copia.desde;
+  delete copia.hasta;
+  return copia;
 }
 
 /* ==========================================================================

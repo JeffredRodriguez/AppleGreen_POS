@@ -801,6 +801,13 @@
   display: grid;
   gap: 10px;
 }
+/* Lo que aparece al elegir "Solo a veces". Mismo aire que los campos de una
+   regla: es el mismo tipo de contenido, y dos ritmos distintos adentro del
+   mismo panel se leen como dos pantallas pegadas. */
+.promo-limites {
+  display: grid;
+  gap: 10px;
+}
 .promo-numeros,
 .promo-horas {
   display: grid;

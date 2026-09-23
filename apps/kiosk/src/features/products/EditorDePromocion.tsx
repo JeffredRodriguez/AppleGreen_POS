@@ -9,13 +9,16 @@ import {
 } from '@agk/core';
 import type { Categoria, Producto, Promocion, PromotionRule, Scope } from '@agk/core';
 import {
+  COMBINACIONES,
   DIAS_DE_LA_SEMANA,
   TIPOS_DE_PROMO,
   comoSeLlaman,
   explicarLaRegla,
   explicarLaVigencia,
   loQueFalta,
-  reglaEnBlanco
+  reglaEnBlanco,
+  sinLimites,
+  tieneLimites
 } from './promociones.js';
 
 /**
@@ -37,6 +40,33 @@ import {
  * mal se ve al cobrarlo, un 2x1 con el producto equivocado regala plata en
  * silencio hasta que alguien cuadre el mes. La frase es el lugar donde ese
  * error se ve antes de guardarlo.
+ * ────────────────────────────────────────────────────────────────────────────
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * Y DEBAJO, LO MENOS POSIBLE.
+ *
+ * La primera versión mostraba doce controles a la vez: los dos números de un
+ * 2x1, siete días, dos horas, dos fechas, dos formas de combinar y un número de
+ * orden. Todos servían y casi ninguno hacía falta para la promo que el negocio
+ * configura de verdad —"20% en bebidas"—, y una pantalla donde todo está
+ * siempre abierto no dice qué es lo importante.
+ *
+ * Tres cosas cambian eso, y ninguna esconde nada que ya esté puesto:
+ *
+ *   1. LAS COMBINACIONES TIENEN NOMBRE. Se toca "2x1" en vez de escribir un 2
+ *      en "se llevan" y un 1 en "se regalan". Los dos números siguen ahí, en
+ *      "Otra", para lo que no tiene nombre.
+ *
+ *   2. "CUÁNDO" EMPIEZA CERRADO EN "SIEMPRE", que es lo que es la mayoría de
+ *      las promos. Se abre entero —días, horas y fechas— al elegir "Solo a
+ *      veces", y se abre SOLO si la promo ya tenía algún límite puesto, porque
+ *      esconderle a alguien lo que configuró es peor que mostrarle de más.
+ *
+ *   3. EL ORDEN SE FUE. Era un número —"el 1 se evalúa primero"— para desempatar
+ *      entre dos promos que no se juntan, que es un caso que casi no ocurre y
+ *      que nadie puede predecir leyendo un formulario. Ahora todas pesan igual y
+ *      el desempate es la fecha de creación: `PESO_DE_UNA_PROMO` en core lo
+ *      explica entero.
  * ────────────────────────────────────────────────────────────────────────────
  *
  * No sabe de IPC: recibe listas y devuelve la promo. La misma costura que los
@@ -64,6 +94,13 @@ export function EditorDePromocion({
 }: EditorDePromocionProps) {
   const [borrador, setBorrador] = useState<Promocion>(promocion);
   const [tocado, setTocado] = useState(false);
+
+  /**
+   * Si la sección de "cuándo" está abierta. Arranca abierta solo si la promo ya
+   * traía algún límite: al editar una promo de los martes, cerrarla dejaría los
+   * martes puestos y sin ninguna forma de verlos.
+   */
+  const [conLimites, setConLimites] = useState(tieneLimites(promocion));
 
   const como = comoSeLlaman(productos, categorias);
   const falta = loQueFalta(borrador);
@@ -117,6 +154,19 @@ export function EditorDePromocion({
     });
   };
 
+  /**
+   * VOLVER A "SIEMPRE" BORRA LOS LIMITES, no los esconde.
+   *
+   * Una promo que en la pantalla dice "siempre" y por dentro guarda "solo los
+   * martes" aplicaría los martes. Es la clase de error que esta pantalla existe
+   * para no cometer, así que el estado y el dato se cambian juntos.
+   */
+  const siempre = (): void => {
+    setConLimites(false);
+    setTocado(true);
+    setBorrador(sinLimites);
+  };
+
   const delMenu = productos.filter(estaEnElMenu);
   const visibles = categorias.filter(seMuestraLaCategoria);
 
@@ -166,6 +216,7 @@ export function EditorDePromocion({
             </div>
 
             <CamposDeLaRegla
+              key={borrador.regla.kind}
               regla={borrador.regla}
               productos={delMenu}
               categorias={visibles}
@@ -175,81 +226,107 @@ export function EditorDePromocion({
 
           {/* --- Cuándo --------------------------------------------------- */}
           <fieldset className="promo-grupo">
-            <legend>Cuándo</legend>
-            {/*
-              NINGUN DIA ELEGIDO SIGNIFICA TODOS LOS DIAS, y se dice con esas
-              palabras. Sin el texto, un dueño que quiere "todos los días" no
-              sabe si tiene que marcar los siete o ninguno, y marcar los siete
-              produce exactamente el mismo resultado por un camino más largo.
-            */}
-            <p className="promo-ayuda">
-              {borrador.dias.length === 0
-                ? 'Sin días marcados aplica todos los días.'
-                : 'Solo los días marcados.'}
-            </p>
-            <div className="promo-dias">
-              {DIAS_DE_LA_SEMANA.map((d) => (
-                <Boton
-                  key={d.valor}
-                  variante={borrador.dias.includes(d.valor) ? 'normal' : 'fantasma'}
-                  aria-pressed={borrador.dias.includes(d.valor)}
-                  onClick={() =>
-                    cambiar({
-                      dias: borrador.dias.includes(d.valor)
-                        ? borrador.dias.filter((x) => x !== d.valor)
-                        : [...borrador.dias, d.valor]
-                    })
-                  }
-                >
-                  {d.corto}
-                </Boton>
-              ))}
+            <legend>Cuándo aplica</legend>
+            <div className="promo-combina">
+              <Boton
+                variante={conLimites ? 'fantasma' : 'normal'}
+                aria-pressed={!conLimites}
+                onClick={siempre}
+              >
+                Siempre
+              </Boton>
+              <Boton
+                variante={conLimites ? 'normal' : 'fantasma'}
+                aria-pressed={conLimites}
+                onClick={() => setConLimites(true)}
+              >
+                Solo a veces
+              </Boton>
             </div>
 
-            <div className="promo-horas">
-              <Campo
-                etiqueta="De qué hora (opcional)"
-                type="time"
-                value={borrador.horaDesde ?? ''}
-                onChange={(e) => cambiarHora('horaDesde', e.target.value)}
-              />
-              <Campo
-                etiqueta="A qué hora (opcional)"
-                type="time"
-                value={borrador.horaHasta ?? ''}
-                onChange={(e) => cambiarHora('horaHasta', e.target.value)}
-              />
-            </div>
+            {!conLimites ? (
+              <p className="promo-ayuda">
+                Mientras esté encendida se aplica todos los días, a toda hora.
+              </p>
+            ) : (
+              <div className="promo-limites">
+                {/*
+                  NINGUN DIA ELEGIDO SIGNIFICA TODOS LOS DIAS, y se dice con
+                  esas palabras. Sin el texto, un dueño que quiere "todos los
+                  días" no sabe si tiene que marcar los siete o ninguno, y
+                  marcar los siete produce exactamente el mismo resultado por un
+                  camino más largo.
+                */}
+                <p className="promo-ayuda">
+                  {borrador.dias.length === 0
+                    ? 'Sin días marcados aplica todos los días.'
+                    : 'Solo los días marcados.'}
+                </p>
+                <div className="promo-dias">
+                  {DIAS_DE_LA_SEMANA.map((d) => (
+                    <Boton
+                      key={d.valor}
+                      variante={borrador.dias.includes(d.valor) ? 'normal' : 'fantasma'}
+                      aria-pressed={borrador.dias.includes(d.valor)}
+                      onClick={() =>
+                        cambiar({
+                          dias: borrador.dias.includes(d.valor)
+                            ? borrador.dias.filter((x) => x !== d.valor)
+                            : [...borrador.dias, d.valor]
+                        })
+                      }
+                    >
+                      {d.corto}
+                    </Boton>
+                  ))}
+                </div>
 
-            {/*
-              LAS FECHAS, que hasta hoy no tenían dónde escribirse.
+                <div className="promo-horas">
+                  <Campo
+                    etiqueta="De qué hora (opcional)"
+                    type="time"
+                    value={borrador.horaDesde ?? ''}
+                    onChange={(e) => cambiarHora('horaDesde', e.target.value)}
+                  />
+                  <Campo
+                    etiqueta="A qué hora (opcional)"
+                    type="time"
+                    value={borrador.horaHasta ?? ''}
+                    onChange={(e) => cambiarHora('horaHasta', e.target.value)}
+                  />
+                </div>
 
-              Las columnas existían, el evaluador las respetaba y la lista ya
-              sabía imprimirlas —"hasta el 30/09/2026"— pero ninguna pantalla
-              las llenaba: una promo de temporada había que acordarse de
-              apagarla a mano. Es el mismo caso de los tres cables sin
-              interruptor del README 5.23.
-            */}
-            <p className="promo-ayuda">Sin fechas, la promoción no se vence.</p>
-            <div className="promo-horas">
-              <Campo
-                etiqueta="Desde el día (opcional)"
-                type="date"
-                value={diaCalendarioDe(borrador.desde ?? '')}
-                onChange={(e) => cambiarFecha('desde', e.target.value)}
-              />
-              <Campo
-                etiqueta="Hasta el día (opcional)"
-                type="date"
-                value={diaCalendarioDe(borrador.hasta ?? '')}
-                onChange={(e) => cambiarFecha('hasta', e.target.value)}
-              />
-            </div>
+                {/*
+                  LAS FECHAS, que hasta hoy no tenían dónde escribirse.
+
+                  Las columnas existían, el evaluador las respetaba y la lista
+                  ya sabía imprimirlas —"hasta el 30/09/2026"— pero ninguna
+                  pantalla las llenaba: una promo de temporada había que
+                  acordarse de apagarla a mano. Es el mismo caso de los tres
+                  cables sin interruptor del README 5.23.
+                */}
+                <p className="promo-ayuda">Sin fechas, la promoción no se vence.</p>
+                <div className="promo-horas">
+                  <Campo
+                    etiqueta="Desde el día (opcional)"
+                    type="date"
+                    value={diaCalendarioDe(borrador.desde ?? '')}
+                    onChange={(e) => cambiarFecha('desde', e.target.value)}
+                  />
+                  <Campo
+                    etiqueta="Hasta el día (opcional)"
+                    type="date"
+                    value={diaCalendarioDe(borrador.hasta ?? '')}
+                    onChange={(e) => cambiarFecha('hasta', e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
           </fieldset>
 
-          {/* --- Cómo se combina ------------------------------------------ */}
+          {/* --- Si hay otra promoción ------------------------------------ */}
           <fieldset className="promo-grupo">
-            <legend>Cómo se combina</legend>
+            <legend>Si hay otra promoción</legend>
             <div className="promo-combina">
               <Boton
                 variante={borrador.apilable ? 'normal' : 'fantasma'}
@@ -266,18 +343,14 @@ export function EditorDePromocion({
                 Va sola
               </Boton>
             </div>
-            {/* `priority` se llama "orden" acá: es lo que significa, y el número
-                más chico se evalúa primero. */}
-            <Campo
-              etiqueta="Orden (el 1 se evalúa primero)"
-              inputMode="numeric"
-              value={String(borrador.orden)}
-              maxLength={3}
-              onChange={(e) => {
-                const limpio = e.target.value.replace(/[^\d]/g, '');
-                cambiar({ orden: limpio === '' ? 0 : Math.min(999, Number(limpio)) });
-              }}
-            />
+            {/* LA CONSECUENCIA, DICHA. "Va sola" no explica que la que entra
+                se lleva la orden entera, y esa es justamente la diferencia
+                entre las dos. */}
+            <p className="promo-ayuda">
+              {borrador.apilable
+                ? 'Se suma a las demás: una misma orden puede llevar esta y otra.'
+                : 'Si esta entra, ninguna otra se aplica en esa orden.'}
+            </p>
           </fieldset>
 
           {aviso === '' ? null : (
@@ -323,43 +396,14 @@ function CamposDeLaRegla({
   alCambiar: (regla: PromotionRule) => void;
 }) {
   if (regla.kind === 'buy_x_get_y') {
-    return (
-      <div className="promo-campos">
-        <div className="promo-numeros">
-          <Campo
-            etiqueta="Se llevan"
-            inputMode="numeric"
-            maxLength={2}
-            value={String(regla.buyQty)}
-            onChange={(e) =>
-              alCambiar({ ...regla, buyQty: soloDigitos(e.target.value, 2) })
-            }
-          />
-          <Campo
-            etiqueta="Se regalan"
-            inputMode="numeric"
-            maxLength={2}
-            value={String(regla.freeQty)}
-            onChange={(e) =>
-              alCambiar({ ...regla, freeQty: soloDigitos(e.target.value, 1) })
-            }
-          />
-        </div>
-        <Eleccion
-          etiqueta="Sobre qué productos"
-          opciones={productos.map((p) => ({ id: p.id, nombre: p.nombre }))}
-          puestos={regla.productIds}
-          alCambiar={(ids) => alCambiar({ ...regla, productIds: ids })}
-        />
-      </div>
-    );
+    return <CamposDelLleve regla={regla} productos={productos} alCambiar={alCambiar} />;
   }
 
   if (regla.kind === 'combo_price') {
     return (
       <div className="promo-campos">
         <Campo
-          etiqueta="Precio del combo"
+          etiqueta="Precio del combo (₡)"
           inputMode="numeric"
           maxLength={7}
           value={String(regla.price)}
@@ -377,8 +421,8 @@ function CamposDeLaRegla({
 
   const cuanto =
     regla.kind === 'percent_off'
-      ? { etiqueta: 'Porcentaje', valor: regla.percent, max: 3 }
-      : { etiqueta: 'Cuánto se descuenta', valor: regla.amount, max: 7 };
+      ? { etiqueta: 'Cuánto se rebaja (%)', valor: regla.percent, max: 3 }
+      : { etiqueta: 'Cuánto se descuenta (₡)', valor: regla.amount, max: 7 };
 
   return (
     <div className="promo-campos">
@@ -401,6 +445,86 @@ function CamposDeLaRegla({
         productos={productos}
         categorias={categorias}
         alCambiar={(scope) => alCambiar({ ...regla, scope })}
+      />
+    </div>
+  );
+}
+
+/**
+ * EL "LLEVE VARIOS, PAGUE MENOS", ELEGIDO POR SU NOMBRE.
+ *
+ * "2x1" es lo que dice el rótulo del mostrador y lo que la gente pide; "se
+ * llevan 2, se regalan 1" es la misma cosa traducida a dos campos numéricos que
+ * hay que llenar en el orden correcto. Los números siguen estando —hay negocios
+ * con un 6x5— pero detrás de "Otra", que es donde va lo que casi nadie usa.
+ */
+function CamposDelLleve({
+  regla,
+  productos,
+  alCambiar
+}: {
+  regla: Extract<PromotionRule, { kind: 'buy_x_get_y' }>;
+  productos: readonly Producto[];
+  alCambiar: (regla: PromotionRule) => void;
+}) {
+  const cual = COMBINACIONES.find(
+    (c) => c.buyQty === regla.buyQty && c.freeQty === regla.freeQty
+  );
+  // A mano si lo que hay puesto no tiene nombre. Al editar un 6x5 la pantalla
+  // abre con los números a la vista, que es donde está el dato.
+  const [aMano, setAMano] = useState(cual === undefined);
+
+  return (
+    <div className="promo-campos">
+      <div className="promo-eleccion">
+        <span className="promo-eleccion-etiqueta">Qué combinación</span>
+        <div className="promo-pastillas">
+          {COMBINACIONES.map((c) => {
+            const puesta = !aMano && cual?.texto === c.texto;
+            return (
+              <Boton
+                key={c.texto}
+                variante={puesta ? 'normal' : 'fantasma'}
+                aria-pressed={puesta}
+                onClick={() => {
+                  setAMano(false);
+                  alCambiar({ ...regla, buyQty: c.buyQty, freeQty: c.freeQty });
+                }}
+              >
+                {c.texto}
+              </Boton>
+            );
+          })}
+          <Boton variante={aMano ? 'normal' : 'fantasma'} aria-pressed={aMano} onClick={() => setAMano(true)}>
+            Otra
+          </Boton>
+        </div>
+      </div>
+
+      {!aMano ? null : (
+        <div className="promo-numeros">
+          <Campo
+            etiqueta="Se llevan"
+            inputMode="numeric"
+            maxLength={2}
+            value={String(regla.buyQty)}
+            onChange={(e) => alCambiar({ ...regla, buyQty: soloDigitos(e.target.value, 2) })}
+          />
+          <Campo
+            etiqueta="Se regalan"
+            inputMode="numeric"
+            maxLength={2}
+            value={String(regla.freeQty)}
+            onChange={(e) => alCambiar({ ...regla, freeQty: soloDigitos(e.target.value, 1) })}
+          />
+        </div>
+      )}
+
+      <Eleccion
+        etiqueta="Sobre qué productos"
+        opciones={productos.map((p) => ({ id: p.id, nombre: p.nombre }))}
+        puestos={regla.productIds}
+        alCambiar={(ids) => alCambiar({ ...regla, productIds: ids })}
       />
     </div>
   );

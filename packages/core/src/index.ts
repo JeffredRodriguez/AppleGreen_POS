@@ -229,6 +229,7 @@ export type {
 
 // --- Promociones: la mitad que valida (5.16) -------------------------------
 export {
+  PESO_DE_UNA_PROMO,
   columnasDePromocion,
   comoLaComeElMotor,
   comoSeEdita,

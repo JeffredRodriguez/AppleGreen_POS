@@ -324,7 +324,6 @@ const PROMOS_DE_MUESTRA = [
     nombre: '2x1 en batidos',
     activa: true,
     dias: [] as number[],
-    orden: 1,
     apilable: true,
     regla: {
       kind: 'buy_x_get_y' as const,
@@ -340,7 +339,6 @@ const PROMOS_DE_MUESTRA = [
     dias: [2],
     horaDesde: '14:00',
     horaHasta: '17:00',
-    orden: 2,
     apilable: true,
     regla: {
       kind: 'percent_off' as const,
@@ -353,7 +351,6 @@ const PROMOS_DE_MUESTRA = [
     nombre: 'Combo del día',
     activa: false,
     dias: [] as number[],
-    orden: 3,
     apilable: false,
     regla: {
       kind: 'combo_price' as const,
@@ -374,7 +371,6 @@ const PROMOS_DE_MUESTRA = [
     dias: [] as number[],
     desde: '2026-09-01T06:00:00.000Z',
     hasta: '2026-10-01T05:59:59.999Z',
-    orden: 4,
     apilable: true,
     regla: {
       kind: 'percent_off' as const,

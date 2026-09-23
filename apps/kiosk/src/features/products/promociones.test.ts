@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { arranqueDelDia, cierreDelDia, formatearColones } from '@agk/core';
 import type { Categoria, Producto, Promocion } from '@agk/core';
 import {
+  COMBINACIONES,
   DIAS_DE_LA_SEMANA,
   TIPOS_DE_PROMO,
   comoSeLlaman,
@@ -11,7 +12,9 @@ import {
   loQueFalta,
   loQueNoAplica,
   promocionNueva,
-  reglaEnBlanco
+  reglaEnBlanco,
+  sinLimites,
+  tieneLimites
 } from './promociones.js';
 
 /**
@@ -54,7 +57,6 @@ const base: Promocion = {
   nombre: '2x1 en batidos',
   activa: true,
   dias: [],
-  orden: 1,
   apilable: true,
   regla: { kind: 'buy_x_get_y', productIds: [BATIDO], buyQty: 2, freeQty: 1 }
 };
@@ -370,5 +372,108 @@ describe('lo que la promo nombra y ya no esta', () => {
       regla: { kind: 'percent_off', scope: { on: 'order' }, percent: 20 }
     };
     expect(loQueNoAplica(sobreLaOrden, [], [])).toBeNull();
+  });
+});
+
+/* ==========================================================================
+   SIEMPRE, O SOLO A VECES.
+
+   Es lo que decide si el formulario abre con cinco campos de vigencia o con
+   ninguno. Equivocarse tiene dos formas y las dos son malas: esconderle a
+   alguien los martes que ya configuro, o dejar los martes puestos abajo de una
+   pantalla que dice "siempre".
+   ========================================================================== */
+
+describe('tieneLimites', () => {
+  it('una promo sin nada de cuando no tiene limites', () => {
+    expect(tieneLimites(base)).toBe(false);
+  });
+
+  /* LOS CINCO CAMPOS, uno por uno: el bug que esto guarda es que se mire solo
+     `dias` y una promo con fechas abra cerrada. */
+  it('cualquiera de los cinco campos alcanza', () => {
+    expect(tieneLimites({ ...base, dias: [2] })).toBe(true);
+    expect(tieneLimites({ ...base, horaDesde: '14:00' })).toBe(true);
+    expect(tieneLimites({ ...base, horaHasta: '17:00' })).toBe(true);
+    expect(tieneLimites({ ...base, desde: '2026-09-01T06:00:00.000Z' })).toBe(true);
+    expect(tieneLimites({ ...base, hasta: '2026-10-01T05:59:59.999Z' })).toBe(true);
+  });
+});
+
+describe('sinLimites', () => {
+  it('borra los cinco y no deja ninguno escondido', () => {
+    const conTodo: Promocion = {
+      ...base,
+      dias: [2, 4],
+      horaDesde: '14:00',
+      horaHasta: '17:00',
+      desde: '2026-09-01T06:00:00.000Z',
+      hasta: '2026-10-01T05:59:59.999Z'
+    };
+    const limpia = sinLimites(conTodo);
+
+    expect(tieneLimites(limpia)).toBe(false);
+    expect(limpia.dias).toEqual([]);
+    // Las claves se BORRAN, no quedan en `undefined`: una clave presente
+    // sobrevive a `JSON.stringify` y termina en la fila que se guarda.
+    expect('horaDesde' in limpia).toBe(false);
+    expect('horaHasta' in limpia).toBe(false);
+    expect('desde' in limpia).toBe(false);
+    expect('hasta' in limpia).toBe(false);
+  });
+
+  it('no toca lo que la promo hace ni como se llama', () => {
+    const limpia = sinLimites({ ...base, dias: [2] });
+    expect(limpia.id).toBe(base.id);
+    expect(limpia.nombre).toBe(base.nombre);
+    expect(limpia.activa).toBe(base.activa);
+    expect(limpia.apilable).toBe(base.apilable);
+    expect(limpia.regla).toEqual(base.regla);
+  });
+
+  it('la promo que le entra no se modifica', () => {
+    const original: Promocion = { ...base, dias: [2], horaDesde: '14:00' };
+    sinLimites(original);
+    expect(original.dias).toEqual([2]);
+    expect(original.horaDesde).toBe('14:00');
+  });
+
+  /* Y lo que se lee despues tiene que decir lo mismo: esta funcion existe para
+     que la frase de arriba del formulario no mienta. */
+  it('despues de limpiarla, la promo se lee "Siempre"', () => {
+    expect(explicarLaVigencia(sinLimites({ ...base, dias: [2], horaDesde: '14:00' }))).toBe(
+      'Siempre'
+    );
+  });
+});
+
+/* ==========================================================================
+   LAS COMBINACIONES CON NOMBRE.
+   ========================================================================== */
+
+describe('COMBINACIONES', () => {
+  /* "3x2" tiene que ser lleve 3 pague 2, no lleve 3 regale 2. El nombre y los
+     numeros se escriben en dos lugares distintos y nada los ata: esto los ata. */
+  it('el nombre dice lo que los numeros hacen', () => {
+    for (const c of COMBINACIONES) {
+      const paga = c.buyQty - c.freeQty;
+      expect(c.texto).toBe(`${String(c.buyQty)}x${String(paga)}`);
+    }
+  });
+
+  /* Si alguna regalara de mas, `promocionSchema` la rechazaria al guardar y el
+     boton quedaria apagado sin motivo visible. */
+  it('ninguna regala mas de lo que cobra', () => {
+    for (const c of COMBINACIONES) expect(c.freeQty).toBeLessThan(c.buyQty);
+  });
+
+  it('todas se pueden guardar', () => {
+    for (const c of COMBINACIONES) {
+      const p: Promocion = {
+        ...base,
+        regla: { kind: 'buy_x_get_y', productIds: [BATIDO], buyQty: c.buyQty, freeQty: c.freeQty }
+      };
+      expect(loQueFalta(p)).toBeNull();
+    }
   });
 });
