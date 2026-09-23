@@ -27,6 +27,106 @@ const ES_PIN = /^[0-9]{6}$/;
 const correoDe = (id: string) => `${id}@kiosk.apple-green.local`;
 
 /**
+ * QUE EL USUARIO DE GOTRUE SEA EL EMPLEADO, Y NO UN DESCONOCIDO CON SU CORREO.
+ *
+ * ──────────────────────────────────────────────────────────────────────────
+ * EL BUG QUE ESTO ARREGLA, Y POR QUE NO SE VEIA.
+ *
+ * `generateLink({ type: 'magiclink' })` CREA EL USUARIO si no existe — y le
+ * pone un uuid nuevo, no el del empleado. O sea que a todo el que se dio de
+ * alta desde Ajustes, GoTrue le fabrico un usuario ajeno: mismo correo, otro
+ * id.
+ *
+ * Y el login funcionaba. Devolvia 200, con su sesion y todo. Lo que NO
+ * funcionaba era todo lo demas: `custom_access_token_hook` busca al empleado
+ * por `user_id`, no lo encuentra, y BORRA los claims `employee_id` y
+ * `employee_role`. Con esos claims vacios, `es_empleado()` es falso y las 32
+ * policies dicen que no. Esa persona entra, y despues no puede leer el
+ * catalogo ni escribir una orden: cada venta suya termina en el buzon con un
+ * 403 «la orden dice ser de otro empleado».
+ *
+ * La regla del proyecto es "un empleado ES un usuario: employees.id =
+ * auth.users.id" (migracion 20260831231009). Esto la hace cumplir: el usuario
+ * se crea a proposito, con el id del empleado, ANTES de pedir el enlace.
+ *
+ * REPARA LO YA ROTO. Si el correo lo tiene un usuario ajeno —de los que dejo
+ * `generateLink`—, se borra y se crea el bueno. Ese usuario no es de nadie: no
+ * tiene claims, no tiene datos colgando y nada lo referencia; lo unico que
+ * hacia era ocupar el correo del empleado de verdad.
+ * ──────────────────────────────────────────────────────────────────────────
+ */
+/**
+ * Lo poco que se le pide al cliente de admin, escrito a mano.
+ *
+ * Es la superficie que usa `asegurarLaIdentidad` y nada mas: asi se lee de un
+ * vistazo con que permisos trabaja esta funcion, que es justo lo que importa
+ * en el unico archivo del proyecto que corre con `service_role`.
+ */
+interface AdminDeAuth {
+  auth: {
+    admin: {
+      getUserById: (id: string) => Promise<{ data: { user: unknown } | null }>;
+      createUser: (
+        atributos: { id: string; email: string; email_confirm: boolean }
+      ) => Promise<{ error: unknown }>;
+      deleteUser: (id: string) => Promise<{ error: unknown }>;
+      listUsers: (
+        pagina: { page: number; perPage: number }
+      ) => Promise<{ data: { users: { id: string; email?: string }[] } | null; error: unknown }>;
+    };
+  };
+}
+
+async function asegurarLaIdentidad(admin: AdminDeAuth, id: string): Promise<boolean> {
+  const correo = correoDe(id);
+
+  const { data: porId } = await admin.auth.admin.getUserById(id);
+  if (porId?.user) return true;
+
+  const creado = await admin.auth.admin.createUser({
+    id,
+    email: correo,
+    // Sin esto queda pendiente de confirmar, y un usuario sin confirmar no es
+    // lo que espera el verifyOtp de mas abajo.
+    email_confirm: true
+  });
+  if (!creado.error) return true;
+
+  const ajeno = await quienTieneEseCorreo(admin, correo);
+  if (ajeno === null || ajeno === id) return false;
+
+  const borrado = await admin.auth.admin.deleteUser(ajeno);
+  if (borrado.error) return false;
+
+  const segundo = await admin.auth.admin.createUser({
+    id,
+    email: correo,
+    email_confirm: true
+  });
+  return !segundo.error;
+}
+
+/**
+ * El id del usuario que tiene ese correo, si hay alguno.
+ *
+ * Se pagina a mano porque la API de admin no busca por correo. Solo se llega
+ * aca cuando `createUser` choco, o sea una vez por empleado roto y nunca mas:
+ * el camino normal es el `getUserById` de arriba.
+ */
+async function quienTieneEseCorreo(admin: AdminDeAuth, correo: string): Promise<string | null> {
+  const POR_PAGINA = 200;
+  for (let pagina = 1; pagina <= 10; pagina++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page: pagina, perPage: POR_PAGINA });
+    const usuarios: { id: string; email?: string }[] = data?.users ?? [];
+    if (error || usuarios.length === 0) return null;
+    const encontrado = usuarios.find((u) => u.email === correo);
+    if (encontrado) return encontrado.id;
+    if (usuarios.length < POR_PAGINA) return null;
+  }
+  return null;
+}
+
+/**
  * La base devuelve `pin_hash`; quienTienePin pide `pinHash`. Se traduce
  * explicito y no con un cast: un cast habria compilado y devuelto siempre
  * "PIN incorrecto", con todo lo demas funcionando — el peor tipo de bug.
@@ -174,6 +274,12 @@ Deno.serve(async (req: Request) => {
   // secreto nuevo que administrar y tocar el alta de empleados, asi que va con
   // Ajustes (F5) o con el endurecimiento de F6.
   // ──────────────────────────────────────────────────────────────────────────
+  // PRIMERO LA IDENTIDAD. Sin esto, `generateLink` crea el usuario por su
+  // cuenta y le pone un uuid que no es el del empleado — ver arriba.
+  if (!(await asegurarLaIdentidad(admin, quien.id))) {
+    return json({ error: 'sesion' }, 500);
+  }
+
   const { data: enlace, error: errorEnlace } = await admin.auth.admin.generateLink({
     type: 'magiclink',
     email: correoDe(quien.id)

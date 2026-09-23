@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { BrowserWindow, app, crashReporter, ipcMain, session, shell } from 'electron';
 import { entrar, salir } from '../auth/entrar.js';
+import { borrarSesionSiSigue, leerSesion } from '../auth/sessionStore.js';
 import { estadoDelReloj } from '../clockOffset.js';
 import {
   apagarSync,
@@ -152,10 +153,22 @@ ipcMain.handle('buzon:descartar', (_evento, id: unknown, porque: unknown) => {
 });
 
 ipcMain.handle('auth:salir', async () => {
-  // Primero la sesion y despues la replica: el orden importa poco, pero dejar
-  // el token puesto mientras algo sigue subiendo es peor que al reves.
-  salir();
+  /*
+   * LA REPLICA PRIMERO, Y CON EL TOKEN TODAVIA PUESTO.
+   *
+   * Estaba al reves —borrar la sesion y despues desconectar— y eso garantizaba
+   * que lo ultimo escrito NO subiera: `uploadData` pide la sesion y, sin ella,
+   * se vuelve sin completar nada. Con el alta de un empleado adentro de la
+   * cola, esa persona no podia entrar hasta que alguien mas volviera a entrar.
+   *
+   * El borrado de la sesion va al final Y comparado: mientras se espera a la
+   * cola, la pantalla ya volvio al PIN y alguien puede haber entrado. Sin la
+   * comparacion, este borrado tardio se llevaria puesta la sesion nueva.
+   */
+  const antes = leerSesion();
   await apagarSync();
+  if (antes === null) salir();
+  else borrarSesionSiSigue(antes.guardadaEn);
 });
 
 function crearVentana(): void {

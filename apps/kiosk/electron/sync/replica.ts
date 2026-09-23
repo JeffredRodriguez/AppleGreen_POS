@@ -39,6 +39,7 @@ import {
   vaciarLoQueSePueda
 } from './buzon.js';
 import type { ElementoDelBuzon, ResultadoDelReenvio } from './buzon.js';
+import { esperarAQueSuba } from './esperarLaCola.js';
 import { reconciliar } from './reconciliacion.js';
 import type { Reconciliacion } from './reconciliacion.js';
 import { respaldar } from './respaldo.js';
@@ -196,14 +197,46 @@ async function abrirYConectar(): Promise<boolean> {
  * entera, y con ella el catalogo y los hashes de PIN — o sea que salir de la
  * sesion dejaria a la PC sin poder entrar sin red. Los datos son del negocio,
  * no de quien estaba en el turno.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * Y PRIMERO SE ESPERA A QUE LA COLA TERMINE DE SUBIR.
+ *
+ * Desconectar de golpe deja adentro lo ultimo que se escribio, y para casi
+ * todo eso da igual: sube en la proxima entrada. Para UNA cosa no da igual, y
+ * es el alta de un empleado — porque el login lo resuelve el SERVIDOR, asi que
+ * alguien recien dado de alta no puede entrar hasta que su fila llegue alla.
+ * Dar de alta, salir, y que esa persona no pueda entrar "hasta dentro de un
+ * rato" era exactamente esto.
+ *
+ * Poco y solo si hay conexion: ver `esperarLaCola.ts`.
+ * ────────────────────────────────────────────────────────────────────────────
  */
 export async function apagarSync(): Promise<void> {
   // El reloj diario NO se para aca. El respaldo es de la maquina y no del
   // turno: una PC que queda toda la noche en la pantalla del PIN tiene que
   // respaldar igual cuando cambie el dia de negocio.
   if (replica === null) return;
+  const base = replica;
+
   try {
-    await replica.disconnect();
+    const fin = await esperarAQueSuba({
+      cuantasFaltan: async () => (await base.getUploadQueueStats()).count,
+      hayConexion: () => base.currentStatus.connected,
+      dormir: (ms) => new Promise((listo) => setTimeout(listo, ms)),
+      ahora: () => Date.now()
+    });
+    if (!fin.vacia) {
+      // No es un error del que haya que recuperarse: sube en la proxima
+      // entrada. Queda escrito porque es la explicacion de por que alguien
+      // recien dado de alta todavia no puede entrar.
+      console.error('[sync] se sale con', fin.quedaron, 'escritura(s) sin subir');
+    }
+  } catch (causa) {
+    console.error('[sync] no se pudo esperar a la cola', causa);
+  }
+
+  try {
+    await base.disconnect();
     console.log('[sync] replica desconectada');
   } catch (causa) {
     console.error('[sync] no se pudo desconectar limpio', causa);

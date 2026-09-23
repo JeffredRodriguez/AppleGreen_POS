@@ -38,10 +38,12 @@ import type { NombreDeConsulta } from './consultas.js';
 import { aplicar, escrituraSchema } from './escrituras.js';
 import type { ContextoDeOrden } from './escrituras.js';
 import { baseLista } from '../sync/replica.js';
+import type { PowerSyncDatabase } from '@powersync/node';
 import { businessDayOf } from '@agk/core';
 import { offsetConocido } from '../clockOffset.js';
 import { idDelDispositivo } from '../dispositivo.js';
 import { leerSesion } from '../auth/sessionStore.js';
+import { guardarFoto } from '../auth/cacheDeEmpleados.js';
 import { recogerLasFotosDespues } from '../imagenes/puente.js';
 import { imprimirTicket } from '../printing/puente.js';
 
@@ -271,6 +273,12 @@ export function abrirElPuenteDeDatos(): void {
       // es lo que la hace segura con la cola de sync de por medio.
       if (hecho.ok && leida.data.nombre === 'guardarProducto') recogerLasFotosDespues();
 
+      // Tocar un empleado cambia quien puede entrar SIN RED. Ver la nota de
+      // `refrescarLaFotoDesdeLaReplica`.
+      if (hecho.ok && TOCAN_AL_EMPLEADO.has(leida.data.nombre)) {
+        await refrescarLaFotoDesdeLaReplica(base);
+      }
+
       /*
        * EL TICKET SALE DESPUES DE QUE LA VENTA ESTA ESCRITA, y sin esperarlo.
        * La orden ya esta en el disco y ya tiene su numero; que la impresora
@@ -291,6 +299,71 @@ export function abrirElPuenteDeDatos(): void {
       return { ok: false, motivo: 'No se pudo escribir en la base local.' };
     }
   });
+}
+
+/**
+ * LAS ESCRITURAS QUE CAMBIAN QUIEN PUEDE ENTRAR SIN RED.
+ *
+ * `guardarEmpleado` esta adentro aunque solo toque el nombre y el rol: el rol
+ * decide lo que esa persona puede hacer, y una foto con el rol viejo deja al
+ * empleado de ayer entrando como dueño durante el proximo corte de internet.
+ */
+const TOCAN_AL_EMPLEADO = new Set([
+  'crearEmpleado',
+  'guardarEmpleado',
+  'cambiarPin',
+  'empleadoActivo'
+]);
+
+/**
+ * LA FOTO PARA ENTRAR SIN RED, REARMADA DESDE LA REPLICA.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * POR QUE NO ALCANZABA CON LA FOTO QUE SE BAJA AL ENTRAR.
+ *
+ * `entrar.ts` refresca la foto pidiendole los empleados AL SERVIDOR cada vez
+ * que alguien entra con red. Eso deja un hueco entero: a quien se acaba de dar
+ * de alta no lo conoce el servidor todavia —su fila esta en la cola— asi que
+ * la foto tampoco lo conoce, y sin internet no puede entrar NUNCA hasta que
+ * su alta suba y ademas alguien mas entre con red.
+ *
+ * La replica, en cambio, ya lo tiene: el alta se escribe ahi primero. Asi que
+ * la foto se rearma desde la replica cada vez que un empleado cambia, y el
+ * alta vale para el login sin red en el acto.
+ *
+ * Que falle no tumba la escritura: el empleado quedo dado de alta igual. Lo
+ * unico que se pierde es poder entrar sin red hasta la proxima vez.
+ * ────────────────────────────────────────────────────────────────────────────
+ */
+async function refrescarLaFotoDesdeLaReplica(base: PowerSyncDatabase): Promise<void> {
+  try {
+    const filas = await base.getAll<{
+      id: string;
+      name: string;
+      role: string;
+      pin_hash: string | null;
+      is_active: number | null;
+    }>(
+      // El `deleted_at IS NULL` va en el SQL y esta bien que vaya: esto no es
+      // una consulta de pantalla —esas bajan todo y filtran en el dominio—
+      // sino la lista de quien puede ENTRAR, y alguien borrado no entra.
+      'SELECT id, name, role, pin_hash, is_active FROM employees WHERE deleted_at IS NULL'
+    );
+
+    guardarFoto(
+      filas
+        .filter((f) => typeof f.pin_hash === 'string' && f.pin_hash !== '')
+        .map((f) => ({
+          id: f.id,
+          nombre: f.name,
+          rol: f.role === 'owner' ? ('owner' as const) : ('employee' as const),
+          pinHash: f.pin_hash ?? '',
+          activo: f.is_active === 1
+        }))
+    );
+  } catch (causa) {
+    console.error('[auth] no se pudo rearmar la foto de empleados', causa);
+  }
 }
 
 /** Al cerrar la app: que no quede ningun vigilante mirando una base cerrada. */

@@ -84,3 +84,20 @@ export function leerSesion(): SesionGuardada | null {
 export function borrarSesion(): void {
   rmSync(ruta(), { force: true });
 }
+
+/**
+ * BORRARLA SOLO SI SIGUE SIENDO LA MISMA.
+ *
+ * Salir de la sesion ya no es instantaneo del lado del main: primero espera a
+ * que la cola termine de subir (sync/esperarLaCola.ts), y eso necesita el
+ * token puesto. Pero la pantalla vuelve al PIN enseguida, asi que alguien
+ * puede entrar ANTES de que ese borrado ocurra — y entonces el borrado se
+ * llevaria puesta la sesion nueva, dejando la app adentro pero sin sincronizar.
+ *
+ * Con esto, el borrado que llega tarde no hace nada.
+ */
+export function borrarSesionSiSigue(guardadaEn: string): void {
+  const ahora = leerSesion();
+  if (ahora === null || ahora.guardadaEn !== guardadaEn) return;
+  borrarSesion();
+}
