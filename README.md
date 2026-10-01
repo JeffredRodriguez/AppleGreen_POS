@@ -737,6 +737,18 @@ Mismo patrón que el demo y que `pos-modern-v2`, sin cambios:
 Publicación en GitHub Releases (repo privado), `electron-builder --publish always`. El token
 va en `Token de publicacion.txt`, ignorado por git.
 
+**El release lo crea y lo publica `scripts/empaquetar.mjs`, no electron-builder.** Al publicar
+la 0.6.0, electron-builder levantó dos publicadores que crearon el mismo release a la vez: uno
+ganó, el otro chocó con 422 («Published releases must have a valid tag») y abortó, y en GitHub
+quedó una versión **publicada** con solo el `.blockmap` adentro — sin el `.exe` y sin
+`latest.yml`, que es lo primero que baja la app. Ahora el script crea un **borrador** antes de
+empaquetar (un borrador no crea tag, y el token de lectura de la app no lo ve), electron-builder
+sube adentro sin crear nada, y el script lo publica recién cuando están los tres archivos y cada
+uno pesa lo que pesa en disco. Si algo falla a la mitad queda un borrador que nadie ve, y volver
+a correr `pnpm release` lo reusa. Y una versión **ya publicada no se vuelve a subir**: el script
+frena y pide subir el número, porque cambiar el archivo debajo de una descarga en curso hace que
+el sha512 que leyó la PC no coincida. Las decisiones viven puras en `scripts/publicacion.mjs`.
+
 **Son dos tokens distintos y conviene no mezclarlos.** El de ESCRITURA publica el release y
 vive en `GH_TOKEN` en la terminal de quien publica; nunca entra al instalador. El de LECTURA
 lo lleva la app para poder consultar los releases de un repo privado, entra por `UPDATE_TOKEN`

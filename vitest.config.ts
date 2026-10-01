@@ -3,7 +3,9 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     // Los tests viven junto al codigo (TESTING.md 12). Sin carpeta __tests__.
-    include: ['{apps,packages}/**/*.test.ts'],
+    // `scripts/` tambien: `publicacion.mjs` decide cuando se publica una version,
+    // y lo que decide algo tiene que poder romperse en un test.
+    include: ['{apps,packages,scripts}/**/*.test.ts'],
     // Las capas 1-6 tienen que correr en menos de 30 s (TESTING.md 2).
     // Si un test tarda mas de 5 s, algo esta tocando red o disco de verdad.
     testTimeout: 5000,

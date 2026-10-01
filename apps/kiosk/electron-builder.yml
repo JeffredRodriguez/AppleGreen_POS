@@ -129,12 +129,19 @@ publish:
   owner: ByJafetDG
   repo: Apple-Green-Kiosk-Prod
   private: true
-  # El default de electron-builder es `draft`, para obligar a revisar antes de
-  # que el release salga. Aca publica de una: el que arma el instalador es el
-  # mismo que decide publicarlo, y el paso manual en GitHub solo agregaba una
-  # oportunidad de olvidarse. Las notas no se pierden —viajan por `releaseInfo`,
-  # ver abajo—, no por el cuerpo del release.
-  releaseType: release
+  # BORRADOR, Y EL QUE LO PUBLICA ES `scripts/empaquetar.mjs`, no esto.
+  #
+  # Con `release`, electron-builder creaba el release publicado con dos
+  # publicadores a la vez: uno chocaba con 422 y dejaba en GitHub una version
+  # publicada sin instalador —paso con la 0.6.0—. Ahora el script crea el
+  # borrador antes, electron-builder sube adentro, y el script lo publica recien
+  # cuando estan los tres archivos con su peso (ver `scripts/publicacion.mjs`).
+  #
+  # `draft` aca es la red de abajo: si alguien corre electron-builder a mano sin
+  # el script, lo peor que queda es un borrador que ninguna PC ve, y no una
+  # version rota publicada. Sigue sin haber paso manual en GitHub: `pnpm
+  # release` publica solo. Las notas viajan por `releaseInfo`, ver abajo.
+  releaseType: draft
 
 # EL "QUE CAMBIA" QUE LEE EL EMPLEADO SALE DE ACA.
 #
