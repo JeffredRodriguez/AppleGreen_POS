@@ -43,11 +43,42 @@ import { colonesPositivosSchema, idSchema } from './vocabulary.js';
  * vieja para siempre, sin nada que les diga que cambio. Una llave nueva es una
  * columna que cambia, y una columna que cambia si viaja por el motor de sync.
  */
-export const RUTA_DE_FOTO = /^products\/[0-9a-f-]{36}\.webp$/;
+export const RUTA_DE_FOTO = /^products\/(?:[0-9a-f-]{36}\.webp|\d{1,6}\.png)$/;
+
+/**
+ * Convierte referencias antiguas del catálogo al formato de llave local.
+ * Las URLs firmadas se reducen a la llave del objeto; su token no se conserva.
+ */
+export function normalizarReferenciaDeFoto(valor: string | null): string | null {
+  if (valor === null) return null;
+  if (/^\d{1,6}\.png$/.test(valor)) return `products/${valor}`;
+  if (RUTA_DE_FOTO.test(valor)) return valor;
+
+  try {
+    const url = new URL(valor);
+    if (
+      url.protocol !== 'https:' ||
+      !/^[a-z0-9-]+\.supabase\.co$/i.test(url.hostname) ||
+      url.port !== '' ||
+      url.username !== '' ||
+      url.password !== '' ||
+      url.hash !== ''
+    ) {
+      return null;
+    }
+
+    const coincidencia = /^\/storage\/v1\/object\/sign\/products\/(\d{1,6}\.png)$/.exec(
+      url.pathname
+    );
+    return coincidencia === null ? null : `products/${coincidencia[1]}`;
+  } catch {
+    return null;
+  }
+}
 
 export const rutaDeFotoSchema = z
   .string()
-  .regex(RUTA_DE_FOTO, 'la ruta de la foto tiene que ser products/<uuid>.webp');
+  .regex(RUTA_DE_FOTO, 'la ruta de la foto no tiene un formato compatible');
 
 /**
  * El nombre, ya recortado. `trim` antes de medir: un nombre de tres espacios
@@ -168,7 +199,7 @@ export const filaDeProductoSchema = z
       // Una ruta con forma rara se trata como "sin foto" en vez de tumbar la
       // lista entera: un producto sin imagen se vende igual. La que la escribio
       // mal ya fue rechazada al guardarse; esto es el cinturon del cinturon.
-      foto: f.image_url !== null && RUTA_DE_FOTO.test(f.image_url) ? f.image_url : null,
+      foto: normalizarReferenciaDeFoto(f.image_url),
       disponible: f.is_available,
       activo: f.is_active,
       eliminado: f.deleted_at !== null

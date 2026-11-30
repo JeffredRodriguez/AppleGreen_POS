@@ -28,10 +28,12 @@
  */
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
-import { RUTA_DE_FOTO, uuidV7 } from '@agk/core';
+import { normalizarReferenciaDeFoto, RUTA_DE_FOTO, uuidV7 } from '@agk/core';
 
 /** El bucket de la migracion `el_catalogo_y_sus_fotos`. Privado. */
 export const BUCKET = 'menu';
+
+const bucketDeFoto = (llave: string): string => (llave.endsWith('.png') ? 'products' : BUCKET);
 
 /**
  * El mismo limite que el bucket, comprobado ANTES de mandar los bytes.
@@ -182,21 +184,30 @@ export async function bajarSiFalta(
   carpeta: string,
   llave: string
 ): Promise<boolean> {
-  const ruta = rutaLocal(carpeta, llave);
-  if (ruta === null) {
-    console.error('[fotos] llave con forma rara, no se baja:', llave);
+  const normalizada = normalizarReferenciaDeFoto(llave);
+  if (normalizada === null) {
+    console.error('[fotos] referencia no compatible, no se baja');
     return false;
   }
-  if (await yaEstaEnElDisco(carpeta, llave)) return true;
+
+  const ruta = rutaLocal(carpeta, normalizada);
+  if (ruta === null) {
+    console.error('[fotos] referencia no compatible, no se baja');
+    return false;
+  }
+  if (await yaEstaEnElDisco(carpeta, normalizada)) return true;
 
   try {
     await mkdir(carpeta, { recursive: true });
 
-    const respuesta = await fetch(`${destino.supabaseUrl}/storage/v1/object/${BUCKET}/${llave}`, {
-      headers: { apikey: destino.anonKey, Authorization: `Bearer ${token}` }
-    });
+    const bucket = bucketDeFoto(normalizada);
+    const objeto = normalizada.slice('products/'.length);
+    const respuesta = await fetch(
+      `${destino.supabaseUrl}/storage/v1/object/${bucket}/${encodeURIComponent(objeto)}`,
+      { headers: { apikey: destino.anonKey, Authorization: `Bearer ${token}` } }
+    );
     if (!respuesta.ok) {
-      console.error('[fotos] no se pudo bajar', llave, respuesta.status);
+      console.error('[fotos] no se pudo bajar', normalizada, respuesta.status);
       return false;
     }
 
@@ -208,7 +219,7 @@ export async function bajarSiFalta(
     await rename(parcial, ruta);
     return true;
   } catch (causa) {
-    console.error('[fotos] fallo bajando', llave, causa);
+    console.error('[fotos] fallo bajando', normalizada, causa);
     return false;
   }
 }
@@ -226,9 +237,19 @@ export async function ponerAlDiaLasFotos(
   llaves: readonly string[]
 ): Promise<{ bajadas: number; fallaron: number }> {
   let bajadas = 0;
+  const normalizadas: string[] = [];
   let fallaron = 0;
-
   for (const llave of new Set(llaves)) {
+    const normalizada = normalizarReferenciaDeFoto(llave);
+    if (normalizada === null) {
+      console.error('[fotos] referencia no compatible, no se baja');
+      fallaron += 1;
+    } else {
+      normalizadas.push(normalizada);
+    }
+  }
+
+  for (const llave of new Set(normalizadas)) {
     if (await yaEstaEnElDisco(carpeta, llave)) continue;
     if (await bajarSiFalta(destino, token, carpeta, llave)) bajadas += 1;
     else fallaron += 1;

@@ -11,6 +11,7 @@ import {
   grupoDeVariantesSchema,
   gruposDelProducto,
   loQueFaltaElegir,
+  normalizarReferenciaDeFoto,
   productoSchema,
   seMuestraLaCategoria,
   yaHayUnGrupoLlamado
@@ -89,8 +90,26 @@ describe('la ruta de la foto', () => {
     expect(RUTA_DE_FOTO.test(`otro/${ID}.webp`)).toBe(false);
   });
 
-  it('rechaza cualquier extension que no sea webp', () => {
+  it('rechaza extensiones png que no son una referencia legacy numerica', () => {
     expect(RUTA_DE_FOTO.test(`products/${ID}.png`)).toBe(false);
+  });
+
+  it('acepta llaves png numericas del bucket de productos', () => {
+    expect(RUTA_DE_FOTO.test('products/3.png')).toBe(true);
+    expect(RUTA_DE_FOTO.test('products/3.jpg')).toBe(false);
+  });
+
+  it('normaliza nombres png y URLs firmadas sin conservar el token', () => {
+    expect(normalizarReferenciaDeFoto('3.png')).toBe('products/3.png');
+    expect(
+      normalizarReferenciaDeFoto(
+        'https://hmxpdvvppopwhdgvlprg.supabase.co/storage/v1/object/sign/products/3.png?token=secreto'
+      )
+    ).toBe('products/3.png');
+  });
+
+  it('no acepta URLs de otros hosts como referencias de imagen', () => {
+    expect(normalizarReferenciaDeFoto('https://example.com/products/3.png')).toBeNull();
   });
 
   it('acepta null: un producto sin foto se vende igual', () => {
@@ -142,6 +161,21 @@ describe('de la replica al dominio', () => {
       deleted_at: null
     });
     expect(leido.foto).toBeNull();
+  });
+
+  it('normaliza la URL firmada del Storage a una llave sin token', () => {
+    const leido = filaDeProductoSchema.parse({
+      id: ID,
+      category_id: OTRO,
+      name: 'Café',
+      price: 1500,
+      image_url:
+        'https://hmxpdvvppopwhdgvlprg.supabase.co/storage/v1/object/sign/products/3.png?token=secreto',
+      is_available: 1,
+      is_active: 1,
+      deleted_at: null
+    });
+    expect(leido.foto).toBe('products/3.png');
   });
 });
 

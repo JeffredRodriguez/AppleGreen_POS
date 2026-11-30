@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { GRACIA_MS, cualesSobran, pareceWebp, rutaLocal } from './almacen.js';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { bajarSiFalta, GRACIA_MS, cualesSobran, pareceWebp, rutaLocal } from './almacen.js';
 import type { FotoDelBucket } from './almacen.js';
 
 /**
@@ -85,6 +88,35 @@ describe('de la llave al archivo del disco', () => {
     expect(ruta).not.toBeNull();
     expect(ruta).toContain('01930000-5555-7000-8000-000000000001.webp');
     expect(ruta).not.toContain('products');
+  });
+});
+
+describe('descarga de fotos png del bucket nuevo', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('resuelve una URL firmada al objeto privado sin reenviar su token', async () => {
+    const carpeta = await mkdtemp(join(tmpdir(), 'agk-fotos-'));
+    const respuesta = new Uint8Array([1, 2, 3]);
+    const pedir = vi.fn(async () => new Response(respuesta));
+    vi.stubGlobal('fetch', pedir);
+
+    try {
+      const bajada = await bajarSiFalta(
+        { supabaseUrl: 'https://hmxpdvvppopwhdgvlprg.supabase.co', anonKey: 'anon' },
+        'sesion',
+        carpeta,
+        'https://hmxpdvvppopwhdgvlprg.supabase.co/storage/v1/object/sign/products/3.png?token=secreto'
+      );
+
+      expect(bajada).toBe(true);
+      expect(pedir).toHaveBeenCalledWith(
+        'https://hmxpdvvppopwhdgvlprg.supabase.co/storage/v1/object/products/3.png',
+        { headers: { apikey: 'anon', Authorization: 'Bearer sesion' } }
+      );
+      expect(await readFile(join(carpeta, '3.png'))).toEqual(Buffer.from(respuesta));
+    } finally {
+      await rm(carpeta, { recursive: true, force: true });
+    }
   });
 });
 

@@ -170,6 +170,7 @@ export {
   grupoDeVariantesSchema,
   gruposDelProducto,
   loQueFaltaElegir,
+  normalizarReferenciaDeFoto,
   nombreSchema,
   productoSchema,
   rutaDeFotoSchema,

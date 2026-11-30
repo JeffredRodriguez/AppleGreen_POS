@@ -34,7 +34,7 @@ import type { DestinoDeFotos } from './almacen.js';
 
 export const ESQUEMA = 'agk-img';
 
-/** El host fijo del esquema. `agk-img://fotos/<uuid>.webp`. */
+/** El host fijo del esquema. */
 const HOST = 'fotos';
 
 /**
@@ -87,7 +87,7 @@ export function abrirElEsquemaDeFotos(): void {
       const bytes = await readFile(archivo);
       return new Response(bytes, {
         headers: {
-          'Content-Type': 'image/webp',
+          'Content-Type': archivo.endsWith('.png') ? 'image/png' : 'image/webp',
           // Es un archivo inmutable: su nombre lleva un uuid distinto por cada
           // foto, asi que nunca cambia de contenido.
           'Cache-Control': 'public, max-age=31536000, immutable'

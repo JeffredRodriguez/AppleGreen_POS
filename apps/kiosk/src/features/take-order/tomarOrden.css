@@ -114,7 +114,7 @@
 .producto-foto {
   width: 100%;
   aspect-ratio: 1;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: var(--r-control);
   background: var(--sup-base);
 }
